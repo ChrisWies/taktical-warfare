@@ -98,6 +98,7 @@ export function createCombatHud() {
     els.weaponSelect?.addEventListener('change', (e) => onAction?.('changeWeapon', e.target.value));
     q('tw-btn-stats')?.addEventListener('click', () => toggleStatsConsole());
     q('tw-btn-devmode')?.addEventListener('click', () => onAction?.('toggleDevMode'));
+    q('tw-btn-arena-test')?.addEventListener('click', () => onAction?.('toggleArenaTest'));
     q('tw-btn-topdown')?.addEventListener('click', () => onAction?.('toggleTopDown'));
     q('tw-btn-backup')?.addEventListener('click', () => onAction?.('exportBackup'));
     q('tw-btn-abort-battle')?.addEventListener('click', () => onAction?.('abortBattle'));

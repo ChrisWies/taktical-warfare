@@ -540,10 +540,36 @@ export function createModeManager() {
       return activeSession;
     }
 
+    if (modeId === 'test_mode') {
+      const size = Math.max(50, Math.min(400, Number(options.arenaSize ?? 200)));
+      const unitsPerSide = Math.max(1, Math.min(100, Number(options.unitsPerSide ?? 15)));
+      const pool = ['scout', 'hunter', 'aegis', 'rocket_trooper', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker', 'sniper', 'engi', 'juggernaut', 'ghost'];
+      const playerChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[i % pool.length]);
+      const enemyChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[(i + 2) % pool.length]);
+      const arenaId = options.layout === 'hex' ? 'hex_fortress' : 'semi_default';
+      activeSession = {
+        mode: 'test_mode',
+        sandbox: true,
+        arenaId,
+        arenaSize: size,
+        unitsPerSide,
+        seed: Number(options.seed ?? 4242),
+        weather: options.weather ?? 'CLEAR',
+        hour: options.hour ?? 12.0,
+        playerChassisList,
+        enemyChassisList,
+        elapsedSec: 0,
+        completed: false,
+        prompt: `TESTMODUS (${size}x${size}, ${unitsPerSide}v${unitsPerSide}): [Strg+E] für Test-Menü.`,
+      };
+      return activeSession;
+    }
+
     // Default: solo_std | solo_large | squad_vs_squad
     activeSession = {
       mode: modeId || 'solo_std',
       arenaId: options.arenaId ?? (modeId === 'solo_large' ? 'semi_default' : 'bunker_courtyard'),
+      arenaSize: Number.isFinite(Number(options.arenaSize)) ? Number(options.arenaSize) : undefined,
       weather: options.weather ?? 'CLEAR',
       hour: options.hour ?? 12.0,
       elapsedSec: 0,
@@ -639,6 +665,7 @@ export function createModeManager() {
     }
 
     // Check enemy elimination for standard/wave completion if bots are provided
+    if (activeSession.sandbox || activeSession.mode === 'test_mode') return;
     const bots = ctx.bots;
     if (Array.isArray(bots) && bots.length > 0 && activeSession.elapsedSec > 1.5) {
       const aliveBlue = bots.filter((b) => b.team === 'TEAM_BLUE' && b.hp > 0).length;

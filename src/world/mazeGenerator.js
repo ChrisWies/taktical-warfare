@@ -37,11 +37,11 @@ function randInt(rng, min, max) {
 
 function parseSize(size) {
   if (Array.isArray(size)) {
-    const w = Math.max(20, Math.min(200, Math.floor(size[0] ?? 50)));
-    const h = Math.max(20, Math.min(200, Math.floor(size[1] ?? w)));
+    const w = Math.max(20, Math.min(400, Math.floor(size[0] ?? 50)));
+    const h = Math.max(20, Math.min(400, Math.floor(size[1] ?? w)));
     return [w, h];
   }
-  const s = Math.max(20, Math.min(200, Math.floor(size ?? 50)));
+  const s = Math.max(20, Math.min(400, Math.floor(size ?? 50)));
   return [s, s];
 }
 
@@ -304,12 +304,15 @@ export function generateArena({
   };
 
   const blocks = [];
-  const blockTarget =
+  const baseBlockTarget =
     effectiveMode === 'open'
       ? 2
       : effectiveMode === 'rooms'
         ? 4
         : randInt(rng, 3, 5);
+  const blockTarget = width >= 150
+    ? Math.max(baseBlockTarget, Math.min(28, Math.round(width / 14)))
+    : baseBlockTarget;
   const minBlockSize = width < 30 ? 4 : 5;
   const maxBlockSize = width < 30 ? 6 : Math.min(10, Math.floor(width * 0.22));
   const playZMin = isNorthStart ? zoneZ1 + 3 : extZ0 + extSize + 2;

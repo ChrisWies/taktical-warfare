@@ -60,6 +60,7 @@ const MODE_TILES = [
   { id: 'league', title: 'Liga', size: 'Bracket', slots: '1v1 Baum', control: 'Drohne (PS)', desc: 'Gewertete Brackets (Bronze–Heavy) & Saison-Rangliste.' },
   { id: 'training_gen', title: 'Trainings-Generator', size: '40/60/80', slots: 'Auto-Match', control: 'Fokus-Übung', desc: 'Dynamisches Trainings-Szenario nach Fokus & Seed.' },
   { id: 'custom_campaign', title: 'Custom / Herausforderungen / Mini-Kampagnen', size: '20–200', slots: '3–5 Stufen', control: 'Szenario', desc: 'Eigene .arena.json & .campaign.json.' },
+  { id: 'test_mode', title: 'Testmodus (Groß-Arenen)', size: '100–400', slots: '5v5–100v100', control: 'Sandbox [Strg+E]', desc: 'Große Arenen (200x200, 300x300, 400x400) für große Einheitenverbände & Sandbox.' },
 ];
 
 const QUICK_DOCTRINE_LOADOUTS = [
@@ -280,7 +281,8 @@ export function createUiManager() {
     const meta = getMeta();
     const ob = meta.onboardingState ?? {};
     const doneCount = (ob.bootcampCompleted ?? []).filter(Boolean).length;
-    const showBootcamp = !ob.bootcampSkipped && doneCount < 10;
+    const isBootcampSkipped = Boolean(ob.bootcampSkipped);
+    const defaultStage = Math.min(10, doneCount + 1);
     const trophyCount = (meta.unlockedTrophies ?? []).length;
 
     startEl.innerHTML = `
@@ -305,18 +307,47 @@ export function createUiManager() {
               </button>
             `).join('')}
           </nav>
-          ${showBootcamp ? `
-            <div class="tw-onboarding-card">
-              <div class="tw-onboarding-head">
-                <span>EINSTIEG &amp; TAKTIK-DRILL</span>
-                ${renderStatBar((doneCount / 10) * 100, 10, 'is-gold')}
-              </div>
-              <div class="tw-onboarding-actions">
-                <button type="button" class="tw-btn tw-btn-primary" id="tw-bootcamp-start" style="flex:1;">&gt;&gt; BOOTCAMP STARTEN (${doneCount + 1}/10)</button>
-                <button type="button" class="tw-btn" id="tw-bootcamp-skip">Bootcamp überspringen</button>
-              </div>
+
+          <div class="tw-testmode-card" id="tw-menu-testmode">
+            <div class="tw-onboarding-head">
+              <strong style="color:var(--mark);">TESTMODUS // GROSS-ARENEN &amp; SANDBOX</strong>
+              <span class="tw-badge is-mark">[Strg+E]</span>
             </div>
-          ` : ''}
+            <div class="tw-testmode-controls">
+              <select class="tw-select" id="tw-testmode-size" aria-label="Arena-Größe" style="flex:1;min-width:105px;">
+                <option value="100">100 x 100</option>
+                <option value="200" selected>200 x 200</option>
+                <option value="300">300 x 300</option>
+                <option value="400">400 x 400</option>
+              </select>
+              <select class="tw-select" id="tw-testmode-units" aria-label="Einheitenverband" style="flex:1;min-width:95px;">
+                <option value="5">5 vs 5</option>
+                <option value="15" selected>15 vs 15</option>
+                <option value="30">30 vs 30</option>
+                <option value="50">50 vs 50</option>
+                <option value="100">100 vs 100</option>
+              </select>
+              <select class="tw-select" id="tw-testmode-layout" aria-label="Layout" style="flex:1;min-width:105px;">
+                <option value="semi">Semi-Arena</option>
+                <option value="hex">Hex-Festung</option>
+              </select>
+            </div>
+            <button type="button" class="tw-btn tw-btn-gold" id="tw-testmode-start">&gt;&gt; TESTMODUS STARTEN</button>
+          </div>
+
+          <div class="tw-onboarding-card">
+            <div class="tw-onboarding-head">
+              <span>BOOTCAMP &amp; TAKTIK-DRILL (${doneCount}/10)${isBootcampSkipped ? ' · ÜBERSPRUNGEN' : ''}</span>
+              ${renderStatBar((doneCount / 10) * 100, 10, 'is-gold')}
+            </div>
+            <div class="tw-onboarding-actions">
+              <select class="tw-select" id="tw-bootcamp-stage-select" aria-label="Bootcamp Stufe" style="width:92px;">
+                ${Array.from({ length: 10 }, (_, idx) => `<option value="${idx + 1}"${idx + 1 === defaultStage ? ' selected' : ''}>Stufe ${idx + 1}</option>`).join('')}
+              </select>
+              <button type="button" class="tw-btn tw-btn-primary" id="tw-bootcamp-start" style="flex:1;">&gt;&gt; BOOTCAMP STARTEN</button>
+              ${!isBootcampSkipped && doneCount < 10 ? '<button type="button" class="tw-btn" id="tw-bootcamp-skip">Bootcamp überspringen</button>' : ''}
+            </div>
+          </div>
           ${(() => {
             const ac = meta.activeContracts ?? {};
             const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
@@ -1997,10 +2028,19 @@ export function createUiManager() {
         settingsModal.open('profile');
         return;
       }
+      if (e.target.id === 'tw-testmode-start') {
+        const arenaSize = parseInt(shellEl.querySelector('#tw-testmode-size')?.value ?? '200', 10) || 200;
+        const unitsPerSide = parseInt(shellEl.querySelector('#tw-testmode-units')?.value ?? '15', 10) || 15;
+        const layout = shellEl.querySelector('#tw-testmode-layout')?.value ?? 'semi';
+        ctxRef.onStartMode?.('test_mode', { arenaSize, unitsPerSide, layout });
+        setScreen(3, 'combat');
+        return;
+      }
       if (e.target.id === 'tw-bootcamp-start') {
         const ob = getMeta().onboardingState ?? {};
-        const nextStage = Math.min(10, (ob.bootcampCompleted ?? []).filter(Boolean).length + 1);
-        ctxRef.onStartMode?.('bootcamp', { stage: nextStage });
+        const fallbackStage = Math.min(10, (ob.bootcampCompleted ?? []).filter(Boolean).length + 1);
+        const selectedStage = parseInt(shellEl.querySelector('#tw-bootcamp-stage-select')?.value ?? String(fallbackStage), 10) || fallbackStage;
+        ctxRef.onStartMode?.('bootcamp', { stage: selectedStage });
         setScreen(3, 'combat');
         return;
       }

@@ -42,14 +42,14 @@ import {
   updateTowCable,
 } from './models/propBuilders.js';
 
-const MAX_BOT_INSTANCES = 128;
-const MAX_DROP_INSTANCES = 64;
-const MAX_WRECK_INSTANCES = 64;
+const MAX_BOT_INSTANCES = 256;
+const MAX_DROP_INSTANCES = 128;
+const MAX_WRECK_INSTANCES = 128;
 const MAX_DECAL_INSTANCES = 256;
 const MAX_DEBRIS_INSTANCES = 384;
-const MAX_TRACER_INSTANCES = 48;
+const MAX_TRACER_INSTANCES = 64;
 const MAX_BEACON_INSTANCES = 32;
-const MAX_DOME_INSTANCES = 8;
+const MAX_DOME_INSTANCES = 12;
 
 const ZERO_SCALE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 

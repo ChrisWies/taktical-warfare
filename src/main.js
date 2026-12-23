@@ -336,7 +336,9 @@ async function bootstrap() {
   careerManager.init({ state, eventBus });
 
   function loadArenaById(arenaId, session = null) {
-    currentArena = arenaRegistry.getArena(arenaId, { seed: session?.seed ?? 1337 });
+    const arenaOpts = { seed: session?.seed ?? 1337 };
+    if (Number.isFinite(session?.arenaSize)) arenaOpts.size = session.arenaSize;
+    currentArena = arenaRegistry.getArena(arenaId, arenaOpts);
     worldRenderer.loadArena(currentArena);
     environmentSystem.init({
       eventBus,
@@ -384,8 +386,9 @@ async function bootstrap() {
   function syncCombatInputState() {
     const visorOpen = Boolean(commandPost.isTabVisorOpen?.());
     const quickChatOpen = Boolean(uiManager.isQuickChatOpen?.());
+    const testPanelOpen = Boolean(arenaTestPanel.isOpen?.());
     const inCombat = uiManager.getCurrentLevel?.() === 3;
-    const combatActive = inCombat && !visorOpen && !soloPaused && !quickChatOpen;
+    const combatActive = inCombat && !visorOpen && !soloPaused && !quickChatOpen && !testPanelOpen;
     inputRouter.setActiveContext(visorOpen ? 'TAB_VISOR' : combatActive ? 'EGO' : 'MENU');
     playerController.setInputSuppressed(!combatActive);
     audioEngine.setMusicContext?.(inCombat ? 'combat' : 'menu');
@@ -437,6 +440,7 @@ async function bootstrap() {
   function abortBattle() {
     soloPaused = false;
     wasPointerLockedBeforeTab = false;
+    arenaTestPanel.setOpen(false);
     if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
     commandPost.setTabVisorOpen(false);
     if (typeof document !== 'undefined' && document.pointerLockElement) {
@@ -450,12 +454,173 @@ async function bootstrap() {
     uiManager.showRadioLine('Gefecht abgebrochen — zurück im Hangar.');
   }
 
+  let testSpawnSeq = 1;
+  const allChassisKeys = Object.keys(CHASSIS_STATS);
+
+  function isWalkableCell(arena, gx, gz) {
+    if (!arena?.grid) return false;
+    if (gx < 1 || gz < 1 || gx >= (arena.width ?? 40) - 1 || gz >= (arena.height ?? 40) - 1) return false;
+    if (arena.hexVoidMask?.[gz]?.[gx] === 1) return false;
+    const t = arena.grid[gz]?.[gx];
+    return Boolean(TILE_PROPERTIES[t]?.walkable);
+  }
+
+  function findWalkableNear(arena, x, z, maxRadius = 14) {
+    const cx = Math.max(1, Math.min((arena.width ?? 40) - 2, Math.floor(x)));
+    const cz = Math.max(1, Math.min((arena.height ?? 40) - 2, Math.floor(z)));
+    if (isWalkableCell(arena, cx, cz)) return { x: cx + 0.5, z: cz + 0.5 };
+    for (let r = 1; r <= maxRadius; r += 1) {
+      for (let dz = -r; dz <= r; dz += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          if (isWalkableCell(arena, cx + dx, cz + dz)) {
+            return { x: cx + dx + 0.5, z: cz + dz + 0.5 };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function findRandomWalkable(arena, avoidX = 0, avoidZ = 0, minDist = 6) {
+    const w = arena?.width ?? 40;
+    const h = arena?.height ?? 40;
+    let fallback = null;
+    for (let i = 0; i < 120; i += 1) {
+      const gx = 2 + Math.floor(Math.random() * Math.max(1, w - 4));
+      const gz = 2 + Math.floor(Math.random() * Math.max(1, h - 4));
+      if (!isWalkableCell(arena, gx, gz)) continue;
+      const wx = gx + 0.5;
+      const wz = gz + 0.5;
+      if (!fallback) fallback = { x: wx, z: wz };
+      if (Math.hypot(wx - avoidX, wz - avoidZ) >= minDist) return { x: wx, z: wz };
+    }
+    return fallback;
+  }
+
+  function spawnTestUnit({ team, chassisId, x, z }) {
+    const resolvedChassis = chassisId === 'random' || !CHASSIS_STATS[chassisId]
+      ? allChassisKeys[Math.floor(Math.random() * allChassisKeys.length)]
+      : chassisId;
+    const pos = findWalkableNear(currentArena, x, z);
+    if (!pos) return null;
+    const idx = testSpawnSeq++;
+    const stats = CHASSIS_STATS[resolvedChassis] ?? CHASSIS_STATS.scout;
+    const isBlue = team === 'TEAM_BLUE';
+    const cheats = playerController.getCheats();
+    const bot = createBotEntity({
+      id: `${isBlue ? 'blue' : 'red'}_test_${resolvedChassis}_${idx}`,
+      name: `${isBlue ? 'Test' : 'Rot'}-${stats.name} #${idx}`,
+      chassisId: resolvedChassis,
+      team,
+      ownerSlot: isBlue ? 0 : 2,
+      x: pos.x,
+      z: pos.z,
+      yaw: isBlue ? 0 : Math.PI,
+    });
+    if (isBlue) {
+      bot.godMode = Boolean(cheats.godMode);
+      bot.infAmmo = Boolean(cheats.infAmmo);
+    }
+    bots.push(bot);
+    botMap.set(bot.id, bot);
+    possessionController.setBots(botMap);
+    uiManager.setBattleContext?.({
+      arena: currentArena,
+      bots,
+      activeBotId: possessionController.getActive(0)?.id ?? '',
+    });
+    return bot;
+  }
+
+  arenaTestPanel.init({
+    getArena: () => currentArena,
+    getBots: () => bots,
+    getActiveBot: () => possessionController.getActive(0),
+    getCheats: () => playerController.getCheats(),
+    setCheat: (name, value) => {
+      playerController.setCheat(name, value);
+      for (const b of bots) {
+        if (b.team === 'TEAM_BLUE') {
+          if (name === 'godMode') b.godMode = Boolean(value);
+          if (name === 'infAmmo') b.infAmmo = Boolean(value);
+        }
+      }
+    },
+    healAllAllies: () => {
+      let count = 0;
+      for (const b of bots) {
+        if (b.team === 'TEAM_BLUE' && b.hp > 0) {
+          b.hp = b.maxHp;
+          count += 1;
+        }
+      }
+      return count;
+    },
+    spawnEnemiesRandom: (chassisId, count = 1) => {
+      const active = possessionController.getActive(0);
+      const spawned = [];
+      for (let i = 0; i < count; i += 1) {
+        const pos = findRandomWalkable(currentArena, active?.x ?? 0, active?.z ?? 0, 8);
+        if (!pos) continue;
+        const bot = spawnTestUnit({ team: 'TEAM_RED', chassisId, x: pos.x, z: pos.z });
+        if (bot) spawned.push(bot);
+      }
+      return spawned;
+    },
+    spawnEnemyAt: (chassisId, x, z) => spawnTestUnit({ team: 'TEAM_RED', chassisId, x, z }),
+    spawnAllyAt: (chassisId, x, z) => spawnTestUnit({ team: 'TEAM_BLUE', chassisId, x, z }),
+    spawnAllAllies: (chassisIds) => {
+      const active = possessionController.getActive(0);
+      const baseX = active?.x ?? (currentArena.startZone?.cx ?? 10);
+      const baseZ = active?.z ?? (currentArena.startZone?.cz ?? 10);
+      const added = [];
+      for (let i = 0; i < chassisIds.length; i += 1) {
+        const angle = (i / Math.max(1, chassisIds.length)) * Math.PI * 2;
+        const r = 3 + Math.floor(i / 8) * 2.5;
+        const bot = spawnTestUnit({
+          team: 'TEAM_BLUE',
+          chassisId: chassisIds[i],
+          x: baseX + Math.cos(angle) * r,
+          z: baseZ + Math.sin(angle) * r,
+        });
+        if (bot) added.push(bot);
+      }
+      return added;
+    },
+    clearEnemies: () => {
+      let removed = 0;
+      for (let i = bots.length - 1; i >= 0; i -= 1) {
+        if (bots[i].team === 'TEAM_RED') {
+          botMap.delete(bots[i].id);
+          bots.splice(i, 1);
+          removed += 1;
+        }
+      }
+      possessionController.setBots(botMap);
+      return removed;
+    },
+    possessBot: (botId) => {
+      const res = possessionController.switchTo(botId, 0, { instant: true });
+      const active = possessionController.getActive(0);
+      if (active) {
+        playerController.setLookAngles(active.yaw ?? 0, 0);
+      }
+      return res;
+    },
+    onOpenChange: () => syncCombatInputState(),
+  });
+
   combatHud.init({
     statsOpen: false,
     onAction: async (action, payload) => {
       if (action === 'changeArena') loadArenaById(payload);
       if (action === 'changeWeapon') playerController.selectWeaponById(payload);
       if (action === 'toggleDevMode') devMode.toggle();
+      if (action === 'toggleArenaTest') {
+        arenaTestPanel.toggle();
+        syncCombatInputState();
+      }
       if (action === 'toggleTopDown') playerController.setTopDownActive(!playerController.isTopDownActive());
       if (action === 'toggleEjectMode') {
         emergencyEject = !emergencyEject;
@@ -622,6 +787,14 @@ async function bootstrap() {
     };
 
     window.addEventListener('keydown', (evt) => {
+      if (evt.ctrlKey && !evt.altKey && !evt.metaKey && evt.code === 'KeyE' && uiManager.getCurrentLevel?.() === 3) {
+        evt.preventDefault();
+        if (!evt.repeat) {
+          arenaTestPanel.toggle();
+          syncCombatInputState();
+        }
+        return;
+      }
       const targetTag = (evt.target?.tagName || '').toUpperCase();
       if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT') return;
       if (evt.code === 'KeyN' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
@@ -761,6 +934,7 @@ async function bootstrap() {
         botCount: bots.filter((b) => b.hp > 0).length,
         bots,
       });
+      arenaTestPanel.update(dt);
 
       requestAnimationFrame(tick);
     };
