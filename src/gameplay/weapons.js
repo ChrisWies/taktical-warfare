@@ -527,6 +527,33 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       return { damagedColumn: true, hp: nextHp };
     }
 
+    if (tile === TILE.BREACH_WALL) {
+      const canBreach =
+        weaponDef.id === 'ROCKET_LAUNCHER' ||
+        weaponDef.id === 'TANK_CANNON' ||
+        weaponDef.specialEffects?.includes('breachesWall');
+      if (canBreach) {
+        mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
+        worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 1.2, z: gz + 0.5, count: 18, color: '#707880', speed: 5.0 });
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+        return { breachedWall: true, newTile: TILE.FLOOR };
+      }
+      return { immuneBreachWall: true };
+    }
+
+    if (tile === TILE.JAMMER) {
+      const curHp = tileHpMap.has(key) ? tileHpMap.get(key) : 120;
+      const nextHp = curHp - weaponDef.damage;
+      if (nextHp <= 0) {
+        mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
+        worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 1.0, z: gz + 0.5, count: 12, color: '#29b6f6', speed: 4.0 });
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+        return { destroyedJammer: true, newTile: TILE.FLOOR };
+      }
+      tileHpMap.set(key, nextHp);
+      return { damagedJammer: true, hp: nextHp };
+    }
+
     // Bullet hole decal on wall/solid surface
     worldRenderer?.spawnDecal?.({
       x: hit.point.x,

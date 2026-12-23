@@ -18,14 +18,19 @@ import { keybindManager } from './core/keybindManager.js';
 import { state } from './core/state.js';
 import { inputRouter } from './gameplay/inputRouter.js';
 import { itemsSystem } from './gameplay/items.js';
+import { botManager } from './gameplay/botManager.js';
+import { commandPost } from './gameplay/commandPost.js';
 import { playerController } from './gameplay/playerController.js';
 import { possessionController } from './gameplay/possession.js';
+import { sapperSystem } from './gameplay/sapperSystem.js';
 import { weaponsSystem } from './gameplay/weapons.js';
+import { wreckSystem } from './gameplay/wreckSystem.js';
 import { backupVault } from './storage/backupVault.js';
 import { saveManager } from './storage/saveManager.js';
 import { devMode } from './tools/devMode.js';
 import { combatHud } from './ui/combatHud.js';
 import { arenaRegistry } from './world/arenaRegistry.js';
+import { environmentSystem } from './world/environmentSystem.js';
 import { textureAtlas } from './world/textureAtlas.js';
 import { worldRenderer } from './world/worldRenderer.js';
 
@@ -165,8 +170,13 @@ async function bootstrap() {
 
   let currentArena = arenaRegistry.getArena('bunker_courtyard');
   worldRenderer.init({ canvas, atlas: textureAtlas, assetLoader, arena: currentArena, preset });
+  environmentSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, season: 'INDUSTRIAL', weather: 'CLEAR' });
   itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
   weaponsSystem.init({ eventBus, worldRenderer, itemsSystem, arena: currentArena });
+  wreckSystem.init({ eventBus });
+  sapperSystem.init({ eventBus, arena: currentArena });
+  botManager.init({ eventBus, arena: currentArena });
+  commandPost.init({ eventBus });
 
   let { bots, botMap, wrecks, domes } = spawnMatchEntities(currentArena);
   let emergencyEject = Boolean(profile.userSettings?.gameplay?.emergencyEject ?? true);
@@ -198,9 +208,14 @@ async function bootstrap() {
   function loadArenaById(arenaId) {
     currentArena = arenaRegistry.getArena(arenaId, { seed: 1337 });
     worldRenderer.loadArena(currentArena);
+    environmentSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, season: environmentSystem.getSeason(), weather: environmentSystem.getWeather() });
     itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
     weaponsSystem.setArena(currentArena);
     weaponsSystem.resetStats();
+    wreckSystem.init({ eventBus });
+    sapperSystem.init({ eventBus, arena: currentArena });
+    botManager.init({ eventBus, arena: currentArena });
+    commandPost.init({ eventBus });
     ({ bots, botMap, wrecks, domes } = spawnMatchEntities(currentArena));
     possessionController.setArena(currentArena);
     possessionController.setBots(botMap);
@@ -248,30 +263,54 @@ async function bootstrap() {
       if (evt.code === 'KeyN' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
         audioEngine.toggleMute();
       }
+      if (evt.code === 'Tab') {
+        evt.preventDefault();
+        commandPost.setTabVisorOpen(true);
+      }
+      if (evt.code === 'KeyP' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
+        if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
+        else commandPost.requestCeasefire('TEAM_BLUE', 'Commander');
+      }
     });
+    window.addEventListener('keyup', (evt) => {
+      if (evt.code === 'Tab') {
+        commandPost.setTabVisorOpen(false);
+      }
+    });
+
+    const handleBotDeath = (dead, killer) => {
+      possessionController.onBotDeath(dead, killer);
+      wreckSystem.createWreckFromBot(dead, { ammoRatio: dead?.ammoRatio ?? 0.5 });
+    };
 
     let lastTs = performance.now();
     const tick = (now) => {
       const dt = Math.min(PERF_CONFIG.maxFrameDtSec, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
 
-      inputRouter.update(dt);
-      possessionController.update(dt, { arena: currentArena, bots: botMap });
-      playerController.update(dt, { arena: currentArena, bots, domes });
-      weaponsSystem.update(dt, {
+      commandPost.update(dt, { environmentSystem });
+      const simDt = commandPost.isSimulationFrozen() ? 0 : dt;
+
+      inputRouter.update(simDt);
+      environmentSystem.update(simDt, { bots, itemsSystem });
+      possessionController.update(simDt, { arena: currentArena, bots: botMap });
+      playerController.update(simDt, { arena: currentArena, bots, domes });
+      botManager.update(simDt, { arena: currentArena, bots, environmentSystem, itemsSystem, weaponsSystem });
+      sapperSystem.update(simDt, { arena: currentArena, bots, environmentSystem });
+      wreckSystem.update(simDt, { arena: currentArena, bots, environmentSystem });
+      weaponsSystem.update(simDt, {
         arena: currentArena,
         bots,
-        domes,
-        onDeath: (dead, killer) => possessionController.onBotDeath(dead, killer),
+        domes: itemsSystem.getActiveDomes(),
+        onDeath: handleBotDeath,
       });
-      itemsSystem.update(dt, {
+      itemsSystem.update(simDt, {
         arena: currentArena,
         bots,
+        environmentSystem,
         onDamage: (bot, dmg, ownerId, pos, source) => {
           const owner = bots.find((b) => b.id === ownerId) ?? null;
-          weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, (dead, killer) => {
-            possessionController.onBotDeath(dead, killer);
-          });
+          weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, handleBotDeath);
           if (bot.id === possessionController.getActive(0)?.id) {
             playerController.notifyDamaged(dmg);
           }
@@ -282,8 +321,8 @@ async function bootstrap() {
       worldRenderer.setSceneEntities({
         bots,
         drops: itemsSystem.getDrops(),
-        wrecks,
-        domes,
+        wrecks: wreckSystem.getWrecks(),
+        domes: itemsSystem.getActiveDomes(),
         localBotId: activeBot?.id ?? '',
         localTeam: 'TEAM_BLUE',
       });

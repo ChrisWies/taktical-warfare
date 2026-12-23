@@ -22,6 +22,10 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
   let activeBus = bus;
   let drops = [];
   let activeGrenades = [];
+  let activeDomes = [];
+  let activeMines = [];
+  let smokeClouds = [];
+  let cargoDrones = [];
   let dropSeq = 1;
   let resupplyCooldowns = new Map();
   let worldRenderer = null;
@@ -349,16 +353,172 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
       }
     }
 
+    // P2: Smoke cloud drift with windVec
+    const wind = ctx.environmentSystem?.getWindVec?.() ?? { x: 0, z: 0 };
+    for (let i = smokeClouds.length - 1; i >= 0; i -= 1) {
+      const sm = smokeClouds[i];
+      sm.x += wind.x * dt;
+      sm.z += wind.z * dt;
+      sm.remainingSec -= dt;
+      if (sm.remainingSec <= 0) smokeClouds.splice(i, 1);
+    }
+
+    // P2: Active Dome Shields
+    for (let i = activeDomes.length - 1; i >= 0; i -= 1) {
+      const dome = activeDomes[i];
+      dome.remainingSec -= dt;
+      if (dome.remainingSec <= 0 || dome.coreHp <= 0) activeDomes.splice(i, 1);
+    }
+
+    // P2: Cargo Drones descent (3.0s)
+    for (let i = cargoDrones.length - 1; i >= 0; i -= 1) {
+      const cd = cargoDrones[i];
+      cd.remainingSec -= dt;
+      if (cd.remainingSec <= 0) {
+        for (const itemId of cd.packageItems) {
+          spawnDrop(itemId, cd.landX, cd.landZ, 1);
+        }
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'supply_drop_land', x: cd.landX, z: cd.landZ });
+        cargoDrones.splice(i, 1);
+      }
+    }
+
+    // P2: Active Mines proximity check
+    for (let i = activeMines.length - 1; i >= 0; i -= 1) {
+      const m = activeMines[i];
+      if (m.dud || m.triggered) continue;
+      if (m.type === 'ROLLING_MINE' && m.dirX !== undefined) {
+        m.x += m.dirX * 4.5 * dt;
+        m.z += m.dirZ * 4.5 * dt;
+      }
+      for (const bot of bots) {
+        if (bot.hp <= 0 || bot.team === m.team || bot.isBurrowed) continue;
+        if (Math.hypot(bot.x - m.x, bot.z - m.z) <= 1.8) {
+          m.triggered = true;
+          if (m.type === 'MINE_SMOKE') {
+            spawnSmokeCloud(m.x, m.z, 6.0, 5.0);
+          } else if (m.type === 'MINE_GLUE') {
+            bot.glueTimer = Math.max(bot.glueTimer ?? 0, 4.0);
+          } else if (m.type === 'MINE_ACID') {
+            if (!bot.godMode) bot.hp = Math.max(0, bot.hp - 35);
+          } else {
+            if (!bot.godMode) bot.hp = Math.max(0, bot.hp - 65);
+          }
+          activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'mine_trigger', x: m.x, z: m.z });
+          break;
+        }
+      }
+    }
+    activeMines = activeMines.filter((m) => !m.triggered);
+
     // Compact collected drops
     if (drops.length > 32) {
       drops = drops.filter((d) => !d.collected);
     }
   }
 
+  function deployDomeShield(bot, x = bot?.x, z = bot?.z, { rainHeavy = false } = {}) {
+    if (!bot || bot.hp <= 0) return null;
+    const baseDuration = 12.0 * (rainHeavy ? 0.8 : 1.0);
+    const dome = {
+      id: `dome_${dropSeq++}`,
+      team: bot.team,
+      ownerBotId: bot.id,
+      x,
+      y: 0,
+      z,
+      radius: 4.0,
+      coreHp: 50,
+      remainingSec: baseDuration,
+    };
+    activeDomes.push(dome);
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'dome_deploy', x, z });
+    return dome;
+  }
+
+  function spawnSmokeCloud(x, z, radius = 6.0, durationSec = 5.0) {
+    const sm = { id: `smoke_${dropSeq++}`, x, z, radius, remainingSec: durationSec };
+    smokeClouds.push(sm);
+    return sm;
+  }
+
+  function deployMine(type, x, z, team, opts = {}) {
+    const mine = {
+      id: `mine_${dropSeq++}`,
+      type,
+      x,
+      z,
+      team,
+      dud: false,
+      triggered: false,
+      dirX: opts.dirX,
+      dirZ: opts.dirZ,
+    };
+    activeMines.push(mine);
+    return mine;
+  }
+
+  function applyHeavyRainMineDudCheck(chance = 0.2) {
+    for (const m of activeMines) {
+      if (m.type === 'ROLLING_MINE') continue; // immune to rain
+      if (!m.dud && Math.random() < chance) m.dud = true;
+    }
+  }
+
+  function triggerProximityMinesByQuake() {
+    for (const m of activeMines) {
+      if (m.type === 'MINE_PROX') m.triggered = true;
+    }
+  }
+
+  function callCargoDrone(x, z, packageItems = ['AMMO_BOX', 'MEDKIT'], { lowAltitude = false, envSystem = null } = {}) {
+    const drift = lowAltitude ? 0.5 : envSystem?.getParachuteDriftMeters?.() ?? 1.5;
+    const wind = envSystem?.getWindVec?.() ?? { x: 1, z: 0, speed: 1 };
+    const wLen = Math.hypot(wind.x, wind.z) || 1;
+    const cd = {
+      id: `cargo_${dropSeq++}`,
+      altitude: lowAltitude ? 2.5 : 6.0,
+      lowAltitude,
+      x,
+      z,
+      landX: x + (wind.x / wLen) * drift,
+      landZ: z + (wind.z / wLen) * drift,
+      packageItems,
+      remainingSec: 3.0,
+    };
+    cargoDrones.push(cd);
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'cargo_drone_inbound', x, z });
+    return cd;
+  }
+
+  function triggerReconSweep(x1, z1, x2, z2, team, bots = []) {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const lenSq = dx * dx + dz * dz || 1;
+    const revealedIds = [];
+    for (const bot of bots) {
+      if (bot.hp <= 0 || bot.team === team || bot.isBurrowed) continue;
+      const t = Math.max(0, Math.min(1, ((bot.x - x1) * dx + (bot.z - z1) * dz) / lenSq));
+      const px = x1 + t * dx;
+      const pz = z1 + t * dz;
+      if (Math.hypot(bot.x - px, bot.z - pz) <= 12.5) {
+        // 25m corridor (12.5m half-width)
+        bot.markedTimer = Math.max(bot.markedTimer ?? 0, 5.0);
+        revealedIds.push(bot.id);
+      }
+    }
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'recon_jet_flyby', x: x1, z: z1 });
+    return { corridorWidth: 25, durationSec: 5.0, revealedIds };
+  }
+
   function exportState() {
     return {
       drops: drops.filter((d) => !d.collected).map((d) => ({ ...d })),
       activeGrenades: activeGrenades.map((g) => ({ ...g })),
+      activeDomes: activeDomes.map((d) => ({ ...d })),
+      activeMines: activeMines.map((m) => ({ ...m })),
+      smokeClouds: smokeClouds.map((s) => ({ ...s })),
+      cargoDrones: cargoDrones.map((c) => ({ ...c })),
       collectedCount,
     };
   }
@@ -367,12 +527,20 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
     if (!saved || typeof saved !== 'object') return;
     drops = Array.isArray(saved.drops) ? saved.drops.map((d) => ({ ...d })) : [];
     activeGrenades = Array.isArray(saved.activeGrenades) ? saved.activeGrenades.map((g) => ({ ...g })) : [];
+    activeDomes = Array.isArray(saved.activeDomes) ? saved.activeDomes.map((d) => ({ ...d })) : [];
+    activeMines = Array.isArray(saved.activeMines) ? saved.activeMines.map((m) => ({ ...m })) : [];
+    smokeClouds = Array.isArray(saved.smokeClouds) ? saved.smokeClouds.map((s) => ({ ...s })) : [];
+    cargoDrones = Array.isArray(saved.cargoDrones) ? saved.cargoDrones.map((c) => ({ ...c })) : [];
     if (typeof saved.collectedCount === 'number') collectedCount = saved.collectedCount;
   }
 
   function dispose() {
     drops = [];
     activeGrenades = [];
+    activeDomes = [];
+    activeMines = [];
+    smokeClouds = [];
+    cargoDrones = [];
     resupplyCooldowns.clear();
     worldRenderer = null;
     textureAtlas = null;
@@ -391,8 +559,19 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
     refillBotAmmo,
     throwFragGrenade,
     detonateGrenade,
+    deployDomeShield,
+    spawnSmokeCloud,
+    deployMine,
+    applyHeavyRainMineDudCheck,
+    triggerProximityMinesByQuake,
+    callCargoDrone,
+    triggerReconSweep,
     getDrops: () => drops.filter((d) => !d.collected),
     getActiveGrenades: () => activeGrenades.slice(),
+    getActiveDomes: () => activeDomes.slice(),
+    getActiveMines: () => activeMines.slice(),
+    getSmokeClouds: () => smokeClouds.slice(),
+    getCargoDrones: () => cargoDrones.slice(),
     P1_BASIS_ITEMS,
   };
   return api;
