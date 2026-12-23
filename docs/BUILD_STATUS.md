@@ -1,9 +1,9 @@
 # BUILD_STATUS.md — TACTICAL WARFARE (v1.4-final)
 
-- **Stand**: Phase **P2 (Chip-KI, Web Worker & Wetter/Umwelt)** abgeschlossen (aufbauend auf P0 + P1).
-- **Build & Tests**: `vite build` (v6.4.6) **PASS**; `node --test` **42/42 PASS** (`648ms`).
-- **Browser-Smoke**: **0 Console Errors / 0 Page Errors**, WebGL2 `AKTIV`, `Bunker-Hof` (`8/9` Chunks, `59` Calls / `8432` Tris), `Semi-Generator` (`12/16` Chunks, `60` Calls / `9348` Tris), `LASER`, `F3 Stats`, `F2 DevMode` OK.
-- **Contract**: Alle **24** Laufzeitmodule (10 P0 + 9 P1 + 5 P2) exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
+- **Stand**: Phase **P3 (UI-Zentrale & Editoren)** abgeschlossen (aufbauend auf P0 + P1 + P2).
+- **Build & Tests**: `vite build` (v6.4.6) **PASS**; `node --test` **46/46 PASS** (`836ms`).
+- **Browser-Smoke**: **0 Console Errors / 0 Page Errors** (Headless Chrome + WebGL2/SwiftShader), Ebene 1 (`5` Haupt-Buttons), Ebene 2 (`10` Modus-Kacheln + 3-Spalten-Pre-Battle-Prep), Werkstatt + 3-Spalten-Chip-Editor (`62` Chips), 5-Tab-Settings (`5` Tabs), 6-Tab-Codex (`6` Tabs), 4 Editoren (`Test`/`Sektor`/`Arena`/`Campaign`), Ebene 3 Combat HUD + `TAB`-Visier OK.
+- **Contract**: Alle **32** Laufzeitmodule (10 P0 + 9 P1 + 5 P2 + 8 P3) exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
 
 | Bereich | Datei(en) | Inhalt / Exportierte APIs |
 |---|---|---|
@@ -17,12 +17,16 @@
 | P2 Chip-KI & Worker | `src/gameplay/{botManager,aiWorker}.js` | 62-Chip-Evaluator (`Prio 5->1`, `Prio 4.5` Override, `0.6s` Hysterese, Overclock, `[ACE-RESERVE-SLOT]`, `0-Punkte-Umwelt-Reflex`), Web Worker ab `30` Einheiten + Sync-Fallback, hierarchische `2D-BFS` (`16x16`-Sektoren bis `200x200` + Hex), Multi-Cluster (`TETHER`/`TRIGGER`/`FALLBACK`, Go-Codes), `AI_DOCTRINES` & `NEUTRAL_HOSTILE` |
 | P2 Sapper & Wracks | `src/gameplay/{sapperSystem,wreckSystem}.js` | `MOLE_SAPPER` (`A_BURROW`, `A_PLANT_C4`, `MAG_PULSE_SHIELD`, 4 seismische Konter), 3-Phasen-Wracks (`COOK_OFF`/`BURNING`/`SUNK`), `BOOBY_TRAP_WRECK`, Bulldozer (`WRECK_CLEAR`), 3-Wege-`CORE_RECOVERY` & `TOW_CABLE` |
 | P2 Umwelt & Visier | `src/world/environmentSystem.js`, `src/gameplay/commandPost.js` | 24h-Clock + Time-Lapse, 4 Jahreszeiten, Extremwetter (`DENSE_FOG`/`SANDSTORM`/`BLIZZARD`/`ION_STORM`), `windVec`, 5 Air- & 4 Ground-Events, Brandkrater, `TAB`-Taktik-Visier, `commandEnergy`, Relais, `SMART_PING`, `TACTICAL_SKETCH_PEN`, `TACTICAL_CEASEFIRE` |
+| P3 UI-Zentrale & HUD | `src/ui/{theme.css,ui.js,minimap.js}`, `public/icons/chips-sprite.svg` | Dark-Slate-Design-System, `4` Colorblind-Paletten, SVG-Sprite (`currentColor`), 3-Ebenen-Navigation (Live-3D-Hangar, Statusleiste, exakt `5` Haupt-Buttons, `10` Modus-Kacheln, 3-Spalten-Pre-Battle-Prep, Minimal-HUD + `TAB`-Visier + `V`-Quick-Chat + `F1`-Spickzettel), Tactical Minimap (`TACTICAL_SKETCH_PEN` RMB `6s`, Ghost-Path, ClusterLinks) |
+| P3 Chip-Editor & Werkstatt | `src/ui/{chipEditor.js,workshopView.js}` | 3-Spalten-Chip-Editor (`62` Chips, `Prio 5->1` Drag&Drop, Inline-Stepper ohne Freitext, `5` Fehler-Badges, `[ACE-RESERVE-SLOT]`, Overclock-Zahnrad, Umwelt-Reflex), Werkstatt (Roster max `25` versioniert, Scrap-Shop, `BLACK_MARKET_MODS`, `SQUAD_EMBLEM_BUILDER`, Cluster-Editor + Zirkel-Blocker, `[TESTEN AUF SCHIESSSTAND]` `30x30`) |
+| P3 Settings & Hilfe | `src/ui/{settingsModal.js,tooltipManager.js,fieldManualModal.js}` | 5-Tab-Einstellungen (Grafik/Farbenblind, Audio/WebRTC, `KEYBIND_REMAPPER`/Touchpad, Tester-Toggle `17/62`, `.twarfare.bak` Backup/Reset), 1-DOM-Node Hover-Tooltips (`PointerLock`-Pause), durchsuchbarer 6-Tab-Codex (`?` / `Shift+F1`) |
+| P3 Editoren | `src/tools/editor.js` | Testarena-Editor (`.test.json`), Sektor-Editor (`.sector.json` + `2D-BFS`-TÜV), Voll-Arena-Editor (`20x20`–`200x200` + `5` XXL-Makro-Werkzeuge, `.arena.json`), Campaign-Pack-Builder (`.campaign.json`) |
 
-## Test-Suiten (`tests/` — 42 PASS)
+## Test-Suiten (`tests/` — 46 PASS)
 - **P0 (20 PASS)**: `configIntegrity.test.js` (6), `inputRouter.test.js` (5), `keybinds.test.js` (4), `saveMigration.test.js` (5).
 - **P1 (12 PASS)**: `voxelDdaWeapons.test.js` (5), `arenaGenerator.test.js` (3), `possessionController.test.js` (4).
-- **P2 (10 PASS)**: `chipsAiWorker.test.js` (3 — 62-Chip-Evaluator, 200x200+Hex 2D-BFS, Staggered/Cluster/Doktrinen), `sapperWreckGadgets.test.js` (3 — Sapper/4 Konter, 3-Phasen-Wracks/Tow, Breach/Jammer/Dome/Cargo/Recon), `environmentSystem.test.js` (2 — Clock/Saisons/Wetter/windVec, 5 Air/4 Ground Events), `commandPost.test.js` (2 — TAB-Visier/Ceasefire/Relais, 5-Modul-Contract).
+- **P2 (10 PASS)**: `chipsAiWorker.test.js` (3), `sapperWreckGadgets.test.js` (3), `environmentSystem.test.js` (2), `commandPost.test.js` (2).
+- **P3 (4 PASS)**: `uiEditors.test.js` (4 — Sektor-`2D-BFS`-TÜV, `20x20`–`200x200` Map-TÜV, XXL-Makros + JSON-Roundtrip, 5 Haupt-Buttons/5 Chip-Fehler-Badges/Cluster-Zirkel-Blocker/8-Modul-Contract).
 
 ## Artefakt & Nächste Phase
-- **ZIP**: `TACTICAL_WARFARE_v1.4-p2.zip` (Repo-Root auf `main`, alle Quellen & Startdateien).
-- **P3**: Kampagne, Trainingsarena-Synthese, Black-Market-Ökonomie, Veteranen-System & UI-Editoren (`05_SPEC`).
+- **P4**: Online-Multiplayer (WebRTC DataChannel, WEGO-Modus), Replay-Recorder & `COOP_REPLAY_REVIEW`, Kampagne & Meta-Fortschritt (`06_SPEC`).

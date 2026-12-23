@@ -29,6 +29,7 @@ import { backupVault } from './storage/backupVault.js';
 import { saveManager } from './storage/saveManager.js';
 import { devMode } from './tools/devMode.js';
 import { combatHud } from './ui/combatHud.js';
+import { uiManager } from './ui/ui.js';
 import { arenaRegistry } from './world/arenaRegistry.js';
 import { environmentSystem } from './world/environmentSystem.js';
 import { textureAtlas } from './world/textureAtlas.js';
@@ -243,6 +244,28 @@ async function bootstrap() {
     },
   });
 
+  let hangarOrbit = false;
+  let matchTimeSec = 0;
+  let soloPaused = false;
+  uiManager.init({
+    state,
+    saveManager,
+    backupVault,
+    keybindManager,
+    audioEngine,
+    currentArena,
+    bots,
+    onDownloadBytes: downloadBytes,
+    onLoadArena: loadArenaById,
+    onSetHangarMode: (flag) => {
+      hangarOrbit = Boolean(flag);
+      playerController.setTopDownActive(hangarOrbit);
+    },
+    onPauseSolo: (flag) => {
+      soloPaused = Boolean(flag);
+    },
+  });
+
   // Expose lightweight debug hook for automated smoke inspection
   if (typeof window !== 'undefined') {
     window.__TW_DEBUG__ = {
@@ -250,6 +273,7 @@ async function bootstrap() {
       toggleStats: (flag) => combatHud.toggleStatsConsole(flag),
       toggleDevMode: () => devMode.toggle(),
       selectWeapon: (wId) => playerController.selectWeaponById(wId),
+      ui: uiManager,
       getStats: () => ({
         arenaId: currentArena.id,
         botCount: bots.length,
@@ -266,6 +290,7 @@ async function bootstrap() {
       if (evt.code === 'Tab') {
         evt.preventDefault();
         commandPost.setTabVisorOpen(true);
+        uiManager.setTabVisorOpen(true);
       }
       if (evt.code === 'KeyP' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
         if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
@@ -275,6 +300,7 @@ async function bootstrap() {
     window.addEventListener('keyup', (evt) => {
       if (evt.code === 'Tab') {
         commandPost.setTabVisorOpen(false);
+        uiManager.setTabVisorOpen(false);
       }
     });
 
@@ -289,7 +315,8 @@ async function bootstrap() {
       lastTs = now;
 
       commandPost.update(dt, { environmentSystem });
-      const simDt = commandPost.isSimulationFrozen() ? 0 : dt;
+      const simDt = commandPost.isSimulationFrozen() || soloPaused ? 0 : dt;
+      matchTimeSec += simDt;
 
       inputRouter.update(simDt);
       environmentSystem.update(simDt, { bots, itemsSystem });
@@ -343,6 +370,14 @@ async function bootstrap() {
         prefilterSavingsPct: weaponsSystem.getPrefilterSavingsPct(),
         cheats: playerController.getCheats(),
         emergencyEject,
+      });
+
+      uiManager.update(dt, {
+        weaponStats,
+        matchTimeSec,
+        commandEnergy: commandPost.getCommandEnergy?.() ?? 100,
+        bots,
+        activeBotId: activeBot?.id ?? '',
       });
 
       audioEngine.update(dt);

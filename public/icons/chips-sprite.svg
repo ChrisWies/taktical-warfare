@@ -16,6 +16,12 @@
   <symbol id="fehler" viewBox="0 0 24 24" fill="currentColor">
     <path d="M12 2 1 21h22L12 2zm1 15h-2v-2h2v2zm0-4h-2V9h2v4z"/>
   </symbol>
+  <symbol id="overclock" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M12 1a3 3 0 0 0-3 3v1.1a7.5 7.5 0 0 0-1.9.8L6.2 5a2.5 2.5 0 0 0-3.5 3.5l.9.9a7.5 7.5 0 0 0-.8 1.9H2a3 3 0 0 0 0 6h1.1a7.5 7.5 0 0 0 .8 1.9l-.9.9a2.5 2.5 0 0 0 3.5 3.5l.9-.9a7.5 7.5 0 0 0 1.9.8V21a3 3 0 0 0 6 0v-1.1a7.5 7.5 0 0 0 1.9-.8l.9.9a2.5 2.5 0 0 0 3.5-3.5l-.9-.9a7.5 7.5 0 0 0 .8-1.9H22a3 3 0 0 0 0-6h-1.1a7.5 7.5 0 0 0-.8-1.9l.9-.9A2.5 2.5 0 0 0 17.5 5l-.9.9a7.5 7.5 0 0 0-1.9-.8V4a3 3 0 0 0-3-3zm0 7a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/>
+  </symbol>
+  <symbol id="ace" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M12 2 14.9 8.2 21.8 9.2 16.8 14 18 20.9 12 17.6 6 20.9 7.2 14 2.2 9.2 9.1 8.2z"/>
+  </symbol>
 
   <!-- 8 Squad Emblem Symbols (fill="currentColor") -->
   <symbol id="blitz" viewBox="0 0 24 24" fill="currentColor">

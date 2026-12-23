@@ -1,0 +1,718 @@
+/* TACTICAL WARFARE (v1.4-final) — Design System & P3 UI Theme */
+/* Source: docs/specs/05_SPEC_UI_EDITORS_REPLAY.md §1 */
+
+:root {
+  --bg: #0d1117;
+  --panel: #161b22;
+  --panel-alpha: rgba(22, 27, 34, 0.92);
+  --border: #30363d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+
+  /* Chip & Tactical Semantic Colors */
+  --chip-sensor: #00d8ff;
+  --chip-aktion: #00e676;
+  --chip-bedingung: #ffc400;
+  --chip-funk: #d500f9;
+  --chip-fehler: #ff1744;
+  --mark: #ffd600;
+  --neutral: #ff9100;
+
+  /* Team / Colorblind-Aware Palette Defaults (STANDARD) */
+  --cb-blue: #2979ff;
+  --cb-red: #ff1744;
+  --cb-green: #00e676;
+  --cb-neutral: #ff9100;
+
+  --hud-scale: 1;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+
+[data-colorblind='DEUTERANOPIA'] {
+  --cb-blue: #0077bb;
+  --cb-red: #ee7733;
+  --cb-green: #33bbee;
+  --cb-neutral: #ccbb44;
+}
+
+[data-colorblind='PROTANOPIA'] {
+  --cb-blue: #0072b2;
+  --cb-red: #d55e00;
+  --cb-green: #56b4e9;
+  --cb-neutral: #f0e442;
+}
+
+[data-colorblind='TRITANOPIA'] {
+  --cb-blue: #009e73;
+  --cb-red: #cc79a7;
+  --cb-green: #56b4e9;
+  --cb-neutral: #e69f00;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+#tw-viewport {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+}
+
+/* Shared Tactical Controls */
+.tw-btn,
+.tw-select,
+.tw-input {
+  background: #0d1117;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.tw-input {
+  cursor: text;
+}
+
+.tw-btn:hover,
+.tw-select:hover,
+.tw-input:focus {
+  border-color: var(--mark);
+  outline: none;
+}
+
+.tw-btn:hover {
+  color: var(--mark);
+}
+
+.tw-btn-primary {
+  background: rgba(255, 214, 0, 0.14);
+  border-color: var(--mark);
+  color: var(--mark);
+  font-weight: 700;
+}
+
+.tw-btn-primary:hover {
+  background: var(--mark);
+  color: #0d1117;
+}
+
+.tw-btn-danger {
+  border-color: var(--chip-fehler);
+  color: var(--chip-fehler);
+}
+
+.tw-btn-danger:hover {
+  background: var(--chip-fehler);
+  color: #ffffff;
+}
+
+.tw-btn-ok {
+  border-color: var(--chip-aktion);
+  color: var(--chip-aktion);
+}
+
+.tw-btn-ok:hover {
+  background: var(--chip-aktion);
+  color: #0d1117;
+}
+
+.tw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  background: #0d1117;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.tw-badge.is-info { border-color: var(--chip-sensor); color: var(--chip-sensor); }
+.tw-badge.is-ok { border-color: var(--chip-aktion); color: var(--chip-aktion); }
+.tw-badge.is-warn { border-color: var(--chip-bedingung); color: var(--chip-bedingung); }
+.tw-badge.is-danger { border-color: var(--chip-fehler); color: var(--chip-fehler); }
+.tw-badge.is-radio { border-color: var(--chip-funk); color: var(--chip-funk); }
+.tw-badge.is-mark { border-color: var(--mark); color: var(--mark); }
+
+.tw-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  vertical-align: middle;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+/* FPS Counter (Top Right, Default ON) */
+.tw-fps-counter {
+  position: fixed;
+  top: 8px;
+  right: 12px;
+  z-index: 60;
+  padding: 3px 8px;
+  background: var(--panel-alpha);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--chip-aktion);
+  pointer-events: none;
+}
+
+.tw-fps-counter[hidden] {
+  display: none;
+}
+
+/* Level 1 & Level 2 Shell */
+.tw-ui-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.tw-ui-shell[hidden] {
+  display: none;
+}
+
+.tw-topbar {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  padding-right: 92px;
+  background: var(--panel-alpha);
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--mark);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.tw-topbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tw-callsign-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.tw-callsign-btn:hover {
+  border-color: var(--mark);
+}
+
+.tw-emblem-mini {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  background: #0d1117;
+}
+
+/* Level 1 Start Screen */
+.tw-start-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 24px;
+  pointer-events: none;
+}
+
+.tw-start-screen[hidden] {
+  display: none;
+}
+
+.tw-start-hero {
+  pointer-events: auto;
+  max-width: 440px;
+  background: rgba(13, 17, 23, 0.78);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--mark);
+  padding: 16px 18px;
+  backdrop-filter: blur(4px);
+}
+
+.tw-start-logo {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 26px;
+  letter-spacing: 0.14em;
+  color: var(--text);
+}
+
+.tw-start-sub {
+  margin: 4px 0 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--mark);
+}
+
+.tw-main-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tw-nav-btn:hover {
+  border-color: var(--mark);
+  color: var(--mark);
+  transform: translateX(3px);
+}
+
+.tw-nav-btn.is-primary {
+  border-left: 4px solid var(--mark);
+  background: rgba(255, 214, 0, 0.1);
+}
+
+.tw-onboarding-bar {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tw-start-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.tw-hangar-caption {
+  pointer-events: auto;
+  padding: 6px 10px;
+  background: var(--panel-alpha);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tw-corner-tools {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Sub-Panels (Kampf-Zentrale, Werkstatt, Editor, Labor, Import/Export) */
+.tw-screen-panel {
+  pointer-events: auto;
+  flex: 1;
+  margin: 12px 16px;
+  padding: 14px 16px;
+  background: var(--panel-alpha);
+  border: 1px solid var(--border);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tw-screen-panel[hidden] {
+  display: none;
+}
+
+.tw-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+}
+
+.tw-panel-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--mark);
+  letter-spacing: 0.08em;
+}
+
+.tw-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+
+.tw-tab-btn {
+  padding: 5px 10px;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tw-tab-btn.is-active {
+  border-color: var(--mark);
+  color: var(--mark);
+  background: rgba(255, 214, 0, 0.08);
+}
+
+.tw-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tw-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tw-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.tw-card {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.tw-card.is-clickable {
+  cursor: pointer;
+}
+
+.tw-card.is-clickable:hover,
+.tw-card.is-selected {
+  border-color: var(--mark);
+}
+
+.tw-card-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tw-card-desc {
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* 3-Column Chip Editor */
+.tw-chip-editor {
+  display: grid;
+  grid-template-columns: 280px 1fr 310px;
+  gap: 12px;
+  min-height: 460px;
+}
+
+.tw-chip-col {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 62vh;
+}
+
+.tw-chip-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--chip-sensor);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tw-chip-item[data-cat='SENSOR'] { border-left-color: var(--chip-sensor); }
+.tw-chip-item[data-cat='AKTION'] { border-left-color: var(--chip-aktion); }
+.tw-chip-item[data-cat='BEDINGUNG'] { border-left-color: var(--chip-bedingung); }
+.tw-chip-item[data-cat='FUNK'] { border-left-color: var(--chip-funk); }
+.tw-chip-item.is-selected { border-color: var(--mark); }
+
+.tw-chip-tag-cond {
+  margin-left: 16px;
+  padding: 3px 8px;
+  background: rgba(255, 196, 0, 0.12);
+  border: 1px solid var(--chip-bedingung);
+  color: var(--chip-bedingung);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tw-err-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  border-radius: 2px;
+}
+
+.tw-err-never { background: #ffc400; color: #0d1117; }
+.tw-err-always { background: #ff1744; color: #ffffff; }
+.tw-err-cond { background: #8b949e; color: #0d1117; }
+.tw-err-shadow { background: #00d8ff; color: #0d1117; }
+.tw-err-unreach { background: #ff1744; color: #ffffff; }
+
+/* In-Game HUD Scaling */
+#tw-hud-root {
+  transform: scale(var(--hud-scale));
+  transform-origin: center center;
+}
+
+/* TAB Visor, Quick Chat, Spickzettel & Modals */
+.tw-visor-overlay,
+.tw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(13, 17, 23, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: auto;
+}
+
+.tw-visor-overlay[hidden],
+.tw-modal-backdrop[hidden] {
+  display: none;
+}
+
+.tw-modal-box {
+  width: min(920px, 96vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--mark);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.tw-quick-chat {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(560px, 92vw);
+  background: var(--panel-alpha);
+  border: 1px solid var(--chip-funk);
+  padding: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.tw-quick-chat[hidden] {
+  display: none;
+}
+
+.tw-spickzettel {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  width: min(460px, 92vw);
+  background: var(--panel-alpha);
+  border: 1px solid var(--chip-sensor);
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.tw-spickzettel[hidden] {
+  display: none;
+}
+
+/* Single Reused Hover Tooltip DOM Node */
+.tw-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  background: #161b22;
+  border: 1px solid var(--mark);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.tw-tooltip[hidden] {
+  display: none;
+}
+
+.tw-tooltip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.tw-tooltip-desc {
+  color: var(--muted);
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+
+.tw-tooltip-stats {
+  color: var(--chip-sensor);
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+
+.tw-tooltip-protip {
+  color: var(--mark);
+  font-size: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+/* Level 3 P3 Minimal-HUD additions */
+.tw-hud-metrics {
+  position: fixed;
+  top: 52px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tw-hud-env {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tw-hud-radio {
+  position: fixed;
+  left: 50%;
+  top: 54px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  background: var(--panel-alpha);
+  border: 1px solid var(--chip-funk);
+  color: var(--chip-funk);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.tw-hud-radio[hidden] {
+  display: none;
+}
+
+/* Editor Grid */
+.tw-editor-layout {
+  display: grid;
+  grid-template-columns: 270px 1fr 290px;
+  gap: 12px;
+  min-height: 460px;
+}
+
+.tw-editor-canvas {
+  background: #090c10;
+  border: 1px solid var(--border);
+  width: 100%;
+  height: 460px;
+  cursor: crosshair;
+}
+
+@media (max-width: 960px) {
+  .tw-grid-3,
+  .tw-chip-editor,
+  .tw-editor-layout {
+    grid-template-columns: 1fr;
+  }
+}

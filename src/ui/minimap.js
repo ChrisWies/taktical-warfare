@@ -1,0 +1,358 @@
+/**
+ * TACTICAL WARFARE (v1.4-final) — Tactical Minimap & Sketch Pen (P3)
+ * Source: docs/specs/05_SPEC_UI_EDITORS_REPLAY.md §1 & §2
+ * Features:
+ * - Colorblind-aware tile & team rendering
+ * - Accessibility shapes (Circle=Alliance, Triangle=Enemy1, Diamond=Enemy2)
+ * - TACTICAL_SKETCH_PEN (RMB 6s fade, max 20 pts, alliance-isolated)
+ * - Pre-Battle Ghost-Path (6.0s), ClusterLinks, ReconSweep, CargoDrone Wind-Drift
+ */
+
+import { COLORBLIND_PALETTES, MINIMAP_SHAPES } from '../config/balanceConfig.js';
+import { TILE } from '../world/arenaRegistry.js';
+
+const SKETCH_TTL_SEC = 6.0;
+const MAX_SKETCH_POINTS = 20;
+
+const TILE_COLOR_MAP = {
+  [TILE.FLOOR]: '#161b22',
+  [TILE.WALL]: '#30363d',
+  [TILE.HIGH_WALL]: '#484f58',
+  [TILE.CORE_WALL]: '#21262d',
+  [TILE.LOW_WALL]: '#6e7681',
+  [TILE.CRATE]: '#8b6f47',
+  [TILE.WATER]: '#1f6feb',
+  [TILE.MUD]: '#5c4033',
+  [TILE.ICE]: '#79c0ff',
+  [TILE.BUSH]: '#238636',
+  [TILE.START_ZONE]: '#1b4b72',
+  [TILE.EXTRACTION]: '#9e6a03',
+  [TILE.PEDESTAL]: '#d2a8ff',
+  [TILE.RESUPPLY]: '#2ea043',
+  [TILE.BREACH_WALL]: '#da3633',
+  [TILE.JAMMER]: '#a371f7',
+};
+
+export function createMinimap() {
+  let canvas = null;
+  let ctx2d = null;
+  let arena = null;
+  let colorblindMode = 'STANDARD';
+  let localTeam = 'TEAM_BLUE';
+  let sketchStrokes = [];
+  let activeStroke = null;
+  let pings = [];
+  let reconSweeps = [];
+  let ghostPaths = [];
+  let clusterLinks = [];
+  let cargoDrop = null;
+  let windVec = { x: 0, z: 0 };
+  let onMapClick = null;
+  let initialized = false;
+
+  function resolvePalette() {
+    return COLORBLIND_PALETTES[colorblindMode] ?? COLORBLIND_PALETTES.STANDARD;
+  }
+
+  function toCanvasCoords(wx, wz) {
+    if (!canvas || !arena) return { px: 0, py: 0 };
+    const w = arena.width || 40;
+    const h = arena.height || 40;
+    return {
+      px: (wx / w) * canvas.width,
+      py: (wz / h) * canvas.height,
+    };
+  }
+
+  function toWorldCoords(px, py) {
+    if (!canvas || !arena) return { x: 0, z: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const w = arena.width || 40;
+    const h = arena.height || 40;
+    const nx = rect.width > 0 ? (px - rect.left) / rect.width : 0;
+    const ny = rect.height > 0 ? (py - rect.top) / rect.height : 0;
+    return {
+      x: Math.max(0, Math.min(w, nx * w)),
+      z: Math.max(0, Math.min(h, ny * h)),
+    };
+  }
+
+  function drawUnitShape(px, py, shape, color) {
+    if (!ctx2d) return;
+    ctx2d.fillStyle = color;
+    ctx2d.strokeStyle = '#0d1117';
+    ctx2d.lineWidth = 1.2;
+    ctx2d.beginPath();
+    if (shape === MINIMAP_SHAPES.ALLIANCE) {
+      ctx2d.arc(px, py, 4.5, 0, Math.PI * 2);
+    } else if (shape === MINIMAP_SHAPES.ENEMY_1) {
+      ctx2d.moveTo(px, py - 5);
+      ctx2d.lineTo(px + 4.5, py + 4);
+      ctx2d.lineTo(px - 4.5, py + 4);
+      ctx2d.closePath();
+    } else {
+      ctx2d.moveTo(px, py - 5);
+      ctx2d.lineTo(px + 5, py);
+      ctx2d.lineTo(px, py + 5);
+      ctx2d.lineTo(px - 5, py);
+      ctx2d.closePath();
+    }
+    ctx2d.fill();
+    ctx2d.stroke();
+  }
+
+  function bindCanvasEvents(targetCanvas) {
+    if (!targetCanvas || typeof window === 'undefined') return;
+    targetCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    targetCanvas.addEventListener('mousedown', (e) => {
+      const worldPos = toWorldCoords(e.clientX, e.clientY);
+      if (e.button === 2) {
+        activeStroke = {
+          team: localTeam,
+          ttl: SKETCH_TTL_SEC,
+          points: [worldPos],
+        };
+      } else if (e.button === 0) {
+        onMapClick?.(worldPos, e);
+      }
+    });
+    targetCanvas.addEventListener('mousemove', (e) => {
+      if (!activeStroke) return;
+      if (activeStroke.points.length >= MAX_SKETCH_POINTS) return;
+      activeStroke.points.push(toWorldCoords(e.clientX, e.clientY));
+    });
+    window.addEventListener('mouseup', () => {
+      if (activeStroke && activeStroke.points.length > 0) {
+        sketchStrokes.push(activeStroke);
+      }
+      activeStroke = null;
+    });
+  }
+
+  return {
+    init(ctx = {}) {
+      canvas = ctx.canvas ?? null;
+      ctx2d = canvas?.getContext?.('2d') ?? null;
+      arena = ctx.arena ?? null;
+      colorblindMode = ctx.colorblind ?? 'STANDARD';
+      localTeam = ctx.localTeam ?? 'TEAM_BLUE';
+      onMapClick = ctx.onMapClick ?? null;
+      if (canvas && !canvas.__twBound) {
+        canvas.__twBound = true;
+        bindCanvasEvents(canvas);
+      }
+      initialized = true;
+    },
+
+    setArena(nextArena) {
+      arena = nextArena;
+    },
+
+    setColorblind(mode) {
+      if (COLORBLIND_PALETTES[mode]) colorblindMode = mode;
+    },
+
+    setLocalTeam(team) {
+      localTeam = team || 'TEAM_BLUE';
+    },
+
+    addSketchPoint(wx, wz, team = localTeam) {
+      const stroke = { team, ttl: SKETCH_TTL_SEC, points: [{ x: wx, z: wz }] };
+      sketchStrokes.push(stroke);
+      return stroke;
+    },
+
+    addPing(x, z, type = 'SMART_PING', team = localTeam) {
+      pings.push({ x, z, type, team, ttl: 5.0 });
+    },
+
+    setGhostPaths(paths = []) {
+      ghostPaths = Array.isArray(paths) ? paths : [];
+    },
+
+    setClusterLinks(links = []) {
+      clusterLinks = Array.isArray(links) ? links : [];
+    },
+
+    setReconSweeps(sweeps = []) {
+      reconSweeps = Array.isArray(sweeps) ? sweeps : [];
+    },
+
+    setCargoDrop(drop, wind = { x: 0, z: 0 }) {
+      cargoDrop = drop;
+      windVec = wind ?? { x: 0, z: 0 };
+    },
+
+    render({ bots = [], activeBotId = '' } = {}) {
+      if (!ctx2d || !canvas || !arena) return;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      ctx2d.fillStyle = '#0d1117';
+      ctx2d.fillRect(0, 0, cw, ch);
+
+      const grid = arena.grid ?? [];
+      const rows = arena.height || grid.length || 1;
+      const cols = arena.width || grid[0]?.length || 1;
+      const cellW = cw / cols;
+      const cellH = ch / rows;
+
+      for (let z = 0; z < rows; z += 1) {
+        const row = grid[z];
+        if (!row) continue;
+        for (let x = 0; x < cols; x += 1) {
+          const tile = row[x];
+          ctx2d.fillStyle = TILE_COLOR_MAP[tile] ?? '#161b22';
+          ctx2d.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+        }
+      }
+
+      // Cluster links (TETHER / TRIGGER / FALLBACK)
+      for (const link of clusterLinks) {
+        const from = toCanvasCoords(link.fromX ?? 0, link.fromZ ?? 0);
+        const to = toCanvasCoords(link.toX ?? 0, link.toZ ?? 0);
+        ctx2d.strokeStyle = link.type === 'TRIGGER' ? '#ffc400' : link.type === 'FALLBACK' ? '#ff1744' : '#00d8ff';
+        ctx2d.lineWidth = 1.5;
+        ctx2d.beginPath();
+        ctx2d.moveTo(from.px, from.py);
+        ctx2d.lineTo(to.px, to.py);
+        ctx2d.stroke();
+      }
+
+      // Pre-Battle Ghost-Paths (6.0s preview)
+      for (const path of ghostPaths) {
+        if (!Array.isArray(path) || path.length < 2) continue;
+        ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.65)';
+        ctx2d.setLineDash([4, 3]);
+        ctx2d.lineWidth = 1.5;
+        ctx2d.beginPath();
+        path.forEach((pt, idx) => {
+          const { px, py } = toCanvasCoords(pt.x, pt.z);
+          if (idx === 0) ctx2d.moveTo(px, py);
+          else ctx2d.lineTo(px, py);
+        });
+        ctx2d.stroke();
+        ctx2d.setLineDash([]);
+      }
+
+      // Recon sweeps
+      for (const sweep of reconSweeps) {
+        const a = toCanvasCoords(sweep.x1 ?? 0, sweep.z1 ?? 0);
+        const b = toCanvasCoords(sweep.x2 ?? 0, sweep.z2 ?? 0);
+        ctx2d.strokeStyle = '#00e676';
+        ctx2d.lineWidth = 2;
+        ctx2d.beginPath();
+        ctx2d.moveTo(a.px, a.py);
+        ctx2d.lineTo(b.px, b.py);
+        ctx2d.stroke();
+      }
+
+      // Cargo Drone target + wind drift arrow
+      if (cargoDrop) {
+        const { px, py } = toCanvasCoords(cargoDrop.x, cargoDrop.z);
+        ctx2d.strokeStyle = '#ffd600';
+        ctx2d.lineWidth = 1.5;
+        ctx2d.strokeRect(px - 5, py - 5, 10, 10);
+        const driftX = px + (windVec.x ?? 0) * 8;
+        const driftY = py + (windVec.z ?? 0) * 8;
+        ctx2d.beginPath();
+        ctx2d.moveTo(px, py);
+        ctx2d.lineTo(driftX, driftY);
+        ctx2d.stroke();
+      }
+
+      // Units with Colorblind Palette + Accessibility Shapes
+      const pal = resolvePalette();
+      for (const bot of bots) {
+        if (!bot || bot.hp <= 0) continue;
+        const { px, py } = toCanvasCoords(bot.x, bot.z);
+        let shape = MINIMAP_SHAPES.ENEMY_1;
+        let color = pal.red;
+        if (bot.team === localTeam) {
+          shape = MINIMAP_SHAPES.ALLIANCE;
+          color = pal.blue;
+        } else if (bot.team === 'TEAM_GREEN' || bot.team === 'NEUTRAL_HOSTILE') {
+          shape = MINIMAP_SHAPES.ENEMY_2;
+          color = pal.neutral;
+        }
+        drawUnitShape(px, py, shape, color);
+        if (bot.id === activeBotId) {
+          ctx2d.strokeStyle = '#ffd600';
+          ctx2d.lineWidth = 1.5;
+          ctx2d.beginPath();
+          ctx2d.arc(px, py, 7, 0, Math.PI * 2);
+          ctx2d.stroke();
+        }
+      }
+
+      // Alliance-isolated TACTICAL_SKETCH_PEN strokes (6s fade)
+      const allStrokes = activeStroke ? [...sketchStrokes, activeStroke] : sketchStrokes;
+      for (const stroke of allStrokes) {
+        if (stroke.team !== localTeam || stroke.points.length === 0) continue;
+        ctx2d.strokeStyle = `rgba(255, 214, 0, ${Math.min(1, stroke.ttl / SKETCH_TTL_SEC).toFixed(2)})`;
+        ctx2d.lineWidth = 2;
+        ctx2d.beginPath();
+        stroke.points.forEach((pt, idx) => {
+          const { px, py } = toCanvasCoords(pt.x, pt.z);
+          if (idx === 0) ctx2d.moveTo(px, py);
+          else ctx2d.lineTo(px, py);
+        });
+        ctx2d.stroke();
+      }
+
+      // Pings
+      for (const ping of pings) {
+        if (ping.team !== localTeam) continue;
+        const { px, py } = toCanvasCoords(ping.x, ping.z);
+        ctx2d.strokeStyle = ping.type === 'GHOST_PING' ? '#d500f9' : '#00d8ff';
+        ctx2d.lineWidth = 2;
+        ctx2d.beginPath();
+        ctx2d.arc(px, py, 6, 0, Math.PI * 2);
+        ctx2d.stroke();
+      }
+    },
+
+    update(dt = 0, ctx = {}) {
+      for (let i = sketchStrokes.length - 1; i >= 0; i -= 1) {
+        sketchStrokes[i].ttl -= dt;
+        if (sketchStrokes[i].ttl <= 0) sketchStrokes.splice(i, 1);
+      }
+      for (let i = pings.length - 1; i >= 0; i -= 1) {
+        pings[i].ttl -= dt;
+        if (pings[i].ttl <= 0) pings.splice(i, 1);
+      }
+      if (ctx.bots) {
+        this.render({ bots: ctx.bots, activeBotId: ctx.activeBotId ?? '' });
+      }
+    },
+
+    exportState() {
+      return {
+        initialized,
+        colorblindMode,
+        localTeam,
+        sketchCount: sketchStrokes.length,
+        pingCount: pings.length,
+      };
+    },
+
+    importState(snapshot) {
+      if (!snapshot || typeof snapshot !== 'object') return;
+      if (snapshot.colorblindMode) this.setColorblind(snapshot.colorblindMode);
+      if (snapshot.localTeam) this.setLocalTeam(snapshot.localTeam);
+    },
+
+    dispose() {
+      sketchStrokes = [];
+      pings = [];
+      activeStroke = null;
+      initialized = false;
+    },
+  };
+}
+
+export const minimap = createMinimap();
+export const init = (ctx) => minimap.init(ctx);
+export const update = (dt, ctx) => minimap.update(dt, ctx);
+export const exportState = () => minimap.exportState();
+export const importState = (s) => minimap.importState(s);
+export const dispose = () => minimap.dispose();
