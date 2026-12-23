@@ -16,6 +16,8 @@ import {
   ARMOR_SLATE_HEX,
   buildUnitModel,
   disposeUnitGroup,
+  ENEMY_ARMOR_BASE_HEX,
+  ENEMY_VEST_HEX,
 } from '../src/world/models/unitBuilders.js';
 import { createTextureAtlas, SEASON_PALETTES } from '../src/world/textureAtlas.js';
 import { createWorldRenderer } from '../src/world/worldRenderer.js';
@@ -64,24 +66,31 @@ function assertHexInteriorWatertight(arena, label) {
   );
 }
 
-test('Light-blue surface palette coats robots and arena walls while preserving Lambert materials', () => {
-  assert.equal(ARMOR_SLATE_HEX, '#7EC8F2');
-  assert.equal(ARMOR_HIGHLIGHT_HEX, '#ADE0FC');
+test('Distinct team palettes coat dark-blue allies and steel-blue + red-vest enemies while arena stays light-blue', () => {
+  assert.equal(ARMOR_SLATE_HEX, '#1A3A63');
+  assert.equal(ARMOR_HIGHLIGHT_HEX, '#2B5B94');
+  assert.equal(ENEMY_ARMOR_BASE_HEX, '#26384F');
+  assert.equal(ENEMY_VEST_HEX, '#C9242B');
   assert.equal(SEASON_PALETTES.INDUSTRIAL.wall, '#78C2ED');
 
   for (const chassisId of ['scout', 'hunter', 'aegis', 'mule', 'siege_tank']) {
-    const group = buildUnitModel(chassisId, { team: 'TEAM_BLUE', presetId: 'standard' });
-    assert.ok(group.userData.mats.armorHighlightMat, `${chassisId} must expose armorHighlightMat`);
-    group.traverse((obj) => {
-      if (obj.isMesh) {
-        assert.equal(
-          Boolean(obj.material.isMeshLambertMaterial || obj.material.isMeshBasicMaterial),
-          true,
-          `${chassisId} must use Lambert or Basic material in standard preset`,
-        );
-      }
-    });
-    disposeUnitGroup(group);
+    const ally = buildUnitModel(chassisId, { team: 'TEAM_BLUE', presetId: 'standard' });
+    const enemy = buildUnitModel(chassisId, { team: 'TEAM_RED', presetId: 'standard' });
+    assert.ok(ally.userData.mats.armorHighlightMat, `${chassisId} must expose armorHighlightMat`);
+    assert.ok(ally.userData.mats.vestMat, `${chassisId} must expose vestMat`);
+    assert.notEqual(ally.userData.mats.vestHex, enemy.userData.mats.vestHex, `${chassisId} teams must differ`);
+    for (const grp of [ally, enemy]) {
+      grp.traverse((obj) => {
+        if (obj.isMesh) {
+          assert.equal(
+            Boolean(obj.material.isMeshLambertMaterial || obj.material.isMeshBasicMaterial),
+            true,
+            `${chassisId} must use Lambert or Basic material in standard preset`,
+          );
+        }
+      });
+      disposeUnitGroup(grp);
+    }
   }
 });
 

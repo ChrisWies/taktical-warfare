@@ -11,6 +11,7 @@ import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { keybindManager as defaultKeybindManager } from '../core/keybindManager.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
+import { getHexMetrics, hexNormDist } from '../world/mazeGenerator.js';
 import { aimDirFromYawPitch } from './weapons.js';
 import { inputRouter as defaultInputRouter } from './inputRouter.js';
 
@@ -23,6 +24,38 @@ const GRAVITY = 18.0;
 const JUMP_VEL = 6.3;
 const PITCH_LIMIT = 1.43;
 const TOPDOWN_WALL_TOP_Y = 3.2;
+
+export const DRONE_MIN_Y = 0.8;
+export const DRONE_MAX_Y = 10.0;
+export const DRONE_BORDER_MARGIN = 8.0;
+const DRONE_BASE_SPEED = 11.5;
+const DRONE_BOOST_MULT = 1.85;
+
+export function clampDronePosition(pos, arena) {
+  const arenaW = arena?.width ?? 40;
+  const arenaH = arena?.height ?? 40;
+  let x = Number.isFinite(pos?.x) ? pos.x : arenaW * 0.5;
+  let y = Number.isFinite(pos?.y) ? pos.y : 7.0;
+  let z = Number.isFinite(pos?.z) ? pos.z : arenaH * 0.5;
+
+  y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, y));
+
+  if (arena?.shape === 'hex' || arena?.hexVoidMask) {
+    const { cx, cz, rxOuter, rzOuter } = getHexMetrics(arenaW, arenaH);
+    const rxLim = rxOuter + DRONE_BORDER_MARGIN;
+    const rzLim = rzOuter + DRONE_BORDER_MARGIN;
+    const d = hexNormDist(x, z, cx, cz, rxLim, rzLim);
+    if (d > 1.0) {
+      x = cx + (x - cx) / d;
+      z = cz + (z - cz) / d;
+    }
+  } else {
+    x = Math.max(-DRONE_BORDER_MARGIN, Math.min(arenaW + DRONE_BORDER_MARGIN, x));
+    z = Math.max(-DRONE_BORDER_MARGIN, Math.min(arenaH + DRONE_BORDER_MARGIN, z));
+  }
+
+  return { x, y, z };
+}
 
 export function computeTopDownCameraPose({ arenaW = 40, arenaH = 40, vpW = 1280, vpH = 720, fovDeg = 72 } = {}) {
   const safeVpW = Math.max(1, vpW);
@@ -77,6 +110,14 @@ export function createPlayerController({
   let pointerLocked = false;
   let inputSuppressed = false;
   let topDownActive = false;
+  let droneMode = false;
+  let droneFrozen = false;
+  let dronePos = { x: 20, y: 7.0, z: 25 };
+  let droneLmbHeld = false;
+  let droneRmbHeld = false;
+  let programmaticUnlockPending = false;
+  let onUserPointerUnlock = null;
+  let onDroneStateChange = null;
 
   function applyTopDownCamera() {
     const arenaW = arena?.width ?? 40;
@@ -264,10 +305,46 @@ export function createPlayerController({
     activeRouter?.setControlInput?.({ viewYawPitch: [yaw, pitch] });
   }
 
+  function releasePointerLockProgrammatically() {
+    if (typeof document !== 'undefined' && document.pointerLockElement && (!canvasEl || document.pointerLockElement === canvasEl)) {
+      programmaticUnlockPending = true;
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        programmaticUnlockPending = false;
+      }
+    }
+  }
+
   function handlePointerLockChange() {
-    pointerLocked = typeof document !== 'undefined' && document.pointerLockElement === canvasEl;
+    const nextLocked = typeof document !== 'undefined' && document.pointerLockElement === canvasEl;
+    const userUnlocked = pointerLocked && !nextLocked && !programmaticUnlockPending;
+    programmaticUnlockPending = false;
+    pointerLocked = nextLocked;
     if (!pointerLocked) {
+      droneLmbHeld = false;
+      droneRmbHeld = false;
       activeRouter?.setControlInput?.({ fire: false, ads: false });
+    }
+    if (userUnlocked && !inputSuppressed && (typeof document === 'undefined' || !document.hidden)) {
+      onUserPointerUnlock?.();
+    }
+  }
+
+  function handleMouseDown(evt) {
+    if (!droneMode || inputSuppressed || !pointerLocked) return;
+    if (evt.button === 0) droneLmbHeld = true;
+    if (evt.button === 2) droneRmbHeld = true;
+  }
+
+  function handleMouseUp(evt) {
+    if (evt.button === 0) droneLmbHeld = false;
+    if (evt.button === 2) droneRmbHeld = false;
+  }
+
+  function handleContextMenu(evt) {
+    if (pointerLocked && droneMode) {
+      evt.preventDefault();
     }
   }
 
@@ -282,9 +359,90 @@ export function createPlayerController({
     }
   }
 
+  function setDroneFrozen(flag) {
+    const next = droneMode ? Boolean(flag) : false;
+    if (droneFrozen === next) return droneFrozen;
+    droneFrozen = next;
+    onDroneStateChange?.({ droneMode, droneFrozen });
+    return droneFrozen;
+  }
+
+  function setDroneMode(flag) {
+    const next = Boolean(flag);
+    if (next) {
+      if (!droneMode) {
+        const activeBot = getActiveBot();
+        if (activeBot) {
+          dronePos = clampDronePosition({
+            x: activeBot.x,
+            y: Math.min(DRONE_MAX_Y, 7.0),
+            z: activeBot.z + 3.0,
+          }, arena);
+          yaw = activeBot.yaw ?? yaw;
+          pitch = -0.45;
+        } else {
+          dronePos = clampDronePosition({
+            x: arena?.startZone?.cx ?? (arena?.width ?? 40) * 0.5,
+            y: Math.min(DRONE_MAX_Y, 7.5),
+            z: arena?.startZone?.cz ?? (arena?.height ?? 40) * 0.7,
+          }, arena);
+          yaw = 0;
+          pitch = -0.48;
+        }
+      }
+      droneMode = true;
+      droneLmbHeld = false;
+      droneRmbHeld = false;
+      possession?.setSpectatorMode?.(true, localSlot);
+      onDroneStateChange?.({ droneMode, droneFrozen });
+      return { ok: true, droneMode: true };
+    }
+
+    const res = possession?.setSpectatorMode?.(false, localSlot);
+    if (!res || res.ok) {
+      droneMode = false;
+      droneFrozen = false;
+      droneLmbHeld = false;
+      droneRmbHeld = false;
+      const bot = getActiveBot();
+      if (bot) {
+        yaw = bot.yaw ?? yaw;
+        pitch = 0;
+      }
+      onDroneStateChange?.({ droneMode, droneFrozen });
+      return { ok: true, droneMode: false, botId: res?.botId ?? bot?.id ?? '' };
+    }
+    // Keep drone observer active when no living own unit is available to enter
+    droneMode = true;
+    return { ok: false, reason: res.reason ?? 'no_living_bots', droneMode: true };
+  }
+
   function handleKeyDown(evt) {
     if (inputSuppressed) return;
     if (evt.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes((evt.target.tagName || '').toUpperCase())) return;
+
+    // Toggle Commander/Drone Observer mode (KeyC)
+    if (evt.code === 'KeyC' && !evt.ctrlKey && !evt.altKey && !evt.metaKey) {
+      if (!evt.repeat) setDroneMode(!droneMode);
+      return;
+    }
+
+    // Drone Mode: Spacebar freezes/unfreezes combat while drone stays flyable
+    if (evt.code === 'Space' && droneMode) {
+      evt.preventDefault();
+      if (!evt.repeat) setDroneFrozen(!droneFrozen);
+      return;
+    }
+
+    // Top-Down snippet (Default: KeyT, Legacy: KeyV) works in BOTH Robot and Drone mode
+    if (activeKeybinds?.isActionTriggered?.('TOP_DOWN_SNIPPET', evt.code, 'EGO')) {
+      topDownActive = !topDownActive;
+      worldRenderer?.setTopDownMode?.(topDownActive);
+      return;
+    }
+
+    // Skip robot-only controls while in Drone Observer mode
+    if (droneMode) return;
 
     // Dev-Cheats: Ctrl+Alt+C (GodMode + InfAmmo), Ctrl+Alt+X (Active bot self-destruct test)
     if (evt.ctrlKey && evt.altKey && evt.code === 'KeyC') {
@@ -353,12 +511,6 @@ export function createPlayerController({
       }
     }
 
-    // Top-Down snippet (Default: KeyT, Legacy: KeyV)
-    if (activeKeybinds?.isActionTriggered?.('TOP_DOWN_SNIPPET', evt.code, 'EGO')) {
-      topDownActive = !topDownActive;
-      worldRenderer?.setTopDownMode?.(topDownActive);
-    }
-
     // Reload R
     if (evt.code === 'KeyR') {
       const bot = getActiveBot();
@@ -381,9 +533,12 @@ export function createPlayerController({
     if (listenersBound || typeof window === 'undefined') return;
     document.addEventListener('pointerlockchange', handlePointerLockChange);
     document.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     canvasEl?.addEventListener?.('click', handleCanvasClick);
+    canvasEl?.addEventListener?.('contextmenu', handleContextMenu);
     unsubFrame = activeRouter?.onCommandFrame?.((frame) => {
       latestFrame = frame;
     });
@@ -394,9 +549,12 @@ export function createPlayerController({
     if (!listenersBound || typeof window === 'undefined') return;
     document.removeEventListener('pointerlockchange', handlePointerLockChange);
     document.removeEventListener('mousemove', handleMouseMove);
+    window.removeEventListener('mousedown', handleMouseDown);
+    window.removeEventListener('mouseup', handleMouseUp);
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
     canvasEl?.removeEventListener?.('click', handleCanvasClick);
+    canvasEl?.removeEventListener?.('contextmenu', handleContextMenu);
     unsubFrame?.();
     unsubFrame = null;
     listenersBound = false;
@@ -416,11 +574,23 @@ export function createPlayerController({
     if (typeof ctx.globalSpeedScale === 'number') {
       globalSpeedScale = Math.max(1.0, ctx.globalSpeedScale);
     }
+    if (typeof ctx.onUserPointerUnlock === 'function') onUserPointerUnlock = ctx.onUserPointerUnlock;
+    if (typeof ctx.onDroneStateChange === 'function') onDroneStateChange = ctx.onDroneStateChange;
 
     const active = getActiveBot();
     yaw = active?.yaw ?? 0;
     pitch = 0;
     topDownActive = false;
+    droneMode = false;
+    droneFrozen = false;
+    droneLmbHeld = false;
+    droneRmbHeld = false;
+    programmaticUnlockPending = false;
+    dronePos = clampDronePosition({
+      x: arena?.startZone?.cx ?? (arena?.width ?? 40) * 0.5,
+      y: Math.min(DRONE_MAX_Y, 7.0),
+      z: arena?.startZone?.cz ?? (arena?.height ?? 40) * 0.7,
+    }, arena);
     hitFlashTimer = 0;
     hitMarkerTimer = 0;
     interactTimer = 0;
@@ -437,6 +607,49 @@ export function createPlayerController({
 
     if (hitFlashTimer > 0) hitFlashTimer = Math.max(0, hitFlashTimer - dt);
     if (hitMarkerTimer > 0) hitMarkerTimer = Math.max(0, hitMarkerTimer - dt);
+
+    const camDt = Number.isFinite(ctx.realDt) ? ctx.realDt : dt;
+    const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed);
+
+    if (droneMode) {
+      worldRenderer?.setRicochetPreview?.([]);
+      if (!suppressed) {
+        const flyFwd = (droneLmbHeld && (pointerLocked || ctx.allowUnlockedDroneMove))
+          || (Boolean(frame?.fire) && Boolean(ctx.allowUnlockedDroneMove))
+          || ((frame?.moveVec?.[1] ?? 0) > 0);
+        const flyBack = (droneRmbHeld && (pointerLocked || ctx.allowUnlockedDroneMove))
+          || ((frame?.moveVec?.[1] ?? 0) < 0);
+        const strafe = frame?.moveVec?.[0] ?? 0;
+        const boost = Boolean(frame?.sprint) ? DRONE_BOOST_MULT : 1.0;
+
+        const aimDir = aimDirFromYawPitch(yaw, pitch);
+        const rightX = Math.cos(yaw);
+        const rightZ = -Math.sin(yaw);
+        const fwdSign = (flyFwd ? 1 : 0) - (flyBack ? 1 : 0);
+
+        let vx = aimDir.x * fwdSign + rightX * strafe;
+        let vy = aimDir.y * fwdSign;
+        let vz = aimDir.z * fwdSign + rightZ * strafe;
+        const mag = Math.hypot(vx, vy, vz);
+        if (mag > 1) {
+          vx /= mag;
+          vy /= mag;
+          vz /= mag;
+        }
+        const step = DRONE_BASE_SPEED * boost * camDt;
+        dronePos = clampDronePosition({
+          x: dronePos.x + vx * step,
+          y: dronePos.y + vy * step,
+          z: dronePos.z + vz * step,
+        }, arena);
+      }
+      if (topDownActive) {
+        applyTopDownCamera();
+      } else {
+        worldRenderer?.setCameraTransform?.(dronePos.x, dronePos.y, dronePos.z, yaw, pitch);
+      }
+      return;
+    }
 
     const slotState = possession?.getSlotState?.(localSlot);
     if (slotState?.phase === 'EJECTING' && slotState.ejectFromPos) {
@@ -458,7 +671,6 @@ export function createPlayerController({
     bot.godMode = cheats.godMode;
     bot.infAmmo = cheats.infAmmo;
 
-    const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed);
     if (suppressed) {
       velX = 0;
       velZ = 0;
@@ -678,16 +890,12 @@ export function createPlayerController({
     if (inputSuppressed) {
       velX = 0;
       velZ = 0;
+      droneLmbHeld = false;
+      droneRmbHeld = false;
       flankChordActive = false;
       interactTimer = 0;
       activeRouter?.resetTransientInput?.();
-      if (typeof document !== 'undefined' && document.pointerLockElement && document.pointerLockElement === canvasEl) {
-        try {
-          document.exitPointerLock?.();
-        } catch {
-          // Ignore pointer lock exit errors.
-        }
-      }
+      releasePointerLockProgrammatically();
     }
   }
 
@@ -702,10 +910,17 @@ export function createPlayerController({
     switchWeaponSlot,
     setInputSuppressed,
     isInputSuppressed: () => inputSuppressed,
+    releasePointerLockProgrammatically,
     setTopDownActive: (flag) => {
       topDownActive = Boolean(flag);
       worldRenderer?.setTopDownMode?.(topDownActive);
     },
+    setDroneMode,
+    isDroneMode: () => droneMode,
+    setDroneFrozen,
+    isDroneFrozen: () => droneFrozen,
+    getDronePos: () => ({ ...dronePos }),
+    setDronePos: (p) => { dronePos = clampDronePosition(p, arena); },
     setLookAngles: (nextYaw, nextPitch) => {
       yaw = nextYaw;
       pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, nextPitch));
@@ -725,7 +940,10 @@ export function createPlayerController({
         }
       }
     },
-    setArena: (nextArena) => { arena = nextArena; },
+    setArena: (nextArena) => {
+      arena = nextArena;
+      dronePos = clampDronePosition(dronePos, arena);
+    },
     isPointerLocked: () => pointerLocked,
     isTopDownActive: () => topDownActive,
     getCheats: () => ({ ...cheats }),
@@ -737,6 +955,10 @@ export function createPlayerController({
       pedestalCompleted,
       pointerLocked,
       topDownActive,
+      droneMode,
+      droneFrozen,
+      droneAltitude: Number(dronePos.y.toFixed(1)),
+      droneMaxAltitude: DRONE_MAX_Y,
     }),
   };
   return api;

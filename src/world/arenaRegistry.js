@@ -444,9 +444,9 @@ export function buildBunkerCourtyardArena() {
   fillRect(grid, 14, 23, 12, 1, TILE.WALL); // south wall
   fillRect(grid, 14, 15, 1, 9, TILE.WALL); // west wall
   fillRect(grid, 25, 15, 1, 9, TILE.WALL); // east wall
-  // Doorways (3m wide on west/east, 2m wide north/south)
-  fillRect(grid, 19, 23, 2, 1, TILE.CEILING);
-  fillRect(grid, 19, 15, 2, 1, TILE.CEILING);
+  // Doorways (3m wide on west/east, 4m wide north/south so squads never jam)
+  fillRect(grid, 18, 23, 4, 1, TILE.CEILING);
+  fillRect(grid, 18, 15, 4, 1, TILE.CEILING);
   fillRect(grid, 14, 18, 1, 3, TILE.CEILING);
   fillRect(grid, 25, 18, 1, 3, TILE.CEILING);
   // Windows & pre-broken sills overlooking south & north approaches

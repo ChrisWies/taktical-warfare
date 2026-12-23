@@ -197,9 +197,13 @@ export function createArenaTestPanel() {
                 <option value="3">3</option>
                 <option value="5">5</option>
                 <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="50">50</option>
               </select>
             </label>
-            <button type="button" class="tw-btn tw-btn-danger" id="tw-atest-spawn-enemy-random" style="align-self:flex-end;">Zufällig spawnen</button>
+            <button type="button" class="tw-btn tw-btn-danger" id="tw-atest-spawn-enemy-random" style="align-self:flex-end;">Zufällig</button>
+            <button type="button" class="tw-btn" id="tw-atest-spawn-enemy-home" style="align-self:flex-end;">Gegner-Home</button>
           </div>
           <div class="tw-atest-row">
             <label class="tw-atest-label" style="flex:1;">
@@ -219,14 +223,60 @@ export function createArenaTestPanel() {
           <label class="tw-atest-label">
             Chassis auswählen
             <select id="tw-atest-ally-chassis" class="tw-select">
+              <option value="random">Zufälliges Chassis</option>
               ${chassisOptions}
             </select>
           </label>
           <div class="tw-atest-row">
-            <button type="button" class="tw-btn tw-btn-primary" id="tw-atest-add-ally-near" style="flex:1;">+ Bei mir hinzufügen</button>
+            <label class="tw-atest-label" style="flex:1;">
+              Anzahl
+              <select id="tw-atest-ally-count" class="tw-select">
+                <option value="1">1</option>
+                <option value="3">3</option>
+                <option value="5">5</option>
+                <option value="10">10</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="50">50</option>
+              </select>
+            </label>
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-atest-spawn-ally-random" style="align-self:flex-end;">Zufällig</button>
+            <button type="button" class="tw-btn" id="tw-atest-spawn-ally-home" style="align-self:flex-end;">Home-Punkt</button>
+          </div>
+          <div class="tw-atest-row">
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-atest-add-ally-near" style="flex:1;">+ Bei mir</button>
             <button type="button" class="tw-btn" id="tw-atest-add-ally-pos" style="flex:1;">+ Auf (X, Z)</button>
           </div>
-          <button type="button" class="tw-btn tw-btn-gold" id="tw-atest-add-all-allies" style="margin-top:4px;">Alle Einheiten (je 1x) hinzufügen</button>
+          <div class="tw-atest-row">
+            <button type="button" class="tw-btn tw-btn-gold" id="tw-atest-add-all-allies" style="flex:1;">Alle je 1x</button>
+            <button type="button" class="tw-btn" id="tw-atest-clear-allies" style="flex:1;">Alle eigenen entfernen</button>
+          </div>
+
+          <div class="tw-atest-sec-title" style="margin-top:10px;">MASSENSCHLACHT</div>
+          <div class="tw-atest-row">
+            <label class="tw-atest-label" style="flex:1;">
+              Je Team
+              <select id="tw-atest-mass-count" class="tw-select">
+                <option value="5">5 vs 5</option>
+                <option value="10">10 vs 10</option>
+                <option value="20" selected>20 vs 20</option>
+                <option value="30">30 vs 30</option>
+                <option value="50">50 vs 50</option>
+                <option value="100">100 vs 100</option>
+              </select>
+            </label>
+            <label class="tw-atest-label" style="flex:1.4;">
+              Aufstellung
+              <select id="tw-atest-mass-placement" class="tw-select">
+                <option value="random">Zufällig auf Schlachtfeld</option>
+                <option value="home">Von Home-Punkten (Front vs. Front)</option>
+              </select>
+            </label>
+          </div>
+          <label class="tw-atest-check">
+            <input type="checkbox" id="tw-atest-mass-clear" checked /> Feld vorher leeren
+          </label>
+          <button type="button" class="tw-btn tw-btn-gold" id="tw-atest-mass-battle" style="width:100%;margin-top:4px;">&gt;&gt; MASSENSCHLACHT STARTEN</button>
         </div>
 
         <div class="tw-atest-col">
@@ -285,14 +335,27 @@ export function createArenaTestPanel() {
         refreshContent();
         return;
       }
+      if (target.id === 'tw-atest-spawn-enemy-home') {
+        const chassisId = el.querySelector('#tw-atest-enemy-chassis')?.value ?? 'random';
+        const count = parseInt(el.querySelector('#tw-atest-enemy-count')?.value ?? '1', 10) || 1;
+        const spawned = ctxRef.spawnEnemiesHome?.(chassisId, count) ?? [];
+        setStatus(`${spawned.length} Gegner an Gegner-Basis gespawnt.`);
+        refreshContent();
+        return;
+      }
       if (target.id === 'tw-atest-spawn-enemy-pos') {
         const chassisId = el.querySelector('#tw-atest-enemy-chassis')?.value ?? 'random';
+        const count = parseInt(el.querySelector('#tw-atest-enemy-count')?.value ?? '1', 10) || 1;
         const x = Number(el.querySelector('#tw-atest-pos-x')?.value ?? selectedX);
         const z = Number(el.querySelector('#tw-atest-pos-z')?.value ?? selectedZ);
         selectedX = x;
         selectedZ = z;
-        const bot = ctxRef.spawnEnemyAt?.(chassisId, x, z);
-        setStatus(bot ? `Gegner ${bot.name} bei (${Math.round(bot.x)}, ${Math.round(bot.z)}) gespawnt.` : 'Position blockiert.');
+        const spawned = [];
+        for (let i = 0; i < count; i += 1) {
+          const bot = ctxRef.spawnEnemyAt?.(chassisId, x, z);
+          if (bot) spawned.push(bot);
+        }
+        setStatus(spawned.length > 0 ? `${spawned.length} Gegner bei (${Math.round(spawned[0].x)}, ${Math.round(spawned[0].z)}) gespawnt.` : 'Position blockiert.');
         refreshContent();
         return;
       }
@@ -300,8 +363,8 @@ export function createArenaTestPanel() {
         const chassisId = el.querySelector('#tw-atest-enemy-chassis')?.value ?? 'random';
         const active = ctxRef.getActiveBot?.();
         const yaw = active?.yaw ?? 0;
-        const tx = (active?.x ?? 10) + Math.sin(yaw) * 7;
-        const tz = (active?.z ?? 10) + Math.cos(yaw) * 7;
+        const tx = (active?.x ?? 10) - Math.sin(yaw) * 7;
+        const tz = (active?.z ?? 10) - Math.cos(yaw) * 7;
         const bot = ctxRef.spawnEnemyAt?.(chassisId, tx, tz);
         setStatus(bot ? `Gegner ${bot.name} vor Spieler gespawnt.` : 'Keine freie Stelle vor Spieler.');
         refreshContent();
@@ -313,20 +376,46 @@ export function createArenaTestPanel() {
         refreshContent();
         return;
       }
+      if (target.id === 'tw-atest-spawn-ally-random') {
+        const chassisId = el.querySelector('#tw-atest-ally-chassis')?.value ?? 'random';
+        const count = parseInt(el.querySelector('#tw-atest-ally-count')?.value ?? '1', 10) || 1;
+        const spawned = ctxRef.spawnAlliesRandom?.(chassisId, count) ?? [];
+        setStatus(`${spawned.length} eigene Einheit(en) zufällig gespawnt.`);
+        refreshContent();
+        return;
+      }
+      if (target.id === 'tw-atest-spawn-ally-home') {
+        const chassisId = el.querySelector('#tw-atest-ally-chassis')?.value ?? 'random';
+        const count = parseInt(el.querySelector('#tw-atest-ally-count')?.value ?? '1', 10) || 1;
+        const spawned = ctxRef.spawnAlliesHome?.(chassisId, count) ?? [];
+        setStatus(`${spawned.length} eigene Einheit(en) am Home-Punkt gespawnt.`);
+        refreshContent();
+        return;
+      }
       if (target.id === 'tw-atest-add-ally-near') {
         const chassisId = el.querySelector('#tw-atest-ally-chassis')?.value ?? 'scout';
+        const count = parseInt(el.querySelector('#tw-atest-ally-count')?.value ?? '1', 10) || 1;
         const active = ctxRef.getActiveBot?.();
-        const bot = ctxRef.spawnAllyAt?.(chassisId, (active?.x ?? 10) + 2, (active?.z ?? 10) + 2);
-        setStatus(bot ? `Eigene Einheit ${bot.name} (${chassisId}) hinzugefügt.` : 'Kein freier Platz.');
+        const spawned = [];
+        for (let i = 0; i < count; i += 1) {
+          const bot = ctxRef.spawnAllyAt?.(chassisId, (active?.x ?? 10) + 2, (active?.z ?? 10) + 2);
+          if (bot) spawned.push(bot);
+        }
+        setStatus(spawned.length > 0 ? `${spawned.length} eigene Einheit(en) hinzugefügt.` : 'Kein freier Platz.');
         refreshContent();
         return;
       }
       if (target.id === 'tw-atest-add-ally-pos') {
         const chassisId = el.querySelector('#tw-atest-ally-chassis')?.value ?? 'scout';
+        const count = parseInt(el.querySelector('#tw-atest-ally-count')?.value ?? '1', 10) || 1;
         const x = Number(el.querySelector('#tw-atest-pos-x')?.value ?? selectedX);
         const z = Number(el.querySelector('#tw-atest-pos-z')?.value ?? selectedZ);
-        const bot = ctxRef.spawnAllyAt?.(chassisId, x, z);
-        setStatus(bot ? `Eigene Einheit ${bot.name} bei (${Math.round(bot.x)}, ${Math.round(bot.z)}) hinzugefügt.` : 'Position blockiert.');
+        const spawned = [];
+        for (let i = 0; i < count; i += 1) {
+          const bot = ctxRef.spawnAllyAt?.(chassisId, x, z);
+          if (bot) spawned.push(bot);
+        }
+        setStatus(spawned.length > 0 ? `${spawned.length} eigene Einheit(en) bei (${Math.round(spawned[0].x)}, ${Math.round(spawned[0].z)}) hinzugefügt.` : 'Position blockiert.');
         refreshContent();
         return;
       }
@@ -334,6 +423,21 @@ export function createArenaTestPanel() {
         const allIds = getSortedChassis().map((c) => c.id);
         const added = ctxRef.spawnAllAllies?.(allIds) ?? [];
         setStatus(`${added.length} Einheiten-Chassis zum Squad hinzugefügt!`);
+        refreshContent();
+        return;
+      }
+      if (target.id === 'tw-atest-clear-allies') {
+        const removed = ctxRef.clearAllies?.() ?? 0;
+        setStatus(`${removed} eigene Einheit(en) entfernt.`);
+        refreshContent();
+        return;
+      }
+      if (target.id === 'tw-atest-mass-battle') {
+        const countPerSide = parseInt(el.querySelector('#tw-atest-mass-count')?.value ?? '20', 10) || 20;
+        const placement = el.querySelector('#tw-atest-mass-placement')?.value ?? 'random';
+        const clearExisting = Boolean(el.querySelector('#tw-atest-mass-clear')?.checked);
+        const res = ctxRef.spawnMassBattle?.({ countPerSide, placement, clearExisting }) ?? { blue: 0, red: 0 };
+        setStatus(`Massenschlacht gestartet: Blau ${res.blue} vs Rot ${res.red} (${placement === 'home' ? 'Home-Punkte' : 'Zufällig'}).`);
         refreshContent();
         return;
       }

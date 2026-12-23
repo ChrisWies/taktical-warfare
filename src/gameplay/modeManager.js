@@ -357,6 +357,14 @@ export function createModeManager() {
   }
 
   function startMode(modeId, options = {}) {
+    const session = startModeInner(modeId, options);
+    if (session && options.startAsSpectator !== undefined) {
+      session.startAsSpectator = Boolean(options.startAsSpectator);
+    }
+    return session;
+  }
+
+  function startModeInner(modeId, options = {}) {
     const meta = ctxRef.state?.getSlice?.('meta') ?? {};
     const roster = meta.squadState?.roster ?? [];
     const playerPower = computePlayerPower(roster);

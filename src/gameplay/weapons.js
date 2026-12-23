@@ -555,6 +555,17 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     }
 
     // Bullet hole decal on wall/solid surface
+    const wId = String(weaponDef.id || '').toUpperCase();
+    const baseScale = wId === 'RAILGUN'
+      ? 1.5
+      : (wId.includes('ROCKET') || wId.includes('MORTAR'))
+        ? 1.65
+        : wId === 'SNIPER'
+          ? 1.15
+          : wId === 'SHOTGUN'
+            ? 0.72
+            : 0.95;
+    const decalScale = baseScale * (0.88 + Math.random() * 0.24);
     worldRenderer?.spawnDecal?.({
       x: hit.point.x,
       y: hit.point.y,
@@ -562,8 +573,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       nx: hit.normal.x,
       ny: hit.normal.y,
       nz: hit.normal.z,
-      color: weaponDef.bounces > 0 ? '#004d5a' : '#141414',
-      scale: weaponDef.id === 'RAILGUN' ? 1.5 : 0.9,
+      color: weaponDef.bounces > 0 ? '#78f2ff' : (wId === 'RAILGUN' ? '#ffcc88' : '#ffffff'),
+      scale: decalScale,
     });
     return null;
   }

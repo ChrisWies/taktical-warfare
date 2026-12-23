@@ -80,6 +80,8 @@ export function createCombatHud() {
     els.arenaSelect = q('tw-arena-select');
     els.weaponSelect = q('tw-weapon-select');
     els.btnEjectToggle = q('tw-btn-eject-mode');
+    els.btnCommander = q('tw-btn-commander-mode');
+    els.commanderLabel = q('tw-commander-mode-label');
 
     if (els.radarCanvas) {
       hudRadar.init({ canvas: els.radarCanvas, roundRadar: true });
@@ -100,6 +102,7 @@ export function createCombatHud() {
     q('tw-btn-devmode')?.addEventListener('click', () => onAction?.('toggleDevMode'));
     q('tw-btn-arena-test')?.addEventListener('click', () => onAction?.('toggleArenaTest'));
     q('tw-btn-topdown')?.addEventListener('click', () => onAction?.('toggleTopDown'));
+    els.btnCommander?.addEventListener('click', () => onAction?.('toggleCommanderMode'));
     q('tw-btn-backup')?.addEventListener('click', () => onAction?.('exportBackup'));
     q('tw-btn-abort-battle')?.addEventListener('click', () => onAction?.('abortBattle'));
     els.btnEjectToggle?.addEventListener('click', () => onAction?.('toggleEjectMode'));
@@ -148,21 +151,53 @@ export function createCombatHud() {
       els.vignette.style.opacity = ratio > 0.01 ? (ratio * 0.58).toFixed(2) : '0';
     }
 
+    const isDrone = Boolean(feedback.droneMode);
+    const isFrozen = Boolean(feedback.droneFrozen);
+
+    // Commander / Drone toggle button icon & state
+    if (els.btnCommander) {
+      els.btnCommander.classList.toggle('is-drone-active', isDrone);
+      const svgEl = els.btnCommander.querySelector('svg');
+      if (svgEl) {
+        svgEl.innerHTML = isDrone
+          ? '<rect x="5" y="7" width="14" height="11" rx="2" /><circle cx="9.5" cy="12" r="1.4" /><circle cx="14.5" cy="12" r="1.4" /><path d="M12 7V3M8 3h8" />'
+          : '<circle cx="12" cy="12" r="3" /><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z" />';
+      }
+      if (els.commanderLabel) {
+        els.commanderLabel.textContent = isDrone ? '[C] Einsteigen' : '[C] Leitstand';
+      }
+    }
+
     // Dynamic crosshair spread & hit marker
     if (els.crosshair) {
-      const bloom = Math.round((activeBot?.spreadBloom ?? 0) * 180 + 6);
+      const bloom = isDrone ? 10 : Math.round((activeBot?.spreadBloom ?? 0) * 180 + 6);
       els.crosshair.style.setProperty('--spread', `${bloom}px`);
+      els.crosshair.classList.toggle('is-drone', isDrone);
     }
     if (els.hitMarker) {
-      els.hitMarker.style.opacity = feedback.hitMarkerActive ? '1' : '0';
+      els.hitMarker.style.opacity = !isDrone && feedback.hitMarkerActive ? '1' : '0';
     }
 
     if (els.pointerHint) {
       els.pointerHint.hidden = Boolean(feedback.pointerLocked);
+      els.pointerHint.textContent = isDrone
+        ? 'DROHNEN-MODUS: Klick für Maus-Steuerung · Linksklick / W = Flug zum Zielkreuz · Rechtsklick / S = Zurück · [SPACE] Einfrieren · [C] Einsteigen · [T] Top-Down'
+        : 'Klick auf 3D-Szene für PointerLock · WASD · [C] Leitstand/Drohne · [T] Top-Down · F Uplink · Q/X/H/J+1-2/G Befehle';
     }
 
-    // Active bot HP / Shield
-    if (activeBot) {
+    // Active bot HP / Shield OR Drone Observer telemetry
+    if (isDrone) {
+      const alt = Number(feedback.droneAltitude ?? 7).toFixed(1);
+      const maxAlt = Number(feedback.droneMaxAltitude ?? 10).toFixed(0);
+      if (els.activeName) els.activeName.textContent = 'LEITSTAND // COMMANDER-DROHNE';
+      if (els.activeHpText) els.activeHpText.textContent = isFrozen ? 'SIMULATION: EINGEFROREN' : 'ALLE EINHEITEN: KI-AUTO';
+      if (els.activeHpFill) {
+        els.activeHpFill.style.width = `${Math.max(5, Math.min(100, (Number(alt) / Math.max(1, Number(maxAlt))) * 100)).toFixed(0)}%`;
+        els.activeHpFill.style.background = isFrozen ? '#ffd600' : '#00d8ff';
+      }
+      if (els.activeShield) els.activeShield.textContent = `HÖHE: ${alt}m / ${maxAlt}m`;
+      if (els.fragCount) els.fragCount.textContent = '[SPACE]: FREEZE';
+    } else if (activeBot) {
       const pct = activeBot.maxHp > 0 ? Math.max(0, Math.min(100, (activeBot.hp / activeBot.maxHp) * 100)) : 0;
       if (els.activeName) els.activeName.textContent = `${activeBot.name} [${activeBot.chassisId.toUpperCase()}]`;
       if (els.activeHpText) els.activeHpText.textContent = `${Math.round(activeBot.hp)} / ${activeBot.maxHp} HP`;
@@ -182,21 +217,25 @@ export function createCombatHud() {
 
     // Live-Chip Indicator (top/mid-left)
     if (els.chipLiveFlow) {
-      let chipLabel = activeBot?.activeChipLabel || '';
-      if (!chipLabel) {
-        const firstChip = activeBot?.chips?.[0] ?? activeBot?.chipStack?.[0];
-        if (firstChip?.chipId) {
-          const cond = Array.isArray(firstChip.conditions) && firstChip.conditions.length > 0
-            ? `${firstChip.conditions[0]} → `
-            : '';
-          chipLabel = `${cond}${firstChip.chipId}`;
-        } else if (activeBot?.isPlayerControlled) {
-          chipLabel = 'SPIELER-KONTROLLE';
-        } else {
-          chipLabel = 'AUTO: A_MOVE';
+      if (isDrone) {
+        els.chipLiveFlow.textContent = isFrozen ? 'FREEZE [SPACE] · KAMERA FREI' : 'COMMANDER-ÜBERFLUG [AKTIV]';
+      } else {
+        let chipLabel = activeBot?.activeChipLabel || '';
+        if (!chipLabel) {
+          const firstChip = activeBot?.chips?.[0] ?? activeBot?.chipStack?.[0];
+          if (firstChip?.chipId) {
+            const cond = Array.isArray(firstChip.conditions) && firstChip.conditions.length > 0
+              ? `${firstChip.conditions[0]} → `
+              : '';
+            chipLabel = `${cond}${firstChip.chipId}`;
+          } else if (activeBot?.isPlayerControlled) {
+            chipLabel = 'SPIELER-KONTROLLE';
+          } else {
+            chipLabel = 'AUTO: A_MOVE';
+          }
         }
+        els.chipLiveFlow.textContent = `${chipLabel} [AKTIV]`;
       }
-      els.chipLiveFlow.textContent = `${chipLabel} [AKTIV]`;
     }
 
     // Funk-Energie segmented bar
@@ -218,18 +257,24 @@ export function createCombatHud() {
     }
 
     // Weapon / Ammo / Emergency Pistol fallback
-    if (els.weaponName) els.weaponName.textContent = weaponDef?.name ?? '—';
-    if (els.weaponAmmo) {
-      if (weaponDef?.infiniteAmmo || !Number.isFinite(weaponDef?.magSize)) {
-        els.weaponAmmo.textContent = '∞';
-      } else if (weaponState?.reloadTimer > 0) {
-        els.weaponAmmo.textContent = `NACHLADEN ${weaponState.reloadTimer.toFixed(1)}s`;
-      } else {
-        els.weaponAmmo.textContent = `${weaponState?.mag ?? 0} / ${weaponState?.reserve ?? 0}`;
+    if (isDrone) {
+      if (els.weaponName) els.weaponName.textContent = 'DROHNEN-STEUERUNG';
+      if (els.weaponAmmo) els.weaponAmmo.textContent = 'LMB: FLUG · SPACE: FREEZE';
+      if (els.weaponFallback) els.weaponFallback.hidden = true;
+    } else {
+      if (els.weaponName) els.weaponName.textContent = weaponDef?.name ?? '—';
+      if (els.weaponAmmo) {
+        if (weaponDef?.infiniteAmmo || !Number.isFinite(weaponDef?.magSize)) {
+          els.weaponAmmo.textContent = '∞';
+        } else if (weaponState?.reloadTimer > 0) {
+          els.weaponAmmo.textContent = `NACHLADEN ${weaponState.reloadTimer.toFixed(1)}s`;
+        } else {
+          els.weaponAmmo.textContent = `${weaponState?.mag ?? 0} / ${weaponState?.reserve ?? 0}`;
+        }
       }
-    }
-    if (els.weaponFallback) {
-      els.weaponFallback.hidden = !activeBot?.usingEmergencyPistol;
+      if (els.weaponFallback) {
+        els.weaponFallback.hidden = !activeBot?.usingEmergencyPistol;
+      }
     }
 
     // Cheat badges
@@ -274,9 +319,14 @@ export function createCombatHud() {
       }
     }
 
-    // Center Eject / Defeat banner
+    // Center Eject / Freeze / Defeat banner
     if (els.centerBanner) {
-      if (slotState?.phase === 'EJECTING') {
+      els.centerBanner.classList.remove('is-freeze');
+      if (isFrozen) {
+        els.centerBanner.hidden = false;
+        els.centerBanner.classList.add('is-freeze');
+        els.centerBanner.textContent = 'GEFECHT EINGEFROREN [LEERTASTE = Fortsetzen]';
+      } else if (slotState?.phase === 'EJECTING') {
         els.centerBanner.hidden = false;
         els.centerBanner.textContent = `EMERGENCY EJECT — ${slotState.ejectTimer.toFixed(2)}s`;
       } else if (slotState?.phase === 'DEFEATED') {

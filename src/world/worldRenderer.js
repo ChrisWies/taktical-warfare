@@ -58,6 +58,8 @@ const _m4 = new THREE.Matrix4();
 const _pos = new THREE.Vector3();
 const _pos2 = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _rollQuat = new THREE.Quaternion();
 const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _scale = new THREE.Vector3();
@@ -291,7 +293,7 @@ export function createWorldRenderer({
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const cylGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 6);
     cylGeo.rotateX(Math.PI / 2);
-    const decalGeo = new THREE.PlaneGeometry(0.28, 0.28);
+    const decalGeo = new THREE.PlaneGeometry(0.36, 0.36);
     const debrisGeo = new THREE.BoxGeometry(0.14, 0.14, 0.06);
     const domeGeo = new THREE.SphereGeometry(4.0, 24, 16);
     poolGeos.push(unitBox, cylGeo, decalGeo, debrisGeo, domeGeo);
@@ -308,8 +310,10 @@ export function createWorldRenderer({
     });
     const decalMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
+      map: activeAtlas?.getBulletHoleTexture?.() ?? null,
+      alphaTest: 0.02,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.96,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -348,7 +352,7 @@ export function createWorldRenderer({
 
     // 1-Draw-Call Decal Pool
     solidPool.decals = new THREE.InstancedMesh(decalGeo, decalMat, MAX_DECAL_INSTANCES);
-    initInstancedColors(solidPool.decals, MAX_DECAL_INSTANCES, '#1a1a1a');
+    initInstancedColors(solidPool.decals, MAX_DECAL_INSTANCES, '#ffffff');
     poolsRoot.add(solidPool.decals);
 
     // 1-Draw-Call Debris / Glass-Shatter / Sparks Pool
@@ -634,7 +638,7 @@ export function createWorldRenderer({
     tracers.length = 0;
     killcamBeam = null;
     if (solidPool.decals) {
-      initInstancedColors(solidPool.decals, MAX_DECAL_INSTANCES, '#1a1a1a');
+      initInstancedColors(solidPool.decals, MAX_DECAL_INSTANCES, '#ffffff');
       decalsDirty = false;
     }
   }
@@ -686,8 +690,19 @@ export function createWorldRenderer({
     }
   }
 
-  function spawnDecal({ x, y, z, nx = 0, ny = 0, nz = 1, color = '#121212', scale = 1.0 }) {
-    decals[decalCursor] = { x: x + nx * 0.015, y: y + ny * 0.015, z: z + nz * 0.015, nx, ny, nz, color, scale };
+  function spawnDecal({ x, y, z, nx = 0, ny = 0, nz = 1, color = '#ffffff', scale = 1.0, roll = null }) {
+    const finalRoll = typeof roll === 'number' ? roll : Math.random() * Math.PI * 2;
+    decals[decalCursor] = {
+      x: x + nx * 0.015,
+      y: y + ny * 0.015,
+      z: z + nz * 0.015,
+      nx,
+      ny,
+      nz,
+      color,
+      scale,
+      roll: finalRoll,
+    };
     decalCursor = (decalCursor + 1) % MAX_DECAL_INSTANCES;
     decalsDirty = true;
   }
@@ -1254,7 +1269,9 @@ export function createWorldRenderer({
         if (!dc) continue;
         _pos.set(dc.x, dc.y, dc.z);
         _dir.set(dc.nx, dc.ny, dc.nz).normalize();
-        _quat.setFromUnitVectors(new THREE.Vector3(0, 0, 1), _dir);
+        _quat.setFromUnitVectors(_zAxis, _dir);
+        _rollQuat.setFromAxisAngle(_zAxis, dc.roll ?? 0);
+        _quat.multiply(_rollQuat);
         _scale.set(dc.scale, dc.scale, 1);
         _m4.compose(_pos, _quat, _scale);
         solidPool.decals.setMatrixAt(decCount, _m4);

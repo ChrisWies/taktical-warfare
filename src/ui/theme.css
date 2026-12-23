@@ -664,8 +664,85 @@ body {
   pointer-events: auto;
   width: 430px;
   max-width: calc(100vw - 44px);
+  max-height: calc(100vh - 116px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 16px 18px;
   transition: opacity 160ms ease;
+}
+
+.tw-contracts-box {
+  margin-top: 8px;
+  padding: 8px;
+  background: rgba(13, 17, 23, 0.78);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 1 auto;
+}
+
+.tw-contracts-scroll {
+  max-height: 145px;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  scrollbar-width: thin;
+}
+
+.tw-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tw-atest-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+#tw-btn-commander-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#tw-btn-commander-mode.is-drone-active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(0, 216, 255, 0.14);
+}
+
+.tw-center-banner.is-freeze {
+  background: rgba(0, 140, 195, 0.92);
+  border: 1px solid #ffd600;
+  color: #fff;
+}
+
+.tw-crosshair.is-drone::before {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  left: -12px;
+  top: -12px;
+  border: 1.5px solid rgba(0, 216, 255, 0.9);
+  border-radius: 50%;
+}
+
+.tw-crosshair.is-drone i {
+  background: rgba(0, 216, 255, 0.95);
 }
 
 .tw-start-hero.is-photo-mode {

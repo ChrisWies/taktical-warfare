@@ -303,6 +303,8 @@ export function generateArena({
     h: extSize + 4,
   };
 
+  const isLarge = width >= 90;
+  const areaRatio = (width * height) / 2500;
   const blocks = [];
   const baseBlockTarget =
     effectiveMode === 'open'
@@ -310,39 +312,37 @@ export function generateArena({
       : effectiveMode === 'rooms'
         ? 4
         : randInt(rng, 3, 5);
-  const blockTarget = width >= 150
-    ? Math.max(baseBlockTarget, Math.min(28, Math.round(width / 14)))
+  const blockTarget = isLarge
+    ? Math.min(72, Math.round(10 + width * 0.16))
     : baseBlockTarget;
-  const minBlockSize = width < 30 ? 4 : 5;
-  const maxBlockSize = width < 30 ? 6 : Math.min(10, Math.floor(width * 0.22));
+  const minBlockSize = width < 30 ? 4 : isLarge ? 6 : 5;
+  const maxBlockSize = width < 30 ? 6 : isLarge ? Math.min(16, Math.floor(width * 0.10)) : Math.min(10, Math.floor(width * 0.22));
+  const blockPad = isLarge ? 5 : 2;
   const playZMin = isNorthStart ? zoneZ1 + 3 : extZ0 + extSize + 2;
   const playZMax = isNorthStart ? extZ0 - 2 : zoneZ0 - 3;
 
-  for (let attempt = 0; attempt < 180 && blocks.length < blockTarget; attempt += 1) {
-    const bw = randInt(rng, minBlockSize, maxBlockSize);
-    const bh = randInt(rng, minBlockSize, maxBlockSize);
-    const bx = randInt(rng, 3, width - 3 - bw);
-    const zUpper = playZMax - bh;
-    if (zUpper <= playZMin) break;
-    const bz = randInt(rng, playZMin, zUpper);
-    const rect = { x: bx, z: bz, w: bw, h: bh };
+  const isWallTile = (t) => t === TILE.WALL || t === TILE.HIGH_WALL || t === TILE.CORE_WALL;
 
-    if (rectsOverlap(rect, startGuard, 1)) continue;
-    if (rectsOverlap(rect, extractGuard, 1)) continue;
-    if (blocks.some((other) => rectsOverlap(rect, other, 2))) continue;
+  const placeBlock = (bx, bz, bw, bh) => {
+    const rect = { x: bx, z: bz, w: bw, h: bh };
+    if (bx < 3 || bz < playZMin || bx + bw > width - 3 || bz + bh > playZMax) return false;
+    if (rectsOverlap(rect, startGuard, isLarge ? 2 : 1)) return false;
+    if (rectsOverlap(rect, extractGuard, isLarge ? 2 : 1)) return false;
+    if (blocks.some((other) => rectsOverlap(rect, other, blockPad))) return false;
     if (
       isHex && (
-        !isInsideHexPlayable(bx, bz, 0.92) ||
-        !isInsideHexPlayable(bx + bw - 1, bz, 0.92) ||
-        !isInsideHexPlayable(bx, bz + bh - 1, 0.92) ||
-        !isInsideHexPlayable(bx + bw - 1, bz + bh - 1, 0.92)
+        !isInsideHexPlayable(bx, bz, 0.90) ||
+        !isInsideHexPlayable(bx + bw - 1, bz, 0.90) ||
+        !isInsideHexPlayable(bx, bz + bh - 1, 0.90) ||
+        !isInsideHexPlayable(bx + bw - 1, bz + bh - 1, 0.90)
       )
     ) {
-      continue;
+      return false;
     }
 
     blocks.push(rect);
-    const makeBunkerRoom = effectiveMode === 'rooms' || (blocks.length <= 2 && bw >= 5 && bh >= 5);
+    const makeBunkerRoom = effectiveMode === 'rooms'
+      || (isLarge ? rng() < 0.45 : (blocks.length <= 2 && bw >= 5 && bh >= 5));
     if (makeBunkerRoom) {
       for (let z = bz; z < bz + bh; z += 1) {
         for (let x = bx; x < bx + bw; x += 1) {
@@ -351,20 +351,31 @@ export function generateArena({
           if (!isBorder) ceilingMask[z][x] = 1;
         }
       }
-      // Doorways on all 4 sides
+      // Wide open doorways (3-4 tiles wide) on all 4 sides so squads and tanks never jam
       const midX = bx + Math.floor(bw / 2);
       const midZ = bz + Math.floor(bh / 2);
-      grid[bz][midX] = TILE.CEILING;
-      ceilingMask[bz][midX] = 1;
-      grid[bz + bh - 1][midX] = TILE.CEILING;
-      ceilingMask[bz + bh - 1][midX] = 1;
-      grid[midZ][bx] = TILE.CEILING;
-      ceilingMask[midZ][bx] = 1;
-      grid[midZ][bx + bw - 1] = TILE.CEILING;
-      ceilingMask[midZ][bx + bw - 1] = 1;
-      // Add windows overlooking south/north lane
-      if (bw >= 5) {
+      const doorXStart = bw >= 10 ? midX - 2 : midX - 1;
+      const doorXEnd = Math.min(bx + bw - 2, midX + 1);
+      const doorZStart = bh >= 10 ? midZ - 2 : midZ - 1;
+      const doorZEnd = Math.min(bz + bh - 2, midZ + 1);
+
+      for (let x = Math.max(bx + 1, doorXStart); x <= doorXEnd; x += 1) {
+        grid[bz][x] = TILE.CEILING;
+        ceilingMask[bz][x] = 1;
+        grid[bz + bh - 1][x] = TILE.CEILING;
+        ceilingMask[bz + bh - 1][x] = 1;
+      }
+      for (let z = Math.max(bz + 1, doorZStart); z <= doorZEnd; z += 1) {
+        grid[z][bx] = TILE.CEILING;
+        ceilingMask[z][bx] = 1;
+        grid[z][bx + bw - 1] = TILE.CEILING;
+        ceilingMask[z][bx + bw - 1] = 1;
+      }
+      // Add windows only on corner-adjacent solid wall cells outside the wide doorways
+      if (bw >= 7 && grid[bz + bh - 1][bx + 1] === TILE.WALL) {
         grid[bz + bh - 1][bx + 1] = TILE.WINDOW;
+      }
+      if (bw >= 7 && grid[bz][bx + bw - 2] === TILE.WALL) {
         grid[bz][bx + bw - 2] = rng() > 0.5 ? TILE.WINDOW : TILE.SILL;
       }
     } else {
@@ -374,6 +385,39 @@ export function generateArena({
         }
       }
     }
+    return true;
+  };
+
+  if (isLarge) {
+    // Stratified sector pass so structures populate outer flanks, corners, and center evenly
+    const gridCols = width >= 260 ? 6 : 4;
+    const gridRows = height >= 260 ? 6 : 4;
+    const cellW = Math.floor((width - 6) / gridCols);
+    const cellH = Math.floor(Math.max(10, playZMax - playZMin) / gridRows);
+    for (let sr = 0; sr < gridRows && blocks.length < blockTarget; sr += 1) {
+      for (let sc = 0; sc < gridCols && blocks.length < blockTarget; sc += 1) {
+        const sx0 = 3 + sc * cellW;
+        const sz0 = playZMin + sr * cellH;
+        for (let t = 0; t < 6; t += 1) {
+          const bw = randInt(rng, minBlockSize, Math.min(maxBlockSize, Math.max(minBlockSize, cellW - 2)));
+          const bh = randInt(rng, minBlockSize, Math.min(maxBlockSize, Math.max(minBlockSize, cellH - 2)));
+          const bx = randInt(rng, sx0, Math.max(sx0, sx0 + cellW - bw));
+          const bz = randInt(rng, sz0, Math.max(sz0, sz0 + cellH - bh));
+          if (placeBlock(bx, bz, bw, bh)) break;
+        }
+      }
+    }
+  }
+
+  const maxBlockAttempts = isLarge ? 900 : 180;
+  for (let attempt = 0; attempt < maxBlockAttempts && blocks.length < blockTarget; attempt += 1) {
+    const bw = randInt(rng, minBlockSize, maxBlockSize);
+    const bh = randInt(rng, minBlockSize, maxBlockSize);
+    const bx = randInt(rng, 3, width - 3 - bw);
+    const zUpper = playZMax - bh;
+    if (zUpper <= playZMin) break;
+    const bz = randInt(rng, playZMin, zUpper);
+    placeBlock(bx, bz, bw, bh);
   }
 
   // Fallback guarantee: at least 3 blocks in semi mode
@@ -396,51 +440,141 @@ export function generateArena({
     }
   }
 
-  // 10–15 LOW_WALL cover tiles
-  const coverTarget = effectiveMode === 'open' ? 12 : randInt(rng, 10, 15);
+  // LOW_WALL cover tiles (2-3 tile open barricades on large arenas, exact 10-15 single tiles on small)
+  const coverTarget = isLarge
+    ? Math.min(260, Math.round(16 + areaRatio * 4.5))
+    : (effectiveMode === 'open' ? 12 : randInt(rng, 10, 15));
   const coverTiles = [];
-  for (let attempt = 0; attempt < 250 && coverTiles.length < coverTarget; attempt += 1) {
+  const hasNearbyWall = (gx, gz, rad = 2) => {
+    for (let dz = -rad; dz <= rad; dz += 1) {
+      for (let dx = -rad; dx <= rad; dx += 1) {
+        const tx = gx + dx;
+        const tz = gz + dz;
+        if (tx >= 0 && tz >= 0 && tx < width && tz < height && isWallTile(grid[tz][tx])) return true;
+      }
+    }
+    return false;
+  };
+  const maxCoverAttempts = isLarge ? 1600 : 250;
+  for (let attempt = 0; attempt < maxCoverAttempts && coverTiles.length < coverTarget; attempt += 1) {
     const cx = randInt(rng, 3, width - 4);
     const cz = randInt(rng, Math.max(4, playZMin - 1), Math.min(height - 5, zoneZ0 - 2));
     if (grid[cz][cx] !== TILE.FLOOR || !isInsideHexPlayable(cx, cz, 0.94)) continue;
     const tooCloseToExt = Math.hypot(cx + 0.5 - extractionPoint.x, cz + 0.5 - extractionPoint.z) < 3.5;
     if (tooCloseToExt) continue;
-    grid[cz][cx] = TILE.LOW_WALL;
-    coverTiles.push({ x: cx, z: cz });
+    if (isLarge) {
+      if (hasNearbyWall(cx, cz, 2)) continue;
+      const segLen = rng() < 0.65 ? (rng() < 0.5 ? 2 : 3) : 1;
+      const horiz = rng() < 0.5;
+      let canPlace = true;
+      for (let k = 0; k < segLen; k += 1) {
+        const tx = cx + (horiz ? k : 0);
+        const tz = cz + (horiz ? 0 : k);
+        if (tx >= width - 4 || tz >= height - 5 || grid[tz][tx] !== TILE.FLOOR || !isInsideHexPlayable(tx, tz, 0.92) || hasNearbyWall(tx, tz, 2)) {
+          canPlace = false;
+          break;
+        }
+      }
+      if (!canPlace) continue;
+      for (let k = 0; k < segLen && coverTiles.length < coverTarget; k += 1) {
+        const tx = cx + (horiz ? k : 0);
+        const tz = cz + (horiz ? 0 : k);
+        grid[tz][tx] = TILE.LOW_WALL;
+        coverTiles.push({ x: tx, z: tz });
+      }
+    } else {
+      grid[cz][cx] = TILE.LOW_WALL;
+      coverTiles.push({ x: cx, z: cz });
+    }
   }
 
-  // 2–3 COLUMN_SPAWN pillars -> convert to RESUPPLY when destroyed
-  const columnTarget = randInt(rng, 2, 3);
+  // COLUMN_SPAWN pillars -> convert to RESUPPLY when destroyed
+  const columnTarget = isLarge
+    ? Math.min(24, Math.round(4 + width * 0.05))
+    : randInt(rng, 2, 3);
+  const colMinSep = isLarge ? Math.max(8, Math.floor(width / 12)) : 6;
   const columnSpawns = [];
-  for (let attempt = 0; attempt < 150 && columnSpawns.length < columnTarget; attempt += 1) {
+  const maxColAttempts = isLarge ? 700 : 150;
+  for (let attempt = 0; attempt < maxColAttempts && columnSpawns.length < columnTarget; attempt += 1) {
     const cx = randInt(rng, 5, width - 6);
-    const cz = randInt(rng, Math.max(6, Math.floor(height * 0.2)), Math.min(height - 8, zoneZ0 - 3));
+    const cz = randInt(rng, Math.max(6, Math.floor(height * (isLarge ? 0.12 : 0.2))), Math.min(height - 8, zoneZ0 - 3));
     if (grid[cz][cx] !== TILE.FLOOR || !isInsideHexPlayable(cx, cz, 0.92)) continue;
-    if (columnSpawns.some((c) => Math.hypot(c.x - cx, c.z - cz) < 6)) continue;
+    if (columnSpawns.some((c) => Math.hypot(c.x - cx, c.z - cz) < colMinSep)) continue;
     grid[cz][cx] = TILE.COLUMN_SPAWN;
     columnSpawns.push({ x: cx, z: cz, hp: TILE_PROPERTIES[TILE.COLUMN_SPAWN].hp });
   }
 
   // Loot crates (CLUB-breakable)
   const crates = [];
-  const crateTarget = randInt(rng, 4, 6);
-  for (let attempt = 0; attempt < 150 && crates.length < crateTarget; attempt += 1) {
+  const crateTarget = isLarge
+    ? Math.min(48, Math.round(8 + width * 0.10))
+    : randInt(rng, 4, 6);
+  const maxCrateAttempts = isLarge ? 700 : 150;
+  for (let attempt = 0; attempt < maxCrateAttempts && crates.length < crateTarget; attempt += 1) {
     const cx = randInt(rng, 3, width - 4);
-    const cz = randInt(rng, Math.max(5, Math.floor(height * 0.18)), Math.min(height - 5, zoneZ0 - 2));
+    const cz = randInt(rng, Math.max(5, Math.floor(height * (isLarge ? 0.12 : 0.18))), Math.min(height - 5, zoneZ0 - 2));
     if (grid[cz][cx] !== TILE.FLOOR || !isInsideHexPlayable(cx, cz, 0.92)) continue;
     grid[cz][cx] = TILE.CRATE;
     crates.push({ x: cx, z: cz, hp: TILE_PROPERTIES[TILE.CRATE].hp });
   }
 
-  // 1 objective PEDESTAL
+  // Objective PEDESTALs (1 on small arenas, up to 4 spread across large arenas)
+  const pedestalTarget = isLarge ? Math.min(4, 1 + Math.floor(width / 120)) : 1;
   const pedestals = [];
-  for (let attempt = 0; attempt < 100 && pedestals.length === 0; attempt += 1) {
-    const px = Math.floor(width / 2) + randInt(rng, -4, 4);
-    const pz = Math.floor(height * 0.45) + randInt(rng, -3, 3);
-    if (px > 2 && px < width - 3 && pz > 2 && pz < height - 3 && grid[pz][px] === TILE.FLOOR && isInsideHexPlayable(px, pz, 0.9)) {
+  for (let attempt = 0; attempt < (isLarge ? 300 : 100) && pedestals.length < pedestalTarget; attempt += 1) {
+    const px = isLarge
+      ? randInt(rng, Math.floor(width * 0.2), Math.floor(width * 0.8))
+      : Math.floor(width / 2) + randInt(rng, -4, 4);
+    const pz = isLarge
+      ? randInt(rng, Math.floor(height * 0.22), Math.floor(height * 0.72))
+      : Math.floor(height * 0.45) + randInt(rng, -3, 3);
+    if (px > 2 && px < width - 3 && pz > 2 && pz < height - 3 && grid[pz][px] === TILE.FLOOR && isInsideHexPlayable(px, pz, 0.88)) {
+      if (pedestals.some((p) => Math.hypot(p.x - px, p.z - pz) < Math.max(12, width * 0.18))) continue;
       grid[pz][px] = TILE.PEDESTAL;
       pedestals.push({ x: px, z: pz, completed: false });
     }
+  }
+
+  // Eliminate 3-wall dead-end pockets ("Sackgassen") strictly in safe interior cells
+  const isSafeInteriorWallToOpen = (tx, tz) => {
+    if (tx < 2 || tz < 2 || tx >= width - 2 || tz >= height - 2) return false;
+    if (!isWallTile(grid[tz][tx])) return false;
+    if (isHex) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (hexVoidMask?.[tz + dz]?.[tx + dx] === 1) return false;
+        }
+      }
+      if (!isInsideHexPlayable(tx, tz, 0.94)) return false;
+    }
+    return true;
+  };
+  const cardDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let pass = 0; pass < 3; pass += 1) {
+    let opened = 0;
+    for (let z = 2; z < height - 2; z += 1) {
+      for (let x = 2; x < width - 2; x += 1) {
+        if (hexVoidMask?.[z]?.[x] === 1) continue;
+        if (!isWalkableForBfs(grid[z][x])) continue;
+        let wallCount = 0;
+        let openCandidate = null;
+        for (let d = 0; d < 4; d += 1) {
+          const nx = x + cardDirs[d][0];
+          const nz = z + cardDirs[d][1];
+          if (isWallTile(grid[nz][nx])) {
+            wallCount += 1;
+            if (!openCandidate && isSafeInteriorWallToOpen(nx, nz)) {
+              openCandidate = [nx, nz];
+            }
+          }
+        }
+        if (wallCount >= 3 && openCandidate) {
+          grid[openCandidate[1]][openCandidate[0]] = TILE.FLOOR;
+          opened += 1;
+        }
+      }
+    }
+    if (opened === 0) break;
   }
 
   // Guarantee 2D-BFS connectivity from startZone to extractionPoint & all columnSpawns

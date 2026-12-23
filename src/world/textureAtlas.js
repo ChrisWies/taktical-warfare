@@ -487,9 +487,9 @@ function createHeadlessDataTexture(texSize) {
 function createHeadlessArmorTexture(size = 128) {
   const data = new Uint8Array(size * size * 4);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 232;
-    data[i + 1] = 245;
-    data[i + 2] = 255;
+    data[i] = 238;
+    data[i + 1] = 242;
+    data[i + 2] = 246;
     data[i + 3] = 255;
   }
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -510,13 +510,13 @@ function buildArmorDetailTexture(size = 128, anisotropy = 1) {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const p = (f) => Math.round(size * f);
-    // Luminous pale-blue base so MeshLambertMaterial light-blue tinting multiplies cleanly
-    ctx.fillStyle = '#e8f5ff';
+    // Neutral bright metallic light-grey base so MeshLambertMaterial tints both navy blue and crimson red cleanly
+    ctx.fillStyle = '#eef2f6';
     ctx.fillRect(0, 0, size, size);
     drawNoiseOverlay(ctx, 0, 0, size, 0.04, 91);
 
     // Subtle hex-plate sheen matching the honeycomb arena
-    drawSeamlessHoneycomb(ctx, 0, 0, size, 'rgba(110, 175, 220, 0.16)', null, 1);
+    drawSeamlessHoneycomb(ctx, 0, 0, size, 'rgba(120, 138, 156, 0.14)', null, 1);
 
     // Tileable armor plate seams (Panzerplatten-Fugen)
     ctx.strokeStyle = 'rgba(28, 60, 92, 0.34)';
@@ -660,6 +660,161 @@ export function bakeSquadEmblemCanvas(emblem = SQUAD_EMBLEM_CATALOG.defaultEmble
   return canvas;
 }
 
+function createHeadlessBulletHoleTexture(size = 128) {
+  const data = new Uint8Array(size * size * 4);
+  const c = (size - 1) * 0.5;
+  const maxR = size * 0.48;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = x - c;
+      const dy = y - c;
+      const d = Math.hypot(dx, dy) / maxR;
+      const idx = (y * size + x) * 4;
+      if (d >= 1.0) {
+        data[idx] = 0;
+        data[idx + 1] = 0;
+        data[idx + 2] = 0;
+        data[idx + 3] = 0;
+      } else if (d < 0.28) {
+        data[idx] = 8;
+        data[idx + 1] = 10;
+        data[idx + 2] = 14;
+        data[idx + 3] = 250;
+      } else if (d < 0.46) {
+        const hi = dx + dy > 0 ? 225 : 22;
+        data[idx] = hi;
+        data[idx + 1] = hi;
+        data[idx + 2] = hi;
+        data[idx + 3] = 215;
+      } else {
+        const t = Math.max(0, 1 - (d - 0.46) / 0.54);
+        data[idx] = 18;
+        data[idx + 1] = 20;
+        data[idx + 2] = 24;
+        data[idx + 3] = Math.round(t * t * 140);
+      }
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildBulletHoleTexture(size = 128, anisotropy = 1) {
+  if (!hasCanvas2D()) {
+    return createHeadlessBulletHoleTexture(size);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const c = size * 0.5;
+
+    // 1. Soft outer soot/scorch halo fading strictly to alpha 0 before canvas edge
+    const soot = ctx.createRadialGradient(c, c, size * 0.08, c, c, size * 0.47);
+    soot.addColorStop(0, 'rgba(6, 8, 12, 0.92)');
+    soot.addColorStop(0.32, 'rgba(18, 22, 28, 0.72)');
+    soot.addColorStop(0.62, 'rgba(28, 34, 42, 0.34)');
+    soot.addColorStop(0.92, 'rgba(30, 36, 44, 0.06)');
+    soot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = soot;
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. 8 irregular radial impact cracks fanning outward from the crater edge
+    const crackCount = 8;
+    for (let i = 0; i < crackCount; i += 1) {
+      const baseAngle = (i / crackCount) * Math.PI * 2 + (hash2d(i, 3, 19) - 0.5) * 0.42;
+      const crackLen = size * (0.24 + hash2d(i, 7, 23) * 0.19);
+      const steps = 4;
+      const pts = [];
+      for (let s = 0; s <= steps; s += 1) {
+        const frac = s / steps;
+        const r = size * 0.14 + (crackLen - size * 0.14) * frac;
+        const jitter = s === 0 ? 0 : (hash2d(i * 10 + s, s, 31) - 0.5) * 0.22;
+        pts.push([
+          c + Math.cos(baseAngle + jitter) * r,
+          c + Math.sin(baseAngle + jitter) * r,
+        ]);
+      }
+      ctx.strokeStyle = 'rgba(220, 238, 255, 0.32)';
+      ctx.lineWidth = Math.max(1, size * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0] + 0.8, pts[0][1] + 0.8);
+      for (let s = 1; s < pts.length; s += 1) ctx.lineTo(pts[s][0] + 0.8, pts[s][1] + 0.8);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(8, 12, 18, 0.82)';
+      ctx.lineWidth = Math.max(1, size * 0.016);
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let s = 1; s < pts.length; s += 1) ctx.lineTo(pts[s][0], pts[s][1]);
+      ctx.stroke();
+    }
+
+    // 3. 3D-faked recessed bevel crater rim (lower-right light chipped edge + upper-left overhang shadow)
+    ctx.beginPath();
+    for (let i = 0; i <= 20; i += 1) {
+      const a = (i / 20) * Math.PI * 2;
+      const r = size * (0.20 + (hash2d(i, 11, 41) - 0.5) * 0.06);
+      const px = c + Math.cos(a) * r;
+      const py = c + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(86, 102, 118, 0.72)';
+    ctx.fill();
+
+    // Lower-right bright chipped metal/paint crescent
+    ctx.strokeStyle = 'rgba(220, 240, 255, 0.88)';
+    ctx.lineWidth = Math.max(1.5, size * 0.028);
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.195, -0.35, Math.PI * 0.85);
+    ctx.stroke();
+
+    // Upper-left inner dark overhang shadow
+    ctx.strokeStyle = 'rgba(5, 8, 12, 0.96)';
+    ctx.lineWidth = Math.max(2, size * 0.036);
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.175, Math.PI * 0.75, Math.PI * 1.95);
+    ctx.stroke();
+
+    // 4. Deep irregular jagged circular dark core
+    ctx.beginPath();
+    for (let i = 0; i <= 18; i += 1) {
+      const a = (i / 18) * Math.PI * 2;
+      const r = size * (0.125 + (hash2d(i, 5, 53) - 0.5) * 0.042);
+      const px = c + Math.cos(a) * r;
+      const py = c + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(4, 6, 8, 0.99)';
+    ctx.fill();
+
+    // Inner depth gradient inside hole
+    const holeGrad = ctx.createRadialGradient(c - size * 0.02, c - size * 0.02, size * 0.01, c, c, size * 0.13);
+    holeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    holeGrad.addColorStop(0.75, 'rgba(10, 14, 20, 0.98)');
+    holeGrad.addColorStop(1, 'rgba(32, 42, 54, 0.4)');
+    ctx.fillStyle = holeGrad;
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = anisotropy;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createTextureAtlas() {
   let presetId = USER_SETTINGS_DEFAULTS.graphics.preset;
   let seasonId = 'INDUSTRIAL';
@@ -667,6 +822,7 @@ export function createTextureAtlas() {
   let texSize = GRAPHICS_PRESETS[presetId].textureSize;
   let albedoTexture = null;
   let armorDetailTexture = null;
+  let bulletHoleTexture = null;
   let normalTexture = null;
   let roughnessTexture = null;
   let scorchCanvas = null;
@@ -677,11 +833,13 @@ export function createTextureAtlas() {
   function disposeTextures() {
     albedoTexture?.dispose?.();
     armorDetailTexture?.dispose?.();
+    bulletHoleTexture?.dispose?.();
     normalTexture?.dispose?.();
     roughnessTexture?.dispose?.();
     scorchTexture?.dispose?.();
     albedoTexture = null;
     armorDetailTexture = null;
+    bulletHoleTexture = null;
     normalTexture = null;
     roughnessTexture = null;
     scorchTexture = null;
@@ -696,6 +854,7 @@ export function createTextureAtlas() {
     const armorSize = Math.min(256, texSize);
 
     armorDetailTexture = buildArmorDetailTexture(armorSize, preset.anisotropy ?? 1);
+    bulletHoleTexture = buildBulletHoleTexture(Math.min(128, texSize), preset.anisotropy ?? 1);
 
     if (!hasCanvas2D()) {
       albedoTexture = createHeadlessDataTexture(texSize);
@@ -896,6 +1055,7 @@ export function createTextureAtlas() {
     getTileUV: (slot) => getTileUV(slot, texSize, albedoTexture ? albedoTexture.flipY : true),
     getAlbedoTexture: () => albedoTexture,
     getArmorDetailTexture: () => armorDetailTexture,
+    getBulletHoleTexture: () => bulletHoleTexture,
     getNormalTexture: () => normalTexture,
     getRoughnessTexture: () => roughnessTexture,
     getScorchTexture: () => scorchTexture,

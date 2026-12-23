@@ -34,7 +34,9 @@ function createSlotState(slotId) {
     slotId,
     team: SLOT_TO_TEAM[slotId] ?? 'TEAM_BLUE',
     activeBotId: '',
-    phase: 'ACTIVE', // ACTIVE | UPLINKING | EJECTING | REBOOTING | DEFEATED
+    lastActiveBotId: '',
+    spectating: false,
+    phase: 'ACTIVE', // ACTIVE | UPLINKING | EJECTING | REBOOTING | SPECTATING | DEFEATED
     uplinkTargetId: '',
     uplinkTimer: 0,
     uplinkDuration: 1.5,
@@ -89,9 +91,27 @@ export function createPossessionController({
 
   function getActive(slot = 0) {
     const st = slots[slot];
-    if (!st || !st.activeBotId) return null;
+    if (!st || st.spectating || !st.activeBotId) return null;
     const bot = botsMap.get(st.activeBotId);
     return bot && bot.hp > 0 ? bot : null;
+  }
+
+  function resetSlots() {
+    slots = Array.from({ length: 6 }, (_, i) => createSlotState(i));
+    simTime = 0;
+    aiAccum = 0;
+    aiTickIdx = 0;
+  }
+
+  function clearDefeated(slot = 0) {
+    const st = slots[slot];
+    if (!st) return false;
+    st.defeated = false;
+    if (st.phase === 'DEFEATED') {
+      st.phase = st.spectating ? 'SPECTATING' : 'ACTIVE';
+    }
+    st.commandToast = null;
+    return true;
   }
 
   function getOwnLivingBots(slot = 0) {
@@ -100,6 +120,45 @@ export function createPossessionController({
       if (bot.ownerSlot === slot && bot.hp > 0) list.push(bot);
     }
     return list;
+  }
+
+  function setSpectatorMode(flag, slot = 0) {
+    const st = slots[slot];
+    if (!st) return { ok: false, reason: 'invalid_slot' };
+    if (flag) {
+      if (st.activeBotId) st.lastActiveBotId = st.activeBotId;
+      st.spectating = true;
+      st.activeBotId = '';
+      st.uplinkTargetId = '';
+      st.uplinkTimer = 0;
+      st.uplinkDuration = 0;
+      st.uplinkUnderFire = false;
+      st.ejectTimer = 0;
+      st.rebootTimer = 0;
+      st.phase = st.defeated ? 'DEFEATED' : 'SPECTATING';
+      return { ok: true, spectating: true };
+    }
+    st.spectating = false;
+    const living = getOwnLivingBots(slot);
+    if (living.length === 0) {
+      st.activeBotId = '';
+      st.phase = 'DEFEATED';
+      st.defeated = true;
+      return { ok: false, reason: 'no_living_bots', spectating: false };
+    }
+    st.defeated = false;
+    const remembered = st.lastActiveBotId ? botsMap.get(st.lastActiveBotId) : null;
+    const target = remembered && remembered.hp > 0 && remembered.ownerSlot === slot ? remembered : living[0];
+    st.activeBotId = target.id;
+    st.phase = 'ACTIVE';
+    st.commandToast = null;
+    activeBus?.emit(CORE_EVENTS.POSSESSION_SWITCH, { slot, botId: target.id, instant: true });
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'possession_switch' });
+    return { ok: true, spectating: false, botId: target.id };
+  }
+
+  function isSpectating(slot = 0) {
+    return Boolean(slots[slot]?.spectating);
   }
 
   function getRadioRange(slot = 0) {
@@ -138,11 +197,17 @@ export function createPossessionController({
 
   function switchTo(botId, slot = 0, { instant = false } = {}) {
     const st = slots[slot];
-    if (!st || st.defeated) return { ok: false, reason: 'invalid_slot' };
+    if (!st) return { ok: false, reason: 'invalid_slot' };
+    if (st.defeated && !st.spectating) return { ok: false, reason: 'invalid_slot' };
     const target = botsMap.get(botId);
     if (!target || target.hp <= 0) return { ok: false, reason: 'target_dead_or_missing' };
     if (target.ownerSlot !== slot) return { ok: false, reason: 'not_owned_by_slot' };
-    if (target.id === st.activeBotId && st.phase === 'ACTIVE') return { ok: false, reason: 'already_active' };
+    if (target.id === st.activeBotId && st.phase === 'ACTIVE' && !st.spectating) return { ok: false, reason: 'already_active' };
+
+    if (st.spectating) {
+      st.spectating = false;
+      st.defeated = false;
+    }
 
     const activeBot = getActive(slot);
     if (!instant && !canReachTarget(activeBot, target, slot)) {
@@ -151,6 +216,7 @@ export function createPossessionController({
 
     if (instant || !activeBot) {
       st.activeBotId = target.id;
+      st.lastActiveBotId = target.id;
       st.phase = 'ACTIVE';
       st.uplinkTargetId = '';
       st.uplinkTimer = 0;
@@ -285,6 +351,16 @@ export function createPossessionController({
     }
 
     // Trigger alarm offer if an allied non-active bot dies or is critical
+    if (st && st.spectating) {
+      const remainingSpec = getOwnLivingBots(slot).filter((b) => b.id !== deadBot.id);
+      if (remainingSpec.length === 0) {
+        st.activeBotId = '';
+        st.defeated = true;
+        st.phase = 'SPECTATING';
+        st.commandToast = { text: 'LEITSTAND — Alle eigenen Einheiten ausgefallen', ttl: 6.0 };
+      }
+      return { markedIds, wasActive: false, spectating: true, defeated: remainingSpec.length === 0 };
+    }
     if (st && st.activeBotId !== deadBot.id) {
       return { markedIds, wasActive: false };
     }
@@ -768,6 +844,10 @@ export function createPossessionController({
     importState,
     dispose,
     setBots,
+    resetSlots,
+    clearDefeated,
+    setSpectatorMode,
+    isSpectating,
     getActive,
     getSlotState: (slot = 0) => slots[slot] ? { ...slots[slot] } : null,
     getOwnLivingBots,

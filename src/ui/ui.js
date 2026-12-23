@@ -199,6 +199,8 @@ export function createUiManager() {
   let selectedChallengeId = CHALLENGES_CATALOG[0].id;
   let selectedCampaignId = 'camp_iron_front';
   let postMatchSummary = null;
+  let postMatchModalOpen = false;
+  let postMatchCloseFn = null;
   let quickChatOpen = false;
   let spickOpen = false;
   let tabVisorOpen = false;
@@ -332,6 +334,9 @@ export function createUiManager() {
                 <option value="hex">Hex-Festung</option>
               </select>
             </div>
+            <label class="tw-check-inline">
+              <input type="checkbox" id="tw-testmode-spectator" /> Als Leitstand / Drohne starten
+            </label>
             <button type="button" class="tw-btn tw-btn-gold" id="tw-testmode-start">&gt;&gt; TESTMODUS STARTEN</button>
           </div>
 
@@ -352,22 +357,25 @@ export function createUiManager() {
             const ac = meta.activeContracts ?? {};
             const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
             if (allContracts.length === 0) return '';
+            const openContracts = allContracts.filter((c) => !c.claimed);
+            const claimedCount = allContracts.length - openContracts.length;
             const today = new Date().toISOString().slice(0, 10);
             const canReroll = ac.lastRerollDate !== today;
             return `
-              <div class="tw-panel" style="margin-top:8px;padding:8px;background:rgba(13,17,23,0.78);">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                  <strong style="font-size:11px;">TACTICAL_CONTRACTS (DAILY / WEEKLY)</strong>
+              <div class="tw-panel tw-contracts-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-shrink:0;">
+                  <strong style="font-size:11px;">TACTICAL_CONTRACTS (${openContracts.length} OFFEN${claimedCount > 0 ? ` · ${claimedCount}✓` : ''})</strong>
                   <span class="tw-badge is-info">${canReroll ? '1x REROLL FREI' : 'REROLL GENUTZT'}</span>
                 </div>
-                <div style="display:flex;flex-direction:column;gap:4px;">
-                  ${allContracts.slice(0, 4).map((c) => `
+                <div class="tw-contracts-scroll">
+                  ${openContracts.length === 0
+                    ? '<div class="tw-muted" style="font-size:11px;">Alle aktiven Aufträge eingesammelt ✓</div>'
+                    : openContracts.map((c) => `
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;">
                       <span>${c.isWeekly ? '[W]' : '[D]'} ${c.label} (${c.progress}/${c.target}) · +${c.scrapReward}S</span>
-                      <div style="display:flex;gap:3px;">
+                      <div style="display:flex;gap:3px;flex-shrink:0;">
                         ${!c.isWeekly && canReroll && !c.completed ? `<button type="button" class="tw-btn" data-contract-reroll="${c.uid}" style="padding:2px 6px;font-size:10px;">↻</button>` : ''}
                         ${c.completed && !c.claimed ? `<button type="button" class="tw-btn tw-btn-ok" data-contract-claim="${c.uid}" style="padding:2px 6px;font-size:10px;">EINLÖSEN</button>` : ''}
-                        ${c.claimed ? '<span class="tw-badge is-ok">✓</span>' : ''}
                       </div>
                     </div>
                   `).join('')}
@@ -825,7 +833,12 @@ export function createUiManager() {
             <div class="tw-checklist-item is-done"><span>✓ Go-Codes zugewiesen</span><span class="tw-badge is-info">GO_A / GO_B</span></div>
           </div>
 
-          <button type="button" class="tw-btn tw-btn-primary" id="tw-prep-launch" style="padding:11px;font-size:13px;">&gt;&gt; GEFECHT STARTEN</button>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label class="tw-check-inline">
+              <input type="checkbox" id="tw-prep-spectator" /> Als Leitstand / Drohne starten
+            </label>
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-prep-launch" style="padding:11px;font-size:13px;">&gt;&gt; GEFECHT STARTEN</button>
+          </div>
         </div>
       </div>
     `;
@@ -1873,6 +1886,7 @@ export function createUiManager() {
         return;
       }
       if (e.target.id === 'tw-prep-launch') {
+        const startAsSpectator = Boolean(shellEl.querySelector('#tw-prep-spectator')?.checked);
         if (ctxRef.onStartMode) {
           const modeToStart = selectedMode === 'missions_coop'
             ? (selectedMissionId === 'horde_bastion' ? 'horde_bastion' : 'mission')
@@ -1886,6 +1900,7 @@ export function createUiManager() {
             coop: selectedMissionCoop,
             challengeId: selectedChallengeId,
             campaignId: selectedCampaignId,
+            startAsSpectator,
           });
         } else {
           ctxRef.onLoadArena?.(prepArenaId);
@@ -1995,8 +2010,14 @@ export function createUiManager() {
         }
         return;
       }
-      if (e.target.id === 'tw-tool-settings') settingsModal.open('graphics');
-      if (e.target.id === 'tw-tool-manual') fieldManualModal.open('quickstart');
+      if (e.target.id === 'tw-tool-settings') {
+        settingsModal.open('graphics');
+        ctxRef.onOverlayStateChange?.();
+      }
+      if (e.target.id === 'tw-tool-manual') {
+        fieldManualModal.open('quickstart');
+        ctxRef.onOverlayStateChange?.();
+      }
       if (e.target.id === 'tw-tool-photo') {
         hangarPhotoMode = !hangarPhotoMode;
         ctxRef.audioEngine?.play?.('shutter_snap');
@@ -2026,13 +2047,15 @@ export function createUiManager() {
       }
       if (e.target.id === 'tw-top-callsign') {
         settingsModal.open('profile');
+        ctxRef.onOverlayStateChange?.();
         return;
       }
       if (e.target.id === 'tw-testmode-start') {
         const arenaSize = parseInt(shellEl.querySelector('#tw-testmode-size')?.value ?? '200', 10) || 200;
         const unitsPerSide = parseInt(shellEl.querySelector('#tw-testmode-units')?.value ?? '15', 10) || 15;
         const layout = shellEl.querySelector('#tw-testmode-layout')?.value ?? 'semi';
-        ctxRef.onStartMode?.('test_mode', { arenaSize, unitsPerSide, layout });
+        const startAsSpectator = Boolean(shellEl.querySelector('#tw-testmode-spectator')?.checked);
+        ctxRef.onStartMode?.('test_mode', { arenaSize, unitsPerSide, layout, startAsSpectator });
         setScreen(3, 'combat');
         return;
       }
@@ -2204,13 +2227,26 @@ export function createUiManager() {
         return;
       }
       if (evt.code === 'Escape') {
+        if (postMatchModalOpen && postMatchCloseFn) {
+          evt.preventDefault();
+          postMatchCloseFn();
+          return;
+        }
         if (fieldManualModal.isOpen()) {
+          evt.preventDefault();
           fieldManualModal.close();
           ctxRef.onOverlayStateChange?.();
           return;
         }
         if (settingsModal.isOpen()) {
+          evt.preventDefault();
           settingsModal.close();
+          ctxRef.onOverlayStateChange?.();
+          return;
+        }
+        if (ctxRef.isArenaTestOpen?.()) {
+          evt.preventDefault();
+          ctxRef.onCloseArenaTest?.();
           ctxRef.onOverlayStateChange?.();
           return;
         }
@@ -2226,12 +2262,43 @@ export function createUiManager() {
           ctxRef.onOverlayStateChange?.();
           return;
         }
+        if (ctxRef.isStatsConsoleOpen?.()) {
+          evt.preventDefault();
+          ctxRef.onCloseStatsConsole?.();
+          return;
+        }
+        if (currentLevel === 2) {
+          const tag = (evt.target?.tagName || '').toUpperCase();
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+            evt.preventDefault();
+            setScreen(1, 'start');
+          }
+          return;
+        }
         if (currentLevel === 3) {
-          ctxRef.onPauseSolo?.(true);
-          settingsModal.open('graphics', { inBattle: true });
+          evt.preventDefault();
+          openBattlePause();
         }
       }
     });
+  }
+
+  function hasBlockingModalOpen() {
+    return Boolean(
+      postMatchModalOpen
+      || settingsModal.isOpen()
+      || fieldManualModal.isOpen()
+      || tabVisorOpen
+      || quickChatOpen,
+    );
+  }
+
+  function openBattlePause() {
+    if (currentLevel === 3 && !settingsModal.isOpen()) {
+      ctxRef.onPauseSolo?.(true);
+      settingsModal.open('graphics', { inBattle: true });
+      ctxRef.onOverlayStateChange?.();
+    }
   }
 
   return {
@@ -2252,6 +2319,7 @@ export function createUiManager() {
         onOpenEmblemBuilder: () => setScreen(2, 'workshop'),
         onClose: () => {
           if (currentLevel === 3) ctxRef.onPauseSolo?.(false);
+          ctxRef.onOverlayStateChange?.();
         },
         onAbortBattle: () => {
           ctxRef.onAbortBattle?.();
@@ -2267,7 +2335,10 @@ export function createUiManager() {
 
       fieldManualModal.init({
         audioEngine: ctx.audioEngine,
-        onPauseSolo: ctx.onPauseSolo,
+        onPauseSolo: (flag) => {
+          ctxRef.onPauseSolo?.(flag);
+          ctxRef.onOverlayStateChange?.();
+        },
       });
 
       tooltipManager.init({
@@ -2284,6 +2355,8 @@ export function createUiManager() {
     getCurrentSubScreen: () => currentSubScreen,
     isTabVisorOpen: () => tabVisorOpen,
     isQuickChatOpen: () => quickChatOpen,
+    hasBlockingModalOpen,
+    openBattlePause,
 
     setBattleContext({ arena, bots, activeBotId } = {}) {
       if (arena !== undefined) ctxRef.currentArena = arena;
@@ -2425,9 +2498,15 @@ export function createUiManager() {
         `;
       }
       const closeModal = () => {
+        postMatchModalOpen = false;
+        postMatchCloseFn = null;
         overlay.remove();
         setScreen(1, 'start');
+        ctxRef.onOverlayStateChange?.();
       };
+      postMatchModalOpen = true;
+      postMatchCloseFn = closeModal;
+      ctxRef.onOverlayStateChange?.();
       overlay.querySelector('#tw-pm-continue')?.addEventListener('click', closeModal);
       overlay.querySelector('#tw-pm-close')?.addEventListener('click', closeModal);
       overlay.querySelector('#tw-pm-dispatch')?.addEventListener('click', () => {
