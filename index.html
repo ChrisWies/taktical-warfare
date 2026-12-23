@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TACTICAL WARFARE // Tactical Robotics &amp; Command</title>
+    <style>
+      :root {
+        --bg: #0d1117;
+        --panel: #161b22;
+        --border: #30363d;
+        --mark: #ffd600;
+        --neutral: #ff9100;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --ok: #00e676;
+        --info: #00d8ff;
+        --danger: #ff1744;
+        --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        --font-sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+      }
+
+      .tw-shell {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 32px 20px;
+      }
+
+      .tw-header {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--mark);
+        padding: 20px 24px;
+        margin-bottom: 16px;
+      }
+
+      .tw-logo {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: 0.14em;
+        font-weight: 800;
+        color: var(--text);
+      }
+
+      .tw-subline {
+        margin: 6px 0 0;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        letter-spacing: 0.12em;
+        color: var(--mark);
+      }
+
+      .tw-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+
+      .tw-card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        padding: 14px 16px;
+      }
+
+      .tw-card-label {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .tw-card-value {
+        margin-top: 6px;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        color: var(--info);
+      }
+
+      .tw-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        padding: 14px 16px;
+      }
+
+      .tw-btn {
+        background: #0d1117;
+        color: var(--text);
+        border: 1px solid var(--border);
+        padding: 8px 14px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .tw-btn:hover {
+        border-color: var(--mark);
+        color: var(--mark);
+      }
+
+      .tw-log {
+        margin-top: 16px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        padding: 12px 16px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--muted);
+        white-space: pre-wrap;
+      }
+
+      .tw-dev-panel {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        width: 360px;
+        max-width: calc(100vw - 32px);
+        max-height: 75vh;
+        overflow-y: auto;
+        background: var(--panel);
+        border: 1px solid var(--mark);
+        padding: 12px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text);
+        z-index: 1000;
+      }
+
+      .tw-dev-panel[hidden] {
+        display: none;
+      }
+
+      .tw-dev-section {
+        border-top: 1px solid var(--border);
+        margin-top: 8px;
+        padding-top: 8px;
+      }
+
+      .tw-dev-section summary {
+        cursor: pointer;
+        color: var(--mark);
+        font-weight: 700;
+      }
+
+      .tw-dev-kv {
+        margin: 6px 0 0;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="tw-shell">
+      <header class="tw-header">
+        <h1 class="tw-logo">TACTICAL WARFARE</h1>
+        <p class="tw-subline">v1.4 // TACTICAL ROBOTICS &amp; COMMAND — PHASE P0 FUNDAMENT</p>
+      </header>
+
+      <section class="tw-grid" aria-label="P0 Systemstatus">
+        <article class="tw-card">
+          <div class="tw-card-label">Config SOT</div>
+          <div class="tw-card-value" id="status-config">Lade...</div>
+        </article>
+        <article class="tw-card">
+          <div class="tw-card-label">IndexedDB / Schema</div>
+          <div class="tw-card-value" id="status-storage">Lade...</div>
+        </article>
+        <article class="tw-card">
+          <div class="tw-card-label">Audio Engine</div>
+          <div class="tw-card-value" id="status-audio">Lade...</div>
+        </article>
+        <article class="tw-card">
+          <div class="tw-card-label">InputRouter CommandFrame</div>
+          <div class="tw-card-value" id="status-input">Lade...</div>
+        </article>
+        <article class="tw-card">
+          <div class="tw-card-label">Keybinds</div>
+          <div class="tw-card-value" id="status-keybinds">Lade...</div>
+        </article>
+      </section>
+
+      <section class="tw-actions" aria-label="P0 Aktionen">
+        <button class="tw-btn" id="btn-reload-sounds" type="button">Reload sounds</button>
+        <button class="tw-btn" id="btn-export-backup" type="button">.twarfare.bak Export</button>
+        <button class="tw-btn" id="btn-toggle-devmode" type="button">F2 DevMode</button>
+      </section>
+
+      <div class="tw-log" id="tw-boot-log">Initialisiere Phase P0 Module...</div>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
