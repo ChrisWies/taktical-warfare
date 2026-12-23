@@ -47,6 +47,7 @@ export function createMinimap() {
   let clusterLinks = [];
   let cargoDrop = null;
   let windVec = { x: 0, z: 0 };
+  let roundRadar = false;
   let onMapClick = null;
   let initialized = false;
 
@@ -83,7 +84,7 @@ export function createMinimap() {
     ctx2d.strokeStyle = '#0d1117';
     ctx2d.lineWidth = 1.2;
     ctx2d.beginPath();
-    if (shape === MINIMAP_SHAPES.ALLIANCE) {
+    if (shape === MINIMAP_SHAPES.ALLY) {
       ctx2d.arc(px, py, 4.5, 0, Math.PI * 2);
     } else if (shape === MINIMAP_SHAPES.ENEMY_1) {
       ctx2d.moveTo(px, py - 5);
@@ -136,12 +137,17 @@ export function createMinimap() {
       arena = ctx.arena ?? null;
       colorblindMode = ctx.colorblind ?? 'STANDARD';
       localTeam = ctx.localTeam ?? 'TEAM_BLUE';
+      roundRadar = Boolean(ctx.roundRadar);
       onMapClick = ctx.onMapClick ?? null;
       if (canvas && !canvas.__twBound) {
         canvas.__twBound = true;
         bindCanvasEvents(canvas);
       }
       initialized = true;
+    },
+
+    setRoundRadar(enabled) {
+      roundRadar = Boolean(enabled);
     },
 
     setArena(nextArena) {
@@ -187,7 +193,18 @@ export function createMinimap() {
       if (!ctx2d || !canvas || !arena) return;
       const cw = canvas.width;
       const ch = canvas.height;
-      ctx2d.fillStyle = '#0d1117';
+      const cx = cw * 0.5;
+      const cy = ch * 0.5;
+      const radius = Math.min(cw, ch) * 0.48;
+
+      ctx2d.clearRect(0, 0, cw, ch);
+      ctx2d.save();
+      if (roundRadar) {
+        ctx2d.beginPath();
+        ctx2d.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx2d.clip();
+      }
+      ctx2d.fillStyle = '#0a0f16';
       ctx2d.fillRect(0, 0, cw, ch);
 
       const grid = arena.grid ?? [];
@@ -204,6 +221,34 @@ export function createMinimap() {
           ctx2d.fillStyle = TILE_COLOR_MAP[tile] ?? '#161b22';
           ctx2d.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
         }
+      }
+
+      // Radar concentric range rings + tactical crosshair
+      ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.2)';
+      ctx2d.lineWidth = 1;
+      for (const frac of [0.33, 0.66, 0.96]) {
+        ctx2d.beginPath();
+        ctx2d.arc(cx, cy, radius * frac, 0, Math.PI * 2);
+        ctx2d.stroke();
+      }
+      ctx2d.beginPath();
+      ctx2d.moveTo(cx - radius, cy);
+      ctx2d.lineTo(cx + radius, cy);
+      ctx2d.moveTo(cx, cy - radius);
+      ctx2d.lineTo(cx, cy + radius);
+      ctx2d.stroke();
+
+      // Active bot FOV cone
+      const activeBot = bots.find((b) => b && b.id === activeBotId && b.hp > 0);
+      if (activeBot) {
+        const { px, py } = toCanvasCoords(activeBot.x, activeBot.z);
+        const yaw = Number.isFinite(activeBot.yaw) ? activeBot.yaw : -Math.PI * 0.5;
+        ctx2d.fillStyle = 'rgba(0, 216, 255, 0.16)';
+        ctx2d.beginPath();
+        ctx2d.moveTo(px, py);
+        ctx2d.arc(px, py, radius * 0.42, yaw - 0.48, yaw + 0.48);
+        ctx2d.closePath();
+        ctx2d.fill();
       }
 
       // Cluster links (TETHER / TRIGGER / FALLBACK)
@@ -268,7 +313,7 @@ export function createMinimap() {
         let shape = MINIMAP_SHAPES.ENEMY_1;
         let color = pal.red;
         if (bot.team === localTeam) {
-          shape = MINIMAP_SHAPES.ALLIANCE;
+          shape = MINIMAP_SHAPES.ALLY;
           color = pal.blue;
         } else if (bot.team === 'TEAM_GREEN' || bot.team === 'NEUTRAL_HOSTILE') {
           shape = MINIMAP_SHAPES.ENEMY_2;
@@ -309,6 +354,32 @@ export function createMinimap() {
         ctx2d.arc(px, py, 6, 0, Math.PI * 2);
         ctx2d.stroke();
       }
+
+      // Wind Compass Rose (top-left inner corner)
+      const compX = cw - 20;
+      const compY = 20;
+      ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.55)';
+      ctx2d.lineWidth = 1.2;
+      ctx2d.beginPath();
+      ctx2d.arc(compX, compY, 10, 0, Math.PI * 2);
+      ctx2d.stroke();
+      const wx = Number(windVec.x ?? 0.5);
+      const wz = Number(windVec.z ?? -0.5);
+      const wLen = Math.hypot(wx, wz) || 1;
+      ctx2d.strokeStyle = '#ffd600';
+      ctx2d.beginPath();
+      ctx2d.moveTo(compX, compY);
+      ctx2d.lineTo(compX + (wx / wLen) * 8, compY + (wz / wLen) * 8);
+      ctx2d.stroke();
+
+      ctx2d.restore();
+      if (roundRadar) {
+        ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.65)';
+        ctx2d.lineWidth = 2;
+        ctx2d.beginPath();
+        ctx2d.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx2d.stroke();
+      }
     },
 
     update(dt = 0, ctx = {}) {
@@ -330,6 +401,7 @@ export function createMinimap() {
         initialized,
         colorblindMode,
         localTeam,
+        roundRadar,
         sketchCount: sketchStrokes.length,
         pingCount: pings.length,
       };
@@ -339,6 +411,7 @@ export function createMinimap() {
       if (!snapshot || typeof snapshot !== 'object') return;
       if (snapshot.colorblindMode) this.setColorblind(snapshot.colorblindMode);
       if (snapshot.localTeam) this.setLocalTeam(snapshot.localTeam);
+      if (typeof snapshot.roundRadar === 'boolean') this.setRoundRadar(snapshot.roundRadar);
     },
 
     dispose() {

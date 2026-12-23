@@ -448,6 +448,106 @@ function createHeadlessDataTexture(texSize) {
   return tex;
 }
 
+function createHeadlessArmorTexture(size = 128) {
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 210;
+    data[i + 1] = 214;
+    data[i + 2] = 220;
+    data[i + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildArmorDetailTexture(size = 128, anisotropy = 1) {
+  if (!hasCanvas2D()) {
+    return createHeadlessArmorTexture(size);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const p = (f) => Math.round(size * f);
+    // Neutral light base so MeshLambertMaterial color tinting multiplies cleanly
+    ctx.fillStyle = '#d4dae2';
+    ctx.fillRect(0, 0, size, size);
+    drawNoiseOverlay(ctx, 0, 0, size, 0.06, 91);
+
+    // Tileable armor plate seams (Panzerplatten-Fugen)
+    ctx.strokeStyle = 'rgba(20, 26, 34, 0.48)';
+    ctx.lineWidth = Math.max(1, p(0.02));
+    ctx.strokeRect(1, 1, size - 2, size - 2);
+    ctx.beginPath();
+    ctx.moveTo(0, p(0.5));
+    ctx.lineTo(size, p(0.5));
+    ctx.moveTo(p(0.5), 0);
+    ctx.lineTo(p(0.5), p(0.5));
+    ctx.stroke();
+
+    // Subtle bevel highlight next to seams
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(2, p(0.5) + 2);
+    ctx.lineTo(size - 2, p(0.5) + 2);
+    ctx.stroke();
+
+    // Rivets (Nieten) at plate corners
+    const r = Math.max(1, p(0.018));
+    const rivetPositions = [
+      [0.08, 0.08], [0.42, 0.08], [0.58, 0.08], [0.92, 0.08],
+      [0.08, 0.42], [0.42, 0.42], [0.58, 0.42], [0.92, 0.42],
+      [0.08, 0.58], [0.92, 0.58], [0.08, 0.92], [0.92, 0.92],
+    ];
+    for (const [rx, ry] of rivetPositions) {
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.55)';
+      ctx.beginPath();
+      ctx.arc(p(rx), p(ry), r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(p(rx) - r * 0.5, p(ry) - r * 0.5, Math.max(1, r * 0.6), Math.max(1, r * 0.6));
+    }
+
+    // Ventilation louvers/slits (Lüftungsschlitze) in upper-right quadrant
+    ctx.fillStyle = 'rgba(15, 20, 26, 0.62)';
+    for (let i = 0; i < 4; i += 1) {
+      ctx.fillRect(p(0.62), p(0.16 + i * 0.06), p(0.24), Math.max(1, p(0.025)));
+    }
+
+    // Subtle tactical warning stripe band (Warnstreifen) along lower edge
+    const bandY = p(0.84);
+    const bandH = Math.max(2, p(0.08));
+    ctx.fillStyle = 'rgba(28, 32, 38, 0.32)';
+    ctx.fillRect(0, bandY, size, bandH);
+    ctx.fillStyle = 'rgba(235, 195, 45, 0.28)';
+    const step = Math.max(4, p(0.14));
+    for (let sx = -size; sx < size * 2; sx += step) {
+      ctx.beginPath();
+      ctx.moveTo(sx, bandY);
+      ctx.lineTo(sx + step * 0.45, bandY);
+      ctx.lineTo(sx + step * 0.2, bandY + bandH);
+      ctx.lineTo(sx - step * 0.25, bandY + bandH);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = anisotropy;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function bakeSquadEmblemCanvas(emblem = SQUAD_EMBLEM_CATALOG.defaultEmblem, size = 64) {
   if (!hasCanvas2D()) return null;
   const canvas = document.createElement('canvas');
@@ -527,6 +627,7 @@ export function createTextureAtlas() {
   let colorblindId = USER_SETTINGS_DEFAULTS.graphics.colorblind;
   let texSize = GRAPHICS_PRESETS[presetId].textureSize;
   let albedoTexture = null;
+  let armorDetailTexture = null;
   let normalTexture = null;
   let roughnessTexture = null;
   let scorchCanvas = null;
@@ -536,10 +637,12 @@ export function createTextureAtlas() {
 
   function disposeTextures() {
     albedoTexture?.dispose?.();
+    armorDetailTexture?.dispose?.();
     normalTexture?.dispose?.();
     roughnessTexture?.dispose?.();
     scorchTexture?.dispose?.();
     albedoTexture = null;
+    armorDetailTexture = null;
     normalTexture = null;
     roughnessTexture = null;
     scorchTexture = null;
@@ -551,6 +654,9 @@ export function createTextureAtlas() {
     const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
     texSize = preset.textureSize;
     const pal = SEASON_PALETTES[seasonId] ?? SEASON_PALETTES.INDUSTRIAL;
+    const armorSize = Math.min(256, texSize);
+
+    armorDetailTexture = buildArmorDetailTexture(armorSize, preset.anisotropy ?? 1);
 
     if (!hasCanvas2D()) {
       albedoTexture = createHeadlessDataTexture(texSize);
@@ -750,6 +856,7 @@ export function createTextureAtlas() {
     rebuild,
     getTileUV: (slot) => getTileUV(slot, texSize, albedoTexture ? albedoTexture.flipY : true),
     getAlbedoTexture: () => albedoTexture,
+    getArmorDetailTexture: () => armorDetailTexture,
     getNormalTexture: () => normalTexture,
     getRoughnessTexture: () => roughnessTexture,
     getScorchTexture: () => scorchTexture,

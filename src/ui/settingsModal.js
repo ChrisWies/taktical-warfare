@@ -290,12 +290,12 @@ export function createSettingsModal() {
     modalEl.className = 'tw-modal-backdrop';
     modalEl.hidden = true;
     modalEl.innerHTML = `
-      <div class="tw-modal-box" role="dialog" aria-label="Einstellungen">
+      <div class="tw-modal-box tw-panel" role="dialog" aria-label="Einstellungen">
         <div class="tw-panel-header">
           <div class="tw-panel-title">EINSTELLUNGEN (5-TAB-MENUE)</div>
           <button type="button" class="tw-btn" id="tw-settings-close">Schließen [ESC]</button>
         </div>
-        <div class="tw-tabs" id="tw-settings-tabs"></div>
+        <div class="tw-tab-bar" id="tw-settings-tabs"></div>
         <div id="tw-settings-body"></div>
       </div>
     `;

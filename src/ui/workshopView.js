@@ -24,7 +24,11 @@ import {
   SQUAD_EMBLEM_CATALOG,
   WEAPONS_REGISTRY,
 } from '../config/balanceConfig.js';
-import { chipEditor } from './chipEditor.js';
+import {
+  battleplanChoreographer,
+  chipEditor,
+  hasClusterCycle as checkClusterCycle,
+} from './chipEditor.js';
 
 const SHOP_TABS = [
   { id: 'units', label: `Einheiten (${CHASSIS_IDS.length})` },
@@ -39,30 +43,7 @@ const SHOP_TABS = [
 ];
 
 export function hasClusterCycle(links = [], nextLink = null) {
-  const all = nextLink ? [...links, nextLink] : [...links];
-  const adj = new Map();
-  for (const l of all) {
-    if (!l?.from || !l?.to) continue;
-    if (!adj.has(l.from)) adj.set(l.from, []);
-    adj.get(l.from).push(l.to);
-  }
-  const visited = new Set();
-  const stack = new Set();
-  function dfs(node) {
-    if (stack.has(node)) return true;
-    if (visited.has(node)) return false;
-    visited.add(node);
-    stack.add(node);
-    for (const n of adj.get(node) ?? []) {
-      if (dfs(n)) return true;
-    }
-    stack.delete(node);
-    return false;
-  }
-  for (const k of adj.keys()) {
-    if (dfs(k)) return true;
-  }
-  return false;
+  return checkClusterCycle(links, nextLink);
 }
 
 export function createWorkshopView() {
@@ -89,18 +70,91 @@ export function createWorkshopView() {
   }
 
   function renderEmblemSvg(emblem) {
-    const shapes = SQUAD_EMBLEM_CATALOG.shapes ?? ['shield', 'hex', 'circle', 'diamond'];
-    const sym = emblem?.symbol ?? 'blitz';
+    const shapeId = Number.isFinite(emblem?.shapeId) ? emblem.shapeId : 0;
+    const iconId = emblem?.iconId ?? emblem?.symbol ?? SQUAD_EMBLEM_CATALOG.icons?.[0] ?? 'blitz';
     const primary = emblem?.primaryColor ?? '#2979FF';
-    const secondary = emblem?.secondaryColor ?? '#FFD600';
+    const accent = emblem?.accentColor ?? emblem?.secondaryColor ?? '#FFD600';
+    const rx = [4, 14, 28, 2, 10, 20, 6, 16, 30, 0, 12, 24][shapeId % 12];
+    const polygon = shapeId % 3 === 1
+      ? `<polygon points="32,4 58,18 52,50 32,60 12,50 6,18" fill="${primary}44" stroke="${primary}" stroke-width="3"/>`
+      : shapeId % 3 === 2
+        ? `<polygon points="32,4 60,32 32,60 4,32" fill="${primary}44" stroke="${primary}" stroke-width="3"/>`
+        : `<rect x="6" y="6" width="52" height="52" rx="${rx}" fill="${primary}44" stroke="${primary}" stroke-width="3"/>`;
     return `
-      <svg viewBox="0 0 64 64" width="64" height="64" style="background:${primary}22;border:2px solid ${primary};">
-        <rect x="6" y="6" width="52" height="52" rx="${shapes.indexOf(emblem?.shape) % 2 === 0 ? 10 : 2}" fill="${primary}44" stroke="${primary}" stroke-width="3"/>
-        <svg x="14" y="14" width="36" height="36" style="color:${secondary};">
-          <use href="/icons/chips-sprite.svg#${sym}"></use>
+      <svg viewBox="0 0 64 64" width="76" height="76" class="tw-emblem-preview">
+        ${polygon}
+        <svg x="14" y="14" width="36" height="36" style="color:${accent};">
+          <use href="/icons/chips-sprite.svg#${iconId}"></use>
         </svg>
       </svg>
     `;
+  }
+
+  let blackMarketModalEl = null;
+
+  function closeBlackMarketPopup() {
+    if (blackMarketModalEl) blackMarketModalEl.hidden = true;
+  }
+
+  function openBlackMarketPopup(offerIds = BLACK_MARKET_MOD_IDS.slice(0, 3)) {
+    if (typeof document === 'undefined') return null;
+    if (!blackMarketModalEl) {
+      blackMarketModalEl = document.createElement('div');
+      blackMarketModalEl.id = 'tw-blackmarket-popup';
+      blackMarketModalEl.className = 'tw-modal-backdrop';
+      blackMarketModalEl.hidden = true;
+      blackMarketModalEl.addEventListener('click', async (e) => {
+        if (e.target === blackMarketModalEl || e.target.id === 'tw-bm-close') {
+          closeBlackMarketPopup();
+          return;
+        }
+        const acceptBtn = e.target.closest?.('[data-bm-accept]');
+        if (acceptBtn) {
+          const modId = acceptBtn.getAttribute('data-bm-accept');
+          const meta = getMeta();
+          const mod = BLACK_MARKET_PROTOTYPES_CATALOG[modId];
+          if (meta?.squadState && mod) {
+            const cost = mod.scrapCost ?? 300;
+            if ((meta.squadState.scrap ?? 0) >= cost) {
+              meta.squadState.scrap -= cost;
+              meta.squadState.blackMarketInventory = [...(meta.squadState.blackMarketInventory ?? []), modId];
+              await ctxRef.saveManager?.saveProfile?.(meta);
+              ctxRef.onProfileUpdated?.();
+            }
+          }
+          ctxRef.audioEngine?.play?.('black_market_deal');
+          closeBlackMarketPopup();
+          render();
+        }
+      });
+      document.body.appendChild(blackMarketModalEl);
+    }
+
+    const cards = offerIds.slice(0, 3).map((id) => {
+      const mod = BLACK_MARKET_PROTOTYPES_CATALOG[id];
+      if (!mod) return '';
+      return `
+        <div class="tw-card tw-bm-card">
+          <div class="tw-card-title" style="color:#ffd600;">${mod.label ?? mod.id}</div>
+          <div class="tw-card-desc">${mod.shortDesc ?? ''}</div>
+          <div class="tw-badge is-ok">+ PRO: ${mod.bonus ?? '+25% Effizienz'}</div>
+          <div class="tw-badge is-danger">- CON: ${mod.drawback ?? '+12% Überhitzung'}</div>
+          <button type="button" class="tw-btn tw-btn-primary" data-bm-accept="${mod.id}">Schmuggeln (${mod.scrapCost ?? 300} Scrap)</button>
+        </div>
+      `;
+    }).join('');
+
+    blackMarketModalEl.innerHTML = `
+      <div class="tw-modal-box tw-panel tw-bm-modal" role="dialog" aria-label="Schwarzmarkt Angebot">
+        <div class="tw-panel-header">
+          <div class="tw-panel-title" style="color:#ffd600;">SCHWARZMARKT-KONVOI // BLACK_MARKET_MODS</div>
+          <button type="button" class="tw-btn" id="tw-bm-close">Ablehnen</button>
+        </div>
+        <div class="tw-bm-grid">${cards}</div>
+      </div>
+    `;
+    blackMarketModalEl.hidden = false;
+    return offerIds;
   }
 
   function render() {
@@ -111,21 +165,23 @@ export function createWorkshopView() {
     const selectedBot = roster[selectedBotIdx] ?? roster[0];
 
     containerEl.innerHTML = `
-      <div class="tw-panel-header">
-        <div class="tw-panel-title">WERKSTATT &amp; SQUAD (Scrap: ${sq.scrap ?? 0})</div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button type="button" class="tw-btn tw-btn-primary" id="tw-ws-firing-range">[TESTEN AUF SCHIESSSTAND] (30x30)</button>
-          <button type="button" class="tw-btn" id="tw-ws-back">← Zurück</button>
+      <div class="tw-panel">
+        <div class="tw-panel-header">
+          <div class="tw-panel-title">WERKSTATT &amp; SQUAD (Scrap: ${sq.scrap ?? 0})</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-ws-firing-range">[TESTEN AUF SCHIESSSTAND] (30x30)</button>
+            <button type="button" class="tw-btn" id="tw-ws-back">← Zurück</button>
+          </div>
         </div>
+        <div class="tw-tab-bar">
+          <button type="button" class="tw-tab-btn${activeSubView === 'roster' ? ' is-active' : ''}" data-ws-view="roster">Roster (${roster.length}/${PERF_CONFIG.maxRosterBots})</button>
+          <button type="button" class="tw-tab-btn${activeSubView === 'chips' ? ' is-active' : ''}" data-ws-view="chips">3-Spalten-Chip-Editor</button>
+          <button type="button" class="tw-tab-btn${activeSubView === 'shop' ? ' is-active' : ''}" data-ws-view="shop">Scrap-Shop &amp; Schwarzmarkt</button>
+          <button type="button" class="tw-tab-btn${activeSubView === 'emblem' ? ' is-active' : ''}" data-ws-view="emblem">SQUAD_EMBLEM_BUILDER</button>
+          <button type="button" class="tw-tab-btn${activeSubView === 'cluster' ? ' is-active' : ''}" data-ws-view="cluster">Battleplan Choreographer</button>
+        </div>
+        <div id="tw-ws-body"></div>
       </div>
-      <div class="tw-tabs">
-        <button type="button" class="tw-tab-btn${activeSubView === 'roster' ? ' is-active' : ''}" data-ws-view="roster">Roster (${roster.length}/${PERF_CONFIG.maxRosterBots})</button>
-        <button type="button" class="tw-tab-btn${activeSubView === 'chips' ? ' is-active' : ''}" data-ws-view="chips">3-Spalten-Chip-Editor</button>
-        <button type="button" class="tw-tab-btn${activeSubView === 'shop' ? ' is-active' : ''}" data-ws-view="shop">Scrap-Shop &amp; Schwarzmarkt</button>
-        <button type="button" class="tw-tab-btn${activeSubView === 'emblem' ? ' is-active' : ''}" data-ws-view="emblem">SQUAD_EMBLEM_BUILDER</button>
-        <button type="button" class="tw-tab-btn${activeSubView === 'cluster' ? ' is-active' : ''}" data-ws-view="cluster">Cluster-Editor</button>
-      </div>
-      <div id="tw-ws-body"></div>
     `;
 
     const body = containerEl.querySelector('#tw-ws-body');
@@ -165,77 +221,83 @@ export function createWorkshopView() {
         </div>
       `;
     } else if (activeSubView === 'chips') {
+      battleplanChoreographer.dispose();
       body.innerHTML = `<div id="tw-ws-chip-mount"></div>`;
       const mount = body.querySelector('#tw-ws-chip-mount');
       if (mount && selectedBot) {
         chipEditor.init({
           container: mount,
           bot: selectedBot,
+          scrap: sq.scrap ?? 0,
           unlockedChips: sq.unlockedChips?.length ? sq.unlockedChips : undefined,
+          onBack: () => {
+            chipEditor.dispose();
+            activeSubView = 'roster';
+            render();
+          },
+          onSave: async () => {
+            await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+            ctxRef.onProfileUpdated?.();
+          },
           onChange: async () => {
             await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
           },
         });
       }
     } else if (activeSubView === 'shop') {
+      chipEditor.dispose();
+      battleplanChoreographer.dispose();
       body.innerHTML = `
-        <div class="tw-tabs">
+        <div class="tw-tab-bar">
           ${SHOP_TABS.map((t) => `<button type="button" class="tw-tab-btn${activeShopTab === t.id ? ' is-active' : ''}" data-shop-tab="${t.id}">${t.label}</button>`).join('')}
         </div>
         <div class="tw-mode-grid">${renderShopItems(sq, meta)}</div>
       `;
     } else if (activeSubView === 'emblem') {
+      chipEditor.dispose();
+      battleplanChoreographer.dispose();
       const emb = sq.squadEmblem ?? { ...SQUAD_EMBLEM_CATALOG.defaultEmblem };
-      const shapes = SQUAD_EMBLEM_CATALOG.shapes ?? ['shield', 'hex', 'circle', 'diamond'];
-      const symbols = SQUAD_EMBLEM_CATALOG.symbols ?? ['blitz', 'totenkopf', 'zahnrad', 'schild', 'maulwurf', 'adler', 'stern', 'fadenkreuz'];
+      const shapeCount = SQUAD_EMBLEM_CATALOG.shieldShapeCount ?? 12;
+      const icons = SQUAD_EMBLEM_CATALOG.icons ?? ['blitz', 'totenkopf', 'zahnrad', 'schild', 'maulwurf', 'adler', 'stern', 'fadenkreuz'];
+      const curShapeId = Number.isFinite(emb.shapeId) ? emb.shapeId : 0;
+      const curIconId = emb.iconId ?? emb.symbol ?? icons[0];
       body.innerHTML = `
         <div class="tw-grid-2">
           <div class="tw-card" style="align-items:center;justify-content:center;">
-            ${renderEmblemSvg(emb)}
-            <div style="margin-top:8px;">Live-Vorschau auf Panzer-Turm &amp; Banner</div>
+            ${renderEmblemSvg({ ...emb, shapeId: curShapeId, iconId: curIconId })}
+            <div style="margin-top:8px;">Live-Vorschau auf Panzer-Turm &amp; Clan-Banner</div>
           </div>
           <div class="tw-card">
-            <label>Schildform (12):
+            <label>Schildform (${shapeCount}):
               <select class="tw-select" id="tw-emb-shape">
-                ${shapes.map((s) => `<option value="${s}" ${emb.shape === s ? 'selected' : ''}>${s}</option>`).join('')}
+                ${Array.from({ length: shapeCount }, (_, idx) => `<option value="${idx}" ${curShapeId === idx ? 'selected' : ''}>Schildform #${idx + 1}</option>`).join('')}
               </select>
             </label>
-            <label>Symbol (8):
+            <label>Symbol (${icons.length}):
               <select class="tw-select" id="tw-emb-symbol">
-                ${symbols.map((s) => `<option value="${s}" ${emb.symbol === s ? 'selected' : ''}>${s}</option>`).join('')}
+                ${icons.map((s) => `<option value="${s}" ${curIconId === s ? 'selected' : ''}>${s}</option>`).join('')}
               </select>
             </label>
             <label>Primärfarbe: <input type="color" id="tw-emb-c1" value="${emb.primaryColor ?? '#2979FF'}" /></label>
-            <label>Sekundärfarbe: <input type="color" id="tw-emb-c2" value="${emb.secondaryColor ?? '#FFD600'}" /></label>
+            <label>Akzentfarbe: <input type="color" id="tw-emb-c2" value="${emb.accentColor ?? emb.secondaryColor ?? '#FFD600'}" /></label>
           </div>
         </div>
       `;
     } else if (activeSubView === 'cluster') {
-      const cs = meta.clusterState ?? { clusters: [], clusterLinks: [] };
-      const links = cs.clusterLinks ?? [];
-      body.innerHTML = `
-        <div class="tw-grid-2">
-          <div class="tw-card">
-            <strong>CLUSTER-EDITOR (Grid 4x4–12x12, max 10)</strong>
-            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
-              ${['Keil', 'Linie', 'Schildwall', 'Panzer-Eskorte'].map((p) => `<button type="button" class="tw-btn" data-cluster-preset="${p}">${p}</button>`).join('')}
-            </div>
-            <div style="margin-top:8px;">Gespeicherte Cluster: ${(cs.clusters ?? []).length} / 10</div>
-            <div style="display:flex;gap:6px;margin-top:8px;">
-              <button type="button" class="tw-btn tw-btn-primary" id="tw-cluster-export">.cluster.json Export</button>
-            </div>
-          </div>
-          <div class="tw-card">
-            <strong>GERICHTETE CLUSTER-LINKS (Zirkel-Blocker)</strong>
-            <div>Aktive Links: ${links.length}</div>
-            <div style="display:flex;gap:6px;margin-top:6px;">
-              <button type="button" class="tw-btn" id="tw-link-add-tether">+ TETHER (A→B)</button>
-              <button type="button" class="tw-btn" id="tw-link-add-cycle">Test Zirkel (B→A)</button>
-            </div>
-            <div id="tw-link-msg" class="tw-card-desc"></div>
-          </div>
-        </div>
-      `;
+      chipEditor.dispose();
+      body.innerHTML = `<div id="tw-ws-bp-mount"></div>`;
+      const mount = body.querySelector('#tw-ws-bp-mount');
+      if (mount) {
+        battleplanChoreographer.init({
+          container: mount,
+          meta,
+          onSave: async () => {
+            await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+          },
+          onTestRun: () => ctxRef.onLaunchFiringRange?.(),
+          onExportJson: (name, json) => ctxRef.onDownloadText?.(name, json),
+        });
+      }
     }
   }
 
@@ -269,27 +331,44 @@ export function createWorkshopView() {
       const offers = meta.blackMarketStock?.offers?.length
         ? meta.blackMarketStock.offers
         : BLACK_MARKET_MOD_IDS.slice(0, 3);
-      return offers.map((id) => {
-        const mod = BLACK_MARKET_PROTOTYPES_CATALOG[id];
-        if (!mod) return '';
+      return `
+        <div class="tw-card" style="grid-column:1 / -1;border-color:#ffd600;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="color:#ffd600;">SCHWARZMARKT-KONVOI (Erscheint nach Sieg / alle 5 Survival-Wellen)</strong>
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-ws-open-bm-popup">Konvoi-Popup öffnen</button>
+          </div>
+        </div>
+        ${offers.map((id) => {
+          const mod = BLACK_MARKET_PROTOTYPES_CATALOG[id];
+          if (!mod) return '';
+          return `
+            <div class="tw-card tw-bm-card">
+              <div class="tw-card-title" style="color:#ffd600;">${mod.label ?? mod.id} (SCHMUGGEL)</div>
+              <div class="tw-card-desc">${mod.shortDesc ?? ''}</div>
+              <div class="tw-badge is-ok">+ PRO: ${mod.bonus ?? 'Prototyp-Boost'}</div>
+              <div class="tw-badge is-danger">- CON: ${mod.drawback ?? 'Instabil'}</div>
+              <button type="button" class="tw-btn tw-btn-primary" data-buy-bm="${mod.id}">Schmuggeln (${mod.scrapCost ?? 300} Scrap)</button>
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+    if (activeShopTab === 'weapons') {
+      const upgrades = sq.weaponUpgrades ?? {};
+      return Object.values(WEAPONS_REGISTRY).slice(0, 12).map((w) => {
+        const lv = Math.max(1, Math.min(5, upgrades[w.id] ?? 1));
+        const segments = Array.from({ length: 5 }, (_, i) => `<i class="tw-upg-seg${i < lv ? ' is-filled' : ''}"></i>`).join('');
         return `
-          <div class="tw-card" style="border-color:var(--chip-funk);">
-            <div class="tw-card-title" style="color:var(--chip-funk);">${mod.id} (SCHMUGGEL)</div>
-            <div class="tw-card-desc">${mod.shortDesc ?? ''}</div>
-            <div style="font-size:10px;color:var(--mark);">PRO-TIPP: ${mod.proTip ?? ''}</div>
-            <button type="button" class="tw-btn tw-btn-primary" data-buy-bm="${mod.id}">Schmuggeln (${mod.scrapCost ?? 300} Scrap)</button>
+          <div class="tw-card">
+            <div class="tw-card-title">${w.name ?? w.id} <span class="tw-badge is-info">Lv ${lv}/5</span></div>
+            <div class="tw-card-desc">DMG ${w.damage} | CD ${w.cooldown}s | Range ${w.range}m</div>
+            <div class="tw-upg-bar">${segments}</div>
+            <button type="button" class="tw-btn" data-upgrade-wpn="${w.id}" ${lv >= 5 ? 'disabled' : ''}>
+              ${lv >= 5 ? 'MAX LEVEL' : `Upgrade auf Lv.${lv + 1} (100 Scrap)`}
+            </button>
           </div>
         `;
       }).join('');
-    }
-    if (activeShopTab === 'weapons') {
-      return Object.values(WEAPONS_REGISTRY).slice(0, 12).map((w) => `
-        <div class="tw-card">
-          <div class="tw-card-title">${w.name ?? w.id}</div>
-          <div class="tw-card-desc">DMG ${w.damage} | CD ${w.cooldown}s | Range ${w.range}m</div>
-          <button type="button" class="tw-btn" data-upgrade-wpn="${w.id}">Upgrade (+1 Lv / 100 Scrap)</button>
-        </div>
-      `).join('');
     }
     if (activeShopTab === 'cargo') {
       return `<div class="tw-card"><div class="tw-card-title">CARGO_DRONE Pakete</div><div class="tw-card-desc">HP ${CARGO_DRONE_CONFIG.hp}, Normal ${CARGO_DRONE_CONFIG.normalAltitude}m / Tiefflug ${CARGO_DRONE_CONFIG.lowAltitude}m.</div></div>`;
@@ -300,7 +379,17 @@ export function createWorkshopView() {
     if (activeShopTab === 'command') {
       return Object.entries(COMMAND_UPGRADES).map(([k, v]) => `<div class="tw-card"><div class="tw-card-title">${k}</div><div class="tw-card-desc">${v.shortDesc ?? ''}</div></div>`).join('');
     }
-    return Object.entries(CAMO_SKINS_CATALOG).map(([k, v]) => `<div class="tw-card"><div class="tw-card-title">${k}</div><div class="tw-card-desc">${v.shortDesc ?? ''}</div></div>`).join('');
+    return Object.entries(CAMO_SKINS_CATALOG).map(([k, v]) => {
+      const swatch = v.swatch ?? v.primaryColor ?? '#2f81f7';
+      return `<div class="tw-card">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="tw-tile-swatch" style="background:${swatch};width:20px;height:20px;"></span>
+          <div class="tw-card-title">${v.label ?? k}</div>
+        </div>
+        <div class="tw-card-desc">${v.shortDesc ?? ''}</div>
+        <button type="button" class="tw-btn" data-equip-camo="${k}">Tarnung wählen</button>
+      </div>`;
+    }).join('');
   }
 
   function bindEvents(el) {
@@ -314,6 +403,10 @@ export function createWorkshopView() {
       }
       if (e.target.id === 'tw-ws-firing-range') {
         ctxRef.onLaunchFiringRange?.();
+        return;
+      }
+      if (e.target.id === 'tw-ws-open-bm-popup') {
+        openBlackMarketPopup();
         return;
       }
       const viewBtn = e.target.closest?.('[data-ws-view]');
@@ -337,6 +430,23 @@ export function createWorkshopView() {
       if (e.target.id === 'tw-ws-open-chips') {
         activeSubView = 'chips';
         render();
+        return;
+      }
+      const upgBtn = e.target.closest?.('[data-upgrade-wpn]');
+      if (upgBtn) {
+        const wId = upgBtn.getAttribute('data-upgrade-wpn');
+        const meta = getMeta();
+        if (meta?.squadState) {
+          meta.squadState.weaponUpgrades = meta.squadState.weaponUpgrades ?? {};
+          const cur = meta.squadState.weaponUpgrades[wId] ?? 1;
+          if (cur < 5 && (meta.squadState.scrap ?? 0) >= 100) {
+            meta.squadState.scrap -= 100;
+            meta.squadState.weaponUpgrades[wId] = cur + 1;
+            await ctxRef.saveManager?.saveProfile?.(meta);
+            ctxRef.onProfileUpdated?.();
+            render();
+          }
+        }
         return;
       }
       if (e.target.id === 'tw-ws-clone-bot') {
@@ -378,10 +488,11 @@ export function createWorkshopView() {
       if (['tw-emb-shape', 'tw-emb-symbol', 'tw-emb-c1', 'tw-emb-c2'].includes(e.target.id)) {
         const meta = getMeta();
         meta.squadState.squadEmblem = {
-          shape: el.querySelector('#tw-emb-shape')?.value ?? 'shield',
+          shapeId: parseInt(el.querySelector('#tw-emb-shape')?.value ?? '0', 10),
+          iconId: el.querySelector('#tw-emb-symbol')?.value ?? 'blitz',
           symbol: el.querySelector('#tw-emb-symbol')?.value ?? 'blitz',
           primaryColor: el.querySelector('#tw-emb-c1')?.value ?? '#2979FF',
-          secondaryColor: el.querySelector('#tw-emb-c2')?.value ?? '#FFD600',
+          accentColor: el.querySelector('#tw-emb-c2')?.value ?? '#FFD600',
         };
         await ctxRef.saveManager?.saveProfile?.(meta);
         ctxRef.onProfileUpdated?.();
@@ -407,6 +518,8 @@ export function createWorkshopView() {
         render();
       }
     },
+    openBlackMarketPopup,
+    closeBlackMarketPopup,
     update() {},
     exportState() {
       return { initialized, activeSubView, activeShopTab, selectedBotIdx };
@@ -417,6 +530,12 @@ export function createWorkshopView() {
       if (snapshot.activeShopTab) activeShopTab = snapshot.activeShopTab;
     },
     dispose() {
+      chipEditor.dispose();
+      battleplanChoreographer.dispose();
+      if (blackMarketModalEl && blackMarketModalEl.parentNode) {
+        blackMarketModalEl.parentNode.removeChild(blackMarketModalEl);
+      }
+      blackMarketModalEl = null;
       containerEl = null;
       initialized = false;
     },

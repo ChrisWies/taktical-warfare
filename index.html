@@ -466,9 +466,21 @@
       </div>
 
       <div class="tw-reboot-overlay" id="tw-reboot-overlay" hidden>
-        <div class="tw-reboot-title">Re-Boot ... Bot 1/4</div>
+        <div class="tw-reboot-banner">EINHEIT AUSGEFALLEN // RE-BOOT</div>
+        <div class="tw-reboot-title">Re-Boot ... [1.0s]</div>
+        <div class="tw-progress-bar" style="width:280px;margin:6px auto;"><div class="tw-progress-fill" id="tw-reboot-fill" style="background:#ff5252;"></div></div>
         <div class="tw-reboot-list" id="tw-reboot-list"></div>
       </div>
+
+      <aside class="tw-hud-chip-live" id="tw-hud-chip-live" aria-label="Aktiver KI-Chip">
+        <div class="tw-chip-live-hdr">AKTIVER CHIP</div>
+        <div class="tw-chip-live-flow" id="tw-chip-live-flow">C_IN_RANGE → A_FIRE [AKTIV]</div>
+      </aside>
+
+      <aside class="tw-hud-radar-tr" aria-label="Taktisches Radar">
+        <canvas id="tw-hud-radar-canvas" width="144" height="144"></canvas>
+        <div class="tw-radar-caption">RADAR // WIND</div>
+      </aside>
 
       <section class="tw-hud-bl" aria-label="Squad Status">
         <div class="tw-unit-box">
@@ -489,9 +501,15 @@
         <div class="tw-wpn-name" id="tw-weapon-name">Maschinenpistole</div>
         <div class="tw-wpn-ammo" id="tw-weapon-ammo">30 / 180</div>
         <div class="tw-wpn-fallback" id="tw-weapon-fallback" hidden>NOTFALL-PISTOLE (5 DMG / 2s CD)</div>
+        <div class="tw-energy-row">
+          <span>FUNK-ENERGIE</span>
+          <strong id="tw-hud-energy-val">85/100</strong>
+        </div>
+        <div class="tw-energy-segments" id="tw-hud-energy-bar"></div>
         <div class="tw-wpn-meta">
           <span id="tw-frag-count">FRAG [4]: 1</span> · <span>[R] Nachladen</span> · <span>[E] Pedestal</span>
         </div>
+        <div class="tw-quick-hints">[TAB]: Taktik-Visier | [Q]: Warte | [X]: Folge mir</div>
       </section>
 
       <aside class="tw-stats-console" id="tw-stats-console" hidden>

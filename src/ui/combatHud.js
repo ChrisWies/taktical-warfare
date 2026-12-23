@@ -9,6 +9,21 @@
 
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
+import { createMinimap } from './minimap.js';
+
+function renderSegmentedBar(pct, total = 12) {
+  const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)));
+  return `[${'|'.repeat(filled)}${'.'.repeat(total - filled)}]`;
+}
+
+function getChassisBadge(chassisId = 'scout') {
+  const key = String(chassisId).toLowerCase();
+  if (key.includes('scout') || key.includes('recon')) return '◈';
+  if (key.includes('hunter') || key.includes('sniper')) return '⌖';
+  if (key.includes('aegis') || key.includes('heavy')) return '⛨';
+  if (key.includes('mule') || key.includes('support')) return '☍';
+  return '▣';
+}
 
 export function createCombatHud() {
   let rootEl = null;
@@ -20,6 +35,7 @@ export function createCombatHud() {
   let lastFrameMs = 0;
   let onAction = null;
   let keyListener = null;
+  const hudRadar = createMinimap();
 
   // Cached element references
   const els = {};
@@ -38,6 +54,7 @@ export function createCombatHud() {
     els.uplinkLabel = q('tw-uplink-label');
     els.uplinkFill = q('tw-uplink-fill');
     els.rebootOverlay = q('tw-reboot-overlay');
+    els.rebootFill = q('tw-reboot-fill');
     els.rebootList = q('tw-reboot-list');
     els.alertPrompt = q('tw-alert-prompt');
     els.toast = q('tw-toast');
@@ -53,12 +70,20 @@ export function createCombatHud() {
     els.weaponFallback = q('tw-weapon-fallback');
     els.fragCount = q('tw-frag-count');
     els.cheatBadges = q('tw-cheat-badges');
+    els.chipLiveFlow = q('tw-chip-live-flow');
+    els.energyVal = q('tw-hud-energy-val');
+    els.energyBar = q('tw-hud-energy-bar');
+    els.radarCanvas = q('tw-hud-radar-canvas');
     els.statsPanel = q('tw-stats-console');
     els.statsBody = q('tw-stats-body');
     els.pointerHint = q('tw-pointer-hint');
     els.arenaSelect = q('tw-arena-select');
     els.weaponSelect = q('tw-weapon-select');
     els.btnEjectToggle = q('tw-btn-eject-mode');
+
+    if (els.radarCanvas) {
+      hudRadar.init({ canvas: els.radarCanvas, roundRadar: true });
+    }
 
     if (els.weaponSelect && els.weaponSelect.options.length === 0) {
       for (const wId of P1_AVAILABLE_WEAPONS) {
@@ -79,7 +104,8 @@ export function createCombatHud() {
 
     // Direct Reboot button click delegation
     els.rebootList?.addEventListener('click', (e) => {
-      const idxAttr = e.target?.getAttribute?.('data-reboot-idx');
+      const card = e.target?.closest?.('[data-reboot-idx]');
+      const idxAttr = card?.getAttribute?.('data-reboot-idx');
       if (idxAttr !== null && idxAttr !== undefined) {
         onAction?.('selectReboot', parseInt(idxAttr, 10));
       }
@@ -152,6 +178,27 @@ export function createCombatHud() {
       }
     }
 
+    // Live-Chip Indicator (top/mid-left)
+    if (els.chipLiveFlow) {
+      const chipLabel = activeBot?.activeChipLabel
+        ?? (activeBot?.chips?.[0] ? `${activeBot.chips[0].condition ?? 'C_IN_RANGE'} -> ${activeBot.chips[0].action ?? 'A_FIRE'}` : 'C_NO_LOS -> A_FLANK');
+      els.chipLiveFlow.textContent = `${chipLabel} [AKTIV]`;
+    }
+
+    // Funk-Energie segmented bar
+    const funkEnergy = Math.max(0, Math.min(100, Math.round(ctx.funkEnergy ?? 85)));
+    if (els.energyVal) els.energyVal.textContent = `${funkEnergy}/100`;
+    if (els.energyBar) {
+      const activeSegs = Math.round((funkEnergy / 100) * 10);
+      els.energyBar.innerHTML = Array.from({ length: 10 }, (_, idx) => `<i class="${idx < activeSegs ? 'is-on' : ''}"></i>`).join('');
+    }
+
+    // Round Tactical Radar Minimap (top-right)
+    if (els.radarCanvas && ctx.arena) {
+      hudRadar.setArena(ctx.arena);
+      hudRadar.render({ bots: allBots, activeBotId: activeBot?.id ?? '' });
+    }
+
     // Weapon / Ammo / Emergency Pistol fallback
     if (els.weaponName) els.weaponName.textContent = weaponDef?.name ?? '—';
     if (els.weaponAmmo) {
@@ -176,15 +223,19 @@ export function createCombatHud() {
       els.cheatBadges.textContent = badges.length > 0 ? badges.join(' · ') : '';
     }
 
-    // Squad strip
+    // Squad strip (compact cards with mini portrait + segmented HP bar + status tag)
     if (els.squadStrip) {
-      els.squadStrip.innerHTML = ownBots.map((b, idx) => {
+      els.squadStrip.innerHTML = ownBots.slice(0, 4).map((b, idx) => {
         const isAct = b.id === activeBot?.id;
         const pct = b.maxHp > 0 ? Math.round((b.hp / b.maxHp) * 100) : 0;
-        const cmd = b.directCommand?.type ?? 'AUTO';
-        return `<div class="tw-sq-card${isAct ? ' is-active' : ''}">
-          <div class="tw-sq-title">${idx + 1}. ${b.name}</div>
-          <div class="tw-sq-meta">${b.chassisId.toUpperCase()} · ${pct}% · ${isAct ? 'EGO' : cmd}</div>
+        const cmd = isAct ? 'AKTIV' : (b.directCommand?.type ?? 'AUTO');
+        return `<div class="tw-sq-card${isAct ? ' is-active' : ''}${b.hp <= 0 ? ' is-dead' : ''}">
+          <div class="tw-sq-head">
+            <span class="tw-sq-portrait">${getChassisBadge(b.chassisId)}</span>
+            <span class="tw-sq-title">[${idx + 1}] ${String(b.name ?? b.chassisId).toUpperCase()}</span>
+            <span class="tw-badge is-info">${cmd}</span>
+          </div>
+          <div class="tw-sq-segbar">${renderSegmentedBar(pct)} ${pct}%</div>
         </div>`;
       }).join('');
     }
@@ -218,18 +269,29 @@ export function createCombatHud() {
       }
     }
 
-    // Re-Boot grey flicker overlay
+    // Emergency Re-Boot warning overlay with countdown bar & 4 unit cards
     if (els.rebootOverlay) {
       if (slotState?.phase === 'REBOOTING') {
         els.rebootOverlay.hidden = false;
+        const timerSec = Math.max(0, slotState.rebootTimer ?? 1.0);
         const hdr = els.rebootOverlay.querySelector('.tw-reboot-title');
         if (hdr) {
-          hdr.textContent = `Re-Boot ... Bot 1/${ownBots.length} (${slotState.rebootTimer.toFixed(1)}s)`;
+          hdr.textContent = `EINHEIT AUSGEFALLEN // RE-BOOT [${timerSec.toFixed(1)}s]`;
+        }
+        if (els.rebootFill) {
+          const pct = Math.max(0, Math.min(100, (1 - timerSec / 1.0) * 100));
+          els.rebootFill.style.width = `${pct.toFixed(0)}%`;
         }
         if (els.rebootList) {
-          els.rebootList.innerHTML = ownBots.map((b, i) =>
-            `<button type="button" class="tw-btn" data-reboot-idx="${i}">[${i + 1}] ${b.name} (${Math.round(b.hp)} HP)</button>`,
-          ).join('');
+          els.rebootList.innerHTML = ownBots.slice(0, 4).map((b, i) => {
+            const hpPct = b.maxHp > 0 ? Math.round((b.hp / b.maxHp) * 100) : 0;
+            const chip = b.activeChipLabel ?? 'C_IN_RANGE -> A_FIRE';
+            return `<button type="button" class="tw-reboot-card" data-reboot-idx="${i}" ${b.hp <= 0 ? 'disabled' : ''}>
+              <strong>[${i + 1}] ${b.name}</strong>
+              <div>${renderSegmentedBar(hpPct, 8)} ${Math.round(b.hp)} HP</div>
+              <small>${chip} · Uplink 1.5s</small>
+            </button>`;
+          }).join('');
         }
       } else {
         els.rebootOverlay.hidden = true;

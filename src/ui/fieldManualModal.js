@@ -63,9 +63,9 @@ export function createFieldManualModal() {
           tip: ch.proTip ?? '',
         };
       });
-      const ocEntries = Object.entries(OVERCLOCK_SYNERGIES).map(([k, v]) => ({
-        title: `OVERCLOCK: ${k}`,
-        body: `Rolle: ${v.role ?? k} | Bonus: ${v.bonusDesc ?? JSON.stringify(v)}`,
+      const ocEntries = Object.entries(OVERCLOCK_SYNERGIES.synergies ?? {}).map(([k, v]) => ({
+        title: `OVERCLOCK: ${v.name ?? k}`,
+        body: `Rolle: ${v.role ?? k} | Min-Chips: ${v.minChips ?? 2} | Bonus: ${v.bonus ?? v.bonusDesc ?? ''}`,
         tip: 'Aktiviert das goldene Overclock-Zahnrad im Chip-Stapel.',
       }));
       return [...ocEntries, ...chipEntries];
@@ -138,7 +138,7 @@ export function createFieldManualModal() {
     modalEl.className = 'tw-modal-backdrop';
     modalEl.hidden = true;
     modalEl.innerHTML = `
-      <div class="tw-modal-box" role="dialog" aria-label="Feldhandbuch Codex">
+      <div class="tw-modal-box tw-panel" role="dialog" aria-label="Feldhandbuch Codex">
         <div class="tw-panel-header">
           <div class="tw-panel-title">FELDHANDBUCH / CODEX [Shift+F1]</div>
           <div style="display:flex;gap:8px;align-items:center;">
@@ -146,7 +146,7 @@ export function createFieldManualModal() {
             <button type="button" class="tw-btn" id="tw-codex-close">Schließen [ESC]</button>
           </div>
         </div>
-        <div class="tw-tabs" id="tw-codex-tabs"></div>
+        <div class="tw-tab-bar" id="tw-codex-tabs"></div>
         <div id="tw-codex-body" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;"></div>
       </div>
     `;

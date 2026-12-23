@@ -22,6 +22,7 @@ import { botManager } from './gameplay/botManager.js';
 import { commandPost } from './gameplay/commandPost.js';
 import { playerController } from './gameplay/playerController.js';
 import { possessionController } from './gameplay/possession.js';
+import { replayRecorder } from './gameplay/replayRecorder.js';
 import { sapperSystem } from './gameplay/sapperSystem.js';
 import { weaponsSystem } from './gameplay/weapons.js';
 import { wreckSystem } from './gameplay/wreckSystem.js';
@@ -223,6 +224,7 @@ async function bootstrap() {
     possessionController.switchTo(bots[0].id, 0, { instant: true });
     playerController.setArena(currentArena);
     playerController.setLookAngles(bots[0].yaw ?? 0, 0);
+    replayRecorder.startRecording({ arenaId: currentArena.id, title: `${currentArena.id} Gefecht` });
   }
 
   combatHud.init({
@@ -257,6 +259,23 @@ async function bootstrap() {
     bots,
     onDownloadBytes: downloadBytes,
     onLoadArena: loadArenaById,
+    onTacticalAction: (action, payload) => {
+      if (action === 'goCode') {
+        commandPost.triggerGoCode?.(payload?.code ?? 'GO_A');
+        replayRecorder.recordEvent('GO_CODE', `Go-Code ${payload?.code ?? 'GO_A'} gezündet`, 'YELLOW');
+        uiManager.showRadioLine(`FUNK: ${payload?.code ?? 'GO_A'} gezündet!`);
+      } else if (action === 'ceasefire') {
+        if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
+        else commandPost.requestCeasefire('TEAM_BLUE', 'Commander');
+      } else if (action === 'chipOverride') {
+        uiManager.showRadioLine(`FUNK: LIVE-CHIP-OVERRIDE ${payload?.actionId ?? 'A_FLANK'} aktiv`);
+      } else if (action === 'cargoDrone') {
+        replayRecorder.recordEvent('SUPPLY_DROP', 'CARGO_DRONE angefordert', 'BLUE');
+        uiManager.showRadioLine(`FUNK: CARGO_DRONE (${payload?.lowFlight ? 'Tiefflug' : 'Hochflug'}) unterwegs`);
+      } else if (action === 'reconSweep') {
+        uiManager.showRadioLine('FUNK: RECON_SWEEP über Zielkorridor');
+      }
+    },
     onSetHangarMode: (flag) => {
       hangarOrbit = Boolean(flag);
       playerController.setTopDownActive(hangarOrbit);
@@ -307,6 +326,7 @@ async function bootstrap() {
     const handleBotDeath = (dead, killer) => {
       possessionController.onBotDeath(dead, killer);
       wreckSystem.createWreckFromBot(dead, { ammoRatio: dead?.ammoRatio ?? 0.5 });
+      replayRecorder.recordEvent('BOT_DOWN', `${dead?.name ?? 'Einheit'} ausgefallen`, 'RED', { unitId: dead?.id });
     };
 
     let lastTs = performance.now();
@@ -344,6 +364,10 @@ async function bootstrap() {
         },
       });
 
+      if (simDt > 0) {
+        replayRecorder.recordFrame(matchTimeSec, bots);
+      }
+
       const activeBot = possessionController.getActive(0);
       worldRenderer.setSceneEntities({
         bots,
@@ -357,7 +381,9 @@ async function bootstrap() {
 
       const weaponInfo = activeBot ? weaponsSystem.resolveActiveWeaponDef(activeBot) : null;
       const weaponStats = weaponsSystem.getStats();
+      const energyNow = commandPost.getCommandEnergy?.() ?? 85;
       combatHud.update(dt, {
+        arena: currentArena,
         activeBot,
         slotState: possessionController.getSlotState(0),
         ownBots: possessionController.getOwnLivingBots(0),
@@ -370,12 +396,13 @@ async function bootstrap() {
         prefilterSavingsPct: weaponsSystem.getPrefilterSavingsPct(),
         cheats: playerController.getCheats(),
         emergencyEject,
+        funkEnergy: energyNow,
       });
 
       uiManager.update(dt, {
         weaponStats,
         matchTimeSec,
-        commandEnergy: commandPost.getCommandEnergy?.() ?? 100,
+        commandEnergy: energyNow,
         bots,
         activeBotId: activeBot?.id ?? '',
       });
@@ -384,6 +411,7 @@ async function bootstrap() {
       devMode.update(dt, {
         raycastCount: weaponStats.raycastCount,
         botCount: bots.filter((b) => b.hp > 0).length,
+        bots,
       });
 
       requestAnimationFrame(tick);

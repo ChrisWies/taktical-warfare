@@ -17,6 +17,29 @@ import {
 import { assetLoader as defaultAssetLoader } from '../core/assetLoader.js';
 import { TILE, TILE_PROPERTIES } from './arenaRegistry.js';
 import { ATLAS_SLOTS, textureAtlas as defaultAtlas } from './textureAtlas.js';
+import {
+  applyVeteranVisuals,
+  buildUnitModel,
+  CONTOUR_MAX_DIST_M,
+  disposeUnitGroup,
+  unitBuilders,
+  updateUnitAnimation,
+} from './models/unitBuilders.js';
+import {
+  buildDomeShield,
+  buildGroundSurgeRing,
+  buildHangarScene,
+  buildJammerProp,
+  buildTilePrototypeGeometries,
+  buildTowCable,
+  createWeatherParticlePool,
+  disposePropGroup,
+  getBreachWallTexture,
+  propBuilders,
+  triggerDomeImpactSpark,
+  updateGroundSurgeRing,
+  updateTowCable,
+} from './models/propBuilders.js';
 
 const MAX_BOT_INSTANCES = 128;
 const MAX_DROP_INSTANCES = 64;
@@ -81,13 +104,6 @@ function initInstancedColors(mesh, count, defaultHex = '#ffffff') {
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
 }
 
-const CHASSIS_VISUALS = Object.freeze({
-  scout: Object.freeze({ torsoW: 0.44, torsoH: 0.56, torsoD: 0.3, headS: 0.28, legH: 0.58, shoulderW: 0.0, tint: '#4b6577' }),
-  hunter: Object.freeze({ torsoW: 0.54, torsoH: 0.66, torsoD: 0.36, headS: 0.32, legH: 0.62, shoulderW: 0.16, tint: '#4f5d6b' }),
-  aegis: Object.freeze({ torsoW: 0.72, torsoH: 0.76, torsoD: 0.46, headS: 0.34, legH: 0.64, shoulderW: 0.24, tint: '#3f5161' }),
-  mule: Object.freeze({ torsoW: 0.58, torsoH: 0.62, torsoD: 0.42, headS: 0.28, legH: 0.58, shoulderW: 0.0, tint: '#5a634b' }),
-});
-
 const ITEM_COLORS = Object.freeze({
   MEDKIT: '#00e676',
   AMMO_BOX: '#ffd600',
@@ -133,10 +149,28 @@ export function createWorldRenderer({
   let prototypeGeos = {};
   let solidAtlasMat = null;
   let windowGlassMat = null;
+  let breachWallMat = null;
+  let bushMat = null;
+  let mudMat = null;
+  let iceMat = null;
+  let gateMat = null;
+  let switchMat = null;
   let beaconMat = null;
 
   // Entity solid pools & glow pools
   let poolsRoot = null;
+  let botsRoot = null;
+  let propsRoot = null;
+  let hangarRoot = null;
+  let weatherPool = null;
+  let weatherMode = 'CLEAR';
+  let groundSurgeGroup = null;
+  let groundSurgeActive = false;
+  const botVisuals = new Map();
+  const domeVisuals = new Map();
+  const jammerVisuals = [];
+  const towCableVisuals = [];
+  let gltfLoaderPromise = null;
   const solidPool = {};
   const glowPool = {};
   const poolGeos = [];
@@ -162,6 +196,7 @@ export function createWorldRenderer({
   let activeDropsRef = [];
   let activeWrecksRef = [];
   let activeDomesRef = [];
+  let activeTowCablesRef = [];
   let activeSlotTeam = 'TEAM_BLUE';
   let activeBotId = '';
   let renderStats = {
@@ -180,8 +215,14 @@ export function createWorldRenderer({
     const albedo = activeAtlas.getAlbedoTexture();
     const isPbr = preset.material === 'MeshStandardMaterial';
 
-    if (solidAtlasMat) solidAtlasMat.dispose();
-    if (windowGlassMat) windowGlassMat.dispose();
+    solidAtlasMat?.dispose?.();
+    windowGlassMat?.dispose?.();
+    breachWallMat?.dispose?.();
+    bushMat?.dispose?.();
+    mudMat?.dispose?.();
+    iceMat?.dispose?.();
+    gateMat?.dispose?.();
+    switchMat?.dispose?.();
 
     const common = { map: albedo };
     if (isPbr) {
@@ -194,6 +235,13 @@ export function createWorldRenderer({
       solidAtlasMat = new THREE.MeshLambertMaterial(common);
     }
 
+    breachWallMat = new THREE.MeshLambertMaterial({ map: getBreachWallTexture() });
+    bushMat = new THREE.MeshLambertMaterial({ color: '#2E5A36' });
+    mudMat = new THREE.MeshLambertMaterial({ color: '#4B3A2A' });
+    iceMat = new THREE.MeshLambertMaterial({ color: '#88D4F2' });
+    gateMat = new THREE.MeshLambertMaterial({ color: '#2F3B4A' });
+    switchMat = new THREE.MeshLambertMaterial({ color: '#FFD600' });
+
     windowGlassMat = new THREE.MeshBasicMaterial({
       color: 0x7fd8ff,
       transparent: true,
@@ -205,20 +253,7 @@ export function createWorldRenderer({
 
   function buildPrototypeGeometries() {
     for (const g of Object.values(prototypeGeos)) g?.dispose?.();
-    prototypeGeos = {
-      floor: createAtlasPlaneGeometry(1, 1, activeAtlas, ATLAS_SLOTS.FLOOR),
-      startZone: createAtlasPlaneGeometry(1, 1, activeAtlas, ATLAS_SLOTS.START_ZONE),
-      extraction: createAtlasPlaneGeometry(1, 1, activeAtlas, ATLAS_SLOTS.EXTRACTION),
-      resupply: createAtlasPlaneGeometry(1, 1, activeAtlas, ATLAS_SLOTS.RESUPPLY),
-      ceiling: createAtlasBoxGeometry(1, 0.24, 1, activeAtlas, ATLAS_SLOTS.CEILING),
-      wall: createAtlasBoxGeometry(1, 3.0, 1, activeAtlas, ATLAS_SLOTS.WALL),
-      lowWall: createAtlasBoxGeometry(1, 1.05, 1, activeAtlas, ATLAS_SLOTS.LOW_WALL),
-      sill: createAtlasBoxGeometry(1, 0.95, 1, activeAtlas, ATLAS_SLOTS.SILL),
-      windowPane: new THREE.BoxGeometry(0.92, 1.95, 0.1),
-      crate: createAtlasBoxGeometry(0.86, 1.1, 0.86, activeAtlas, ATLAS_SLOTS.CRATE),
-      column: createAtlasBoxGeometry(0.76, 2.6, 0.76, activeAtlas, ATLAS_SLOTS.COLUMN_SPAWN),
-      pedestal: createAtlasBoxGeometry(0.82, 1.2, 0.82, activeAtlas, ATLAS_SLOTS.PEDESTAL),
-    };
+    prototypeGeos = buildTilePrototypeGeometries(activeAtlas);
   }
 
   function buildEntityPools() {
@@ -275,14 +310,7 @@ export function createWorldRenderer({
     poolMats.push(decalMat);
     const debrisMat = makeSolidMat();
 
-    // Solid entity pools (low-poly modular assemblies)
-    solidPool.torso = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES);
-    solidPool.head = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES);
-    solidPool.legs = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES * 2);
-    solidPool.weapon = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES);
-    solidPool.pauldron = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES * 2);
-    solidPool.aegisShield = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES);
-    solidPool.muleCargo = new THREE.InstancedMesh(unitBox, solidMat, MAX_BOT_INSTANCES);
+    // Solid entity pools (drops, wrecks; bots are built via unitBuilders)
     solidPool.drops = new THREE.InstancedMesh(unitBox, solidMat, MAX_DROP_INSTANCES);
     solidPool.wrecks = new THREE.InstancedMesh(unitBox, solidMat, MAX_WRECK_INSTANCES);
 
@@ -291,9 +319,15 @@ export function createWorldRenderer({
       poolsRoot.add(mesh);
     }
 
-    // Glow pool: visors, beacons, shields, tracers, domes
-    glowPool.visors = new THREE.InstancedMesh(unitBox, glowMat, MAX_BOT_INSTANCES);
-    glowPool.aegisGlow = new THREE.InstancedMesh(unitBox, makeGlowMat({ transparent: true, opacity: 0.45, depthWrite: false }), MAX_BOT_INSTANCES);
+    if (botsRoot) {
+      scene.remove(botsRoot);
+    }
+    clearBotVisuals();
+    botsRoot = new THREE.Group();
+    botsRoot.name = 'tw_bots';
+    scene.add(botsRoot);
+
+    // Glow pool: beacons, tracers, domes, overhead markers
     glowPool.beacons = new THREE.InstancedMesh(unitBox, makeGlowMat({ transparent: true, opacity: 0.72, depthWrite: false }), MAX_BEACON_INSTANCES);
     glowPool.tracers = new THREE.InstancedMesh(cylGeo, tracerMat, MAX_TRACER_INSTANCES);
     glowPool.domes = new THREE.InstancedMesh(domeGeo, domeMat, MAX_DOME_INSTANCES);
@@ -356,14 +390,21 @@ export function createWorldRenderer({
       startZone: [],
       extraction: [],
       resupply: [],
+      mud: [],
+      ice: [],
       ceiling: [],
       wall: [],
+      breachWall: [],
       lowWall: [],
       sill: [],
       windowPane: [],
+      embrasure: [],
       crate: [],
       column: [],
       pedestal: [],
+      bush: [],
+      gate: [],
+      switchBox: [],
     };
 
     for (let z = z0; z < z1; z += 1) {
@@ -375,10 +416,14 @@ export function createWorldRenderer({
         if (t === TILE.START_ZONE) buckets.startZone.push([x + 0.5, 0.004, z + 0.5]);
         else if (t === TILE.EXTRACTION) buckets.extraction.push([x + 0.5, 0.006, z + 0.5]);
         else if (t === TILE.RESUPPLY) buckets.resupply.push([x + 0.5, 0.006, z + 0.5]);
+        else if (t === TILE.MUD) buckets.mud.push([x + 0.5, 0.005, z + 0.5]);
+        else if (t === TILE.ICE) buckets.ice.push([x + 0.5, 0.005, z + 0.5]);
         else buckets.floor.push([x + 0.5, 0, z + 0.5]);
 
-        if (t === TILE.WALL || t === TILE.HIGH_WALL || t === TILE.BREACH_WALL || t === TILE.CORE_WALL) {
+        if (t === TILE.WALL || t === TILE.HIGH_WALL || t === TILE.CORE_WALL) {
           buckets.wall.push([x + 0.5, 1.5, z + 0.5]);
+        } else if (t === TILE.BREACH_WALL) {
+          buckets.breachWall.push([x + 0.5, 1.475, z + 0.5]);
         } else if (t === TILE.LOW_WALL) {
           buckets.lowWall.push([x + 0.5, 0.525, z + 0.5]);
         } else if (t === TILE.SILL) {
@@ -387,15 +432,33 @@ export function createWorldRenderer({
           buckets.sill.push([x + 0.5, 0.475, z + 0.5]);
           const leftWall = x > 0 && (arena.grid[z][x - 1] === TILE.WALL || arena.grid[z][x - 1] === TILE.WINDOW || arena.grid[z][x - 1] === TILE.SILL);
           buckets.windowPane.push([x + 0.5, 1.925, z + 0.5, leftWall ? 0 : Math.PI / 2]);
+        } else if (t === TILE.EMBRASURE) {
+          buckets.embrasure.push([x + 0.5, 1.3, z + 0.5]);
         } else if (t === TILE.CRATE) {
           buckets.crate.push([x + 0.5, 0.55, z + 0.5]);
         } else if (t === TILE.COLUMN_SPAWN) {
           buckets.column.push([x + 0.5, 1.3, z + 0.5]);
         } else if (t === TILE.PEDESTAL) {
           buckets.pedestal.push([x + 0.5, 0.6, z + 0.5]);
+        } else if (t === TILE.BUSH) {
+          buckets.bush.push([x + 0.5, 0.48, z + 0.5]);
+        } else if (t === TILE.GATE || t === TILE.INVULNERABLE_GATE) {
+          buckets.gate.push([x + 0.5, 1.375, z + 0.5]);
+        } else if (t === TILE.SWITCH) {
+          buckets.switchBox.push([x + 0.5, 0.525, z + 0.5]);
         }
       }
     }
+
+    const bucketMaterials = {
+      windowPane: windowGlassMat,
+      breachWall: breachWallMat,
+      bush: bushMat,
+      mud: mudMat,
+      ice: iceMat,
+      gate: gateMat,
+      switchBox: switchMat,
+    };
 
     const group = new THREE.Group();
     group.name = `tw_chunk_${key}`;
@@ -404,7 +467,7 @@ export function createWorldRenderer({
 
     for (const [bName, items] of Object.entries(buckets)) {
       if (items.length === 0) continue;
-      const mat = bName === 'windowPane' ? windowGlassMat : solidAtlasMat;
+      const mat = bucketMaterials[bName] ?? solidAtlasMat;
       const mesh = new THREE.InstancedMesh(prototypeGeos[bName], mat, items.length);
       mesh.frustumCulled = false;
       for (let i = 0; i < items.length; i += 1) {
@@ -444,10 +507,34 @@ export function createWorldRenderer({
     });
   }
 
+  function clearPropVisuals() {
+    for (const j of jammerVisuals) {
+      propsRoot?.remove(j);
+      disposePropGroup(j);
+    }
+    jammerVisuals.length = 0;
+    for (const d of domeVisuals.values()) {
+      propsRoot?.remove(d);
+      disposePropGroup(d);
+    }
+    domeVisuals.clear();
+    for (const c of towCableVisuals) {
+      propsRoot?.remove(c);
+      disposePropGroup(c);
+    }
+    towCableVisuals.length = 0;
+  }
+
   function rebuildStaticBeacons() {
     lampPositions = [];
     beaconPositions = [];
+    for (const j of jammerVisuals) {
+      propsRoot?.remove(j);
+      disposePropGroup(j);
+    }
+    jammerVisuals.length = 0;
     if (!arena) return;
+    const allowContours = presetId !== 'performance' && presetId !== 'low';
     for (let z = 0; z < arena.height; z += 1) {
       for (let x = 0; x < arena.width; x += 1) {
         const t = arena.grid[z][x];
@@ -455,6 +542,11 @@ export function createWorldRenderer({
           beaconPositions.push({ x: x + 0.5, y: 1.55, z: z + 0.5, s: [0.26, 0.26, 0.26], color: '#ffd600', pulse: true });
         } else if (t === TILE.RESUPPLY) {
           beaconPositions.push({ x: x + 0.5, y: 0.4, z: z + 0.5, s: [0.32, 0.08, 0.32], color: '#00e676', pulse: true });
+        } else if (t === TILE.JAMMER && propsRoot) {
+          const jProp = buildJammerProp({ showContours: allowContours });
+          jProp.position.set(x + 0.5, 0, z + 0.5);
+          propsRoot.add(jProp);
+          jammerVisuals.push(jProp);
         }
       }
     }
@@ -648,13 +740,59 @@ export function createWorldRenderer({
     screenShakeTimer = Math.max(screenShakeTimer, duration);
   }
 
-  function setSceneEntities({ bots = [], drops = [], wrecks = [], domes = [], localBotId = '', localTeam = 'TEAM_BLUE' } = {}) {
+  function setSceneEntities({ bots = [], drops = [], wrecks = [], domes = [], towCables = [], localBotId = '', localTeam = 'TEAM_BLUE' } = {}) {
     activeBotsRef = bots;
     activeDropsRef = drops;
     activeWrecksRef = wrecks;
     activeDomesRef = domes;
+    activeTowCablesRef = towCables;
     activeBotId = localBotId;
     activeSlotTeam = localTeam;
+  }
+
+  function triggerDomeImpact(domeId, hitPoint) {
+    const dGroup = domeVisuals.get(domeId);
+    if (dGroup) triggerDomeImpactSpark(dGroup, hitPoint);
+  }
+
+  function triggerGroundSurge(x = 0, z = 0) {
+    if (!groundSurgeGroup) return;
+    groundSurgeGroup.position.set(x, 0, z);
+    groundSurgeGroup.visible = true;
+    groundSurgeActive = true;
+    updateGroundSurgeRing(groundSurgeGroup, 0.5);
+  }
+
+  function setWeatherEffect(mode = 'CLEAR') {
+    weatherMode = mode || 'CLEAR';
+    if (!weatherPool) return;
+    weatherPool.mode = weatherMode;
+    if (weatherMode === 'SNOW') weatherPool.mat.color.set('#E6F4FF');
+    else if (weatherMode === 'SANDSTORM') weatherPool.mat.color.set('#D8A86C');
+    else weatherPool.mat.color.set('#B3E5FC');
+  }
+
+  function setHangarMode(active, opts = {}) {
+    if (!scene) return;
+    if (hangarRoot) {
+      scene.remove(hangarRoot);
+      disposePropGroup(hangarRoot);
+      hangarRoot = null;
+    }
+    if (active) {
+      hangarRoot = buildHangarScene({
+        squad: opts.squad,
+        emblem: opts.emblem,
+        unlockedTrophies: opts.unlockedTrophies ?? 3,
+        palette,
+        armorTexture: activeAtlas.getArmorDetailTexture?.() ?? null,
+        presetId,
+      });
+      scene.add(hangarRoot);
+    }
+    if (chunkRoot) chunkRoot.visible = !active;
+    if (botsRoot) botsRoot.visible = !active;
+    if (propsRoot) propsRoot.visible = !active;
   }
 
   function getTeamColor(teamId) {
@@ -664,194 +802,181 @@ export function createWorldRenderer({
     return '#ff9100';
   }
 
+  function clearBotVisuals() {
+    for (const entry of botVisuals.values()) {
+      botsRoot?.remove(entry.group);
+      disposeUnitGroup(entry.group);
+    }
+    botVisuals.clear();
+  }
+
+  function tryApplyGlbOverride(entry, url) {
+    if (!url || entry.glbRequested || typeof window === 'undefined') return;
+    entry.glbRequested = true;
+    if (!gltfLoaderPromise) {
+      gltfLoaderPromise = import('three/examples/jsm/loaders/GLTFLoader.js')
+        .then((mod) => new mod.GLTFLoader())
+        .catch(() => null);
+    }
+    gltfLoaderPromise.then((gltfLoader) => {
+      if (!gltfLoader || disposed || !botVisuals.has(entry.botId)) return;
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          if (disposed || !botVisuals.has(entry.botId) || !gltf?.scene) return;
+          const current = botVisuals.get(entry.botId);
+          if (current !== entry) return;
+          const glbGroup = gltf.scene;
+          glbGroup.name = `glb_${entry.chassisId}`;
+          glbGroup.position.copy(entry.group.position);
+          glbGroup.rotation.copy(entry.group.rotation);
+          glbGroup.visible = entry.group.visible;
+          botsRoot?.remove(entry.group);
+          disposeUnitGroup(entry.group);
+          botsRoot?.add(glbGroup);
+          entry.group = glbGroup;
+          entry.isGlb = true;
+        },
+        undefined,
+        () => {
+          // Graceful fallback: keep procedural unitBuilder mesh
+        },
+      );
+    });
+  }
+
   function syncPools(dt) {
     if (!poolsRoot) return;
     timeAccum += dt;
 
-    // 1. Bots (modular low-poly chassis)
-    let torsoIdx = 0;
-    let headIdx = 0;
-    let legIdx = 0;
-    let wpnIdx = 0;
-    let pauldronIdx = 0;
-    let aegisIdx = 0;
-    let aegisGlowIdx = 0;
-    let muleIdx = 0;
-    let visorIdx = 0;
+    // 1. Bots (articulated low-poly units via unitBuilders.js + optional GLB override)
     let starIdx = 0;
+    const seenBots = new Set();
+    const armorTex = activeAtlas.getArmorDetailTexture?.() ?? null;
+    const camPos = camera?.position ?? null;
+    const allowContours = presetId !== 'performance' && presetId !== 'low';
 
-    for (let i = 0; i < activeBotsRef.length && torsoIdx < MAX_BOT_INSTANCES; i += 1) {
+    for (let i = 0; i < activeBotsRef.length && seenBots.size < MAX_BOT_INSTANCES; i += 1) {
       const bot = activeBotsRef[i];
       if (!bot || bot.hp <= 0) continue;
-      // Hide local active bot body in first-person Ego mode (keep visible in Top-Down)
-      if (bot.id === activeBotId && !topDownMode) continue;
+      const botKey = bot.id || `bot_${i}`;
+      seenBots.add(botKey);
 
-      const vis = CHASSIS_VISUALS[bot.chassisId] ?? CHASSIS_VISUALS.hunter;
-      const teamHex = getTeamColor(bot.team);
+      let entry = botVisuals.get(botKey);
+      const camo = bot.camoColor ?? null;
+      if (
+        !entry ||
+        entry.chassisId !== bot.chassisId ||
+        entry.team !== bot.team ||
+        entry.camoColor !== camo ||
+        entry.presetId !== presetId
+      ) {
+        if (entry) {
+          botsRoot?.remove(entry.group);
+          disposeUnitGroup(entry.group);
+        }
+        const group = buildUnitModel(bot.chassisId, {
+          team: bot.team,
+          palette,
+          camoColor: camo,
+          armorTexture: armorTex,
+          presetId,
+          veteranRank: bot.veteranRank ?? 0,
+        });
+        botsRoot?.add(group);
+        entry = {
+          botId: botKey,
+          group,
+          chassisId: bot.chassisId,
+          team: bot.team,
+          camoColor: camo,
+          presetId,
+          veteranRank: bot.veteranRank ?? 0,
+          glbRequested: false,
+          isGlb: false,
+          lastContourVisible: allowContours,
+        };
+        botVisuals.set(botKey, entry);
+
+        const modelRes = activeLoader?.resolveModel?.(bot.chassisId);
+        if (modelRes?.type === 'glb' && modelRes.url) {
+          tryApplyGlbOverride(entry, modelRes.url);
+        }
+      }
+
+      const group = entry.group;
+      // Hide local active bot body in first-person Ego mode (keep visible in Top-Down)
+      const isVisible = !(bot.id === activeBotId && !topDownMode);
+      group.visible = isVisible;
+
       const bx = bot.x;
       const by = bot.y ?? 0;
       const bz = bot.z;
       const yaw = bot.yaw ?? 0;
-      const fwdX = -Math.sin(yaw);
-      const fwdZ = -Math.cos(yaw);
-      const rightX = Math.cos(yaw);
-      const rightZ = -Math.sin(yaw);
-      const walkSwing = Math.sin(bot.walkPhase ?? 0) * (bot.isMoving ? 0.35 : 0);
-      const recoil = Math.min(0.18, bot.recoilOffset ?? 0);
-      const flash = (bot.hitFlashTimer ?? 0) > 0;
-      const bodyColor = flash ? '#ff5555' : (bot.camoColor ?? vis.tint);
 
-      _euler.set(0, yaw, 0);
-      _quat.setFromEuler(_euler);
+      group.position.set(bx, by, bz);
+      group.rotation.y = yaw;
 
-      // Torso
-      _pos.set(bx, by + vis.legH + vis.torsoH * 0.5, bz);
-      _scale.set(vis.torsoW, vis.torsoH, vis.torsoD);
-      _m4.compose(_pos, _quat, _scale);
-      solidPool.torso.setMatrixAt(torsoIdx, _m4);
-      _color.set(bodyColor);
-      solidPool.torso.setColorAt(torsoIdx, _color);
-      torsoIdx += 1;
+      if (isVisible) {
+        if (!entry.isGlb) {
+          const nextRank = bot.veteranRank ?? 0;
+          if (nextRank !== entry.veteranRank) {
+            entry.veteranRank = nextRank;
+            applyVeteranVisuals(group, nextRank);
+          }
 
-      // Head
-      _pos.set(bx, by + vis.legH + vis.torsoH + vis.headS * 0.52, bz);
-      _scale.set(vis.headS, vis.headS * 0.88, vis.headS);
-      _m4.compose(_pos, _quat, _scale);
-      solidPool.head.setMatrixAt(headIdx, _m4);
-      solidPool.head.setColorAt(headIdx, _color);
-      headIdx += 1;
+          updateUnitAnimation(group, bot, dt);
 
-      // Team Emissive Visor
-      _pos.set(
-        bx + fwdX * (vis.headS * 0.52),
-        by + vis.legH + vis.torsoH + vis.headS * 0.52,
-        bz + fwdZ * (vis.headS * 0.52),
-      );
-      _scale.set(vis.headS * 0.92, vis.headS * 0.24, 0.06);
-      _m4.compose(_pos, _quat, _scale);
-      glowPool.visors.setMatrixAt(visorIdx, _m4);
-      _color.set(bot.markedTimer > 0 ? '#ffd600' : teamHex);
-      glowPool.visors.setColorAt(visorIdx, _color);
-      visorIdx += 1;
-
-      // Marked / Veteran overhead pip
-      if (bot.markedTimer > 0 || (bot.veteranRank ?? 0) > 0) {
-        _pos.set(bx, by + vis.legH + vis.torsoH + vis.headS + 0.34, bz);
-        _scale.set(0.16, 0.16, 0.16);
-        _m4.compose(_pos, _quat, _scale);
-        glowPool.starMarkers.setMatrixAt(starIdx, _m4);
-        _color.set(bot.markedTimer > 0 ? '#ff3d00' : '#ffd600');
-        glowPool.starMarkers.setColorAt(starIdx, _color);
-        starIdx += 1;
-      }
-
-      // Legs (2x with pendulum walk swing)
-      for (const side of [-1, 1]) {
-        const legOff = vis.torsoW * 0.28 * side;
-        _euler.set(side * walkSwing, yaw, 0);
-        _quat.setFromEuler(_euler);
-        _pos.set(bx + rightX * legOff, by + vis.legH * 0.5, bz + rightZ * legOff);
-        _scale.set(0.15, vis.legH, 0.16);
-        _m4.compose(_pos, _quat, _scale);
-        solidPool.legs.setMatrixAt(legIdx, _m4);
-        _color.set('#2b333c');
-        solidPool.legs.setColorAt(legIdx, _color);
-        legIdx += 1;
-      }
-
-      _euler.set(0, yaw, 0);
-      _quat.setFromEuler(_euler);
-
-      // Weapon barrel with recoil kick
-      _pos.set(
-        bx + rightX * (vis.torsoW * 0.44) + fwdX * (0.34 - recoil),
-        by + vis.legH + vis.torsoH * 0.56,
-        bz + rightZ * (vis.torsoW * 0.44) + fwdZ * (0.34 - recoil),
-      );
-      _scale.set(0.1, 0.12, 0.62);
-      _m4.compose(_pos, _quat, _scale);
-      solidPool.weapon.setMatrixAt(wpnIdx, _m4);
-      _color.set('#1f262e');
-      solidPool.weapon.setColorAt(wpnIdx, _color);
-      wpnIdx += 1;
-
-      // Shoulder pauldrons for hunter/aegis
-      if (vis.shoulderW > 0 && pauldronIdx + 1 < MAX_BOT_INSTANCES * 2) {
-        for (const side of [-1, 1]) {
-          _pos.set(
-            bx + rightX * (vis.torsoW * 0.56 * side),
-            by + vis.legH + vis.torsoH * 0.86,
-            bz + rightZ * (vis.torsoW * 0.56 * side),
-          );
-          _scale.set(vis.shoulderW, 0.2, vis.torsoD * 0.9);
-          _m4.compose(_pos, _quat, _scale);
-          solidPool.pauldron.setMatrixAt(pauldronIdx, _m4);
-          _color.set(teamHex);
-          solidPool.pauldron.setColorAt(pauldronIdx, _color);
-          pauldronIdx += 1;
+          // Hide EdgesGeometry contours beyond 35m or in performance/low preset for 60 FPS iGPU
+          const dist = camPos ? Math.hypot(bx - camPos.x, by - camPos.y, bz - camPos.z) : 0;
+          const contourVis = allowContours && dist <= CONTOUR_MAX_DIST_M;
+          if (contourVis !== entry.lastContourVisible) {
+            entry.lastContourVisible = contourVis;
+            for (const c of group.userData?.contours ?? []) {
+              c.visible = contourVis;
+            }
+          }
         }
-      }
 
-      // Aegis tilted 110° front energy shield
-      if (bot.chassisId === 'aegis') {
-        _euler.set(0.12, yaw, 0);
-        _quat.setFromEuler(_euler);
-        _pos.set(bx + fwdX * 0.54, by + vis.legH + vis.torsoH * 0.45, bz + fwdZ * 0.54);
-        _scale.set(0.95, 1.15, 0.08);
-        _m4.compose(_pos, _quat, _scale);
-        solidPool.aegisShield.setMatrixAt(aegisIdx, _m4);
-        _color.set('#263847');
-        solidPool.aegisShield.setColorAt(aegisIdx, _color);
-        aegisIdx += 1;
-
-        if (bot.aegisShieldActive !== false) {
-          _scale.set(1.06, 1.24, 0.04);
+        // Marked / Veteran overhead pip
+        if ((bot.markedTimer > 0 || (bot.veteranRank ?? 0) > 0) && starIdx < MAX_BOT_INSTANCES) {
+          _euler.set(0, yaw, 0);
+          _quat.setFromEuler(_euler);
+          _pos.set(bx, by + 1.95, bz);
+          _scale.set(0.16, 0.16, 0.16);
           _m4.compose(_pos, _quat, _scale);
-          glowPool.aegisGlow.setMatrixAt(aegisGlowIdx, _m4);
-          _color.set(bot.team === activeSlotTeam ? palette.DOME_ALLY : palette.DOME_ENEMY);
-          glowPool.aegisGlow.setColorAt(aegisGlowIdx, _color);
-          aegisGlowIdx += 1;
+          glowPool.starMarkers.setMatrixAt(starIdx, _m4);
+          _color.set(bot.markedTimer > 0 ? '#ff3d00' : '#ffd600');
+          glowPool.starMarkers.setColorAt(starIdx, _color);
+          starIdx += 1;
         }
-      }
-
-      // Mule rear ammo cargo container
-      if (bot.chassisId === 'mule') {
-        _euler.set(0, yaw, 0);
-        _quat.setFromEuler(_euler);
-        _pos.set(bx - fwdX * 0.42, by + vis.legH + vis.torsoH * 0.52, bz - fwdZ * 0.42);
-        _scale.set(0.56, 0.52, 0.44);
-        _m4.compose(_pos, _quat, _scale);
-        solidPool.muleCargo.setMatrixAt(muleIdx, _m4);
-        _color.set('#d4a62a');
-        solidPool.muleCargo.setColorAt(muleIdx, _color);
-        muleIdx += 1;
       }
 
       // Low HP sparks (<30% HP)
       if (bot.maxHp > 0 && bot.hp / bot.maxHp < PERF_CONFIG.lowHpSparksRatio && Math.random() < dt * 8) {
         spawnDebrisBurst({ x: bx, y: by + 1.0, z: bz, count: 1, color: '#ffab00', speed: 2.2, size: 0.55, sinkAfterSec: 0.8 });
       }
+      // Mole Sapper surface dirt/dust trail while burrowed
+      if (bot.chassisId === 'mole_sapper' && bot.burrowed && Math.random() < dt * 12) {
+        spawnDebrisBurst({ x: bx, y: 0.12, z: bz, count: 2, color: '#7a6248', speed: 2.4, size: 0.85, sinkAfterSec: 1.0 });
+      }
+      // Engi welding sparks while repairing or hacking
+      if (bot.chassisId === 'engi' && (bot.isRepairing || bot.isHacking) && Math.random() < dt * 14) {
+        spawnDebrisBurst({ x: bx, y: by + 0.9, z: bz, count: 2, color: '#00e5ff', speed: 3.1, size: 0.45, sinkAfterSec: 0.6 });
+      }
     }
 
-    solidPool.torso.count = torsoIdx;
-    solidPool.head.count = headIdx;
-    solidPool.legs.count = legIdx;
-    solidPool.weapon.count = wpnIdx;
-    solidPool.pauldron.count = pauldronIdx;
-    solidPool.aegisShield.count = aegisIdx;
-    solidPool.muleCargo.count = muleIdx;
-    glowPool.visors.count = visorIdx;
-    glowPool.aegisGlow.count = aegisGlowIdx;
+    for (const [key, entry] of botVisuals.entries()) {
+      if (!seenBots.has(key)) {
+        botsRoot?.remove(entry.group);
+        disposeUnitGroup(entry.group);
+        botVisuals.delete(key);
+      }
+    }
+
     glowPool.starMarkers.count = starIdx;
-
-    for (const m of [
-      solidPool.torso, solidPool.head, solidPool.legs, solidPool.weapon,
-      solidPool.pauldron, solidPool.aegisShield, solidPool.muleCargo,
-      glowPool.visors, glowPool.aegisGlow, glowPool.starMarkers,
-    ]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    glowPool.starMarkers.instanceMatrix.needsUpdate = true;
+    if (glowPool.starMarkers.instanceColor) glowPool.starMarkers.instanceColor.needsUpdate = true;
 
     // 2. Drops (5 Basis-Items bobbing pickups)
     let dropIdx = 0;
@@ -925,23 +1050,103 @@ export function createWorldRenderer({
     glowPool.beacons.instanceMatrix.needsUpdate = true;
     if (glowPool.beacons.instanceColor) glowPool.beacons.instanceColor.needsUpdate = true;
 
-    // 5. DOME_SHIELD analytical visuals (SphereGeometry 4.0m)
-    let dIdx = 0;
-    for (const dome of activeDomesRef) {
-      if (!dome || dome.active === false || dIdx >= MAX_DOME_INSTANCES) continue;
-      const sc = (dome.radius ?? 4.0) / 4.0;
-      _pos.set(dome.x, dome.y ?? 0, dome.z);
-      _quat.identity();
-      _scale.set(sc, sc, sc);
-      _m4.compose(_pos, _quat, _scale);
-      glowPool.domes.setMatrixAt(dIdx, _m4);
-      _color.set(dome.team === activeSlotTeam ? palette.DOME_ALLY : palette.DOME_ENEMY);
-      glowPool.domes.setColorAt(dIdx, _color);
-      dIdx += 1;
+    // 5. DOME_SHIELD hex-honeycomb visuals (SphereGeometry 4.0m + generator core) + Jammer coils + Tow Cables + Weather + Ground Surge
+    const seenDomes = new Set();
+    for (let i = 0; i < activeDomesRef.length && seenDomes.size < MAX_DOME_INSTANCES; i += 1) {
+      const dome = activeDomesRef[i];
+      if (!dome || dome.active === false) continue;
+      const dKey = dome.id || `dome_${i}`;
+      seenDomes.add(dKey);
+      let dGroup = domeVisuals.get(dKey);
+      if (!dGroup && propsRoot) {
+        dGroup = buildDomeShield({
+          team: dome.team,
+          isAlly: dome.team === activeSlotTeam,
+          palette,
+          radius: dome.radius ?? 4.0,
+          showContours: presetId !== 'performance' && presetId !== 'low',
+        });
+        propsRoot.add(dGroup);
+        domeVisuals.set(dKey, dGroup);
+      }
+      if (dGroup) {
+        dGroup.position.set(dome.x, dome.y ?? 0, dome.z);
+        if (dGroup.userData.impactTimer > 0) {
+          dGroup.userData.impactTimer = Math.max(0, dGroup.userData.impactTimer - dt);
+          if (dGroup.userData.impactTimer === 0 && dGroup.userData.impactMesh) {
+            dGroup.userData.impactMesh.visible = false;
+          }
+        }
+      }
     }
-    glowPool.domes.count = dIdx;
+    for (const [k, dGroup] of domeVisuals.entries()) {
+      if (!seenDomes.has(k)) {
+        propsRoot?.remove(dGroup);
+        disposePropGroup(dGroup);
+        domeVisuals.delete(k);
+      }
+    }
+    glowPool.domes.count = 0;
     glowPool.domes.instanceMatrix.needsUpdate = true;
-    if (glowPool.domes.instanceColor) glowPool.domes.instanceColor.needsUpdate = true;
+
+    // Spin JAMMER coils
+    for (const jProp of jammerVisuals) {
+      if (jProp.userData?.coilPivot) {
+        jProp.userData.coilPivot.rotation.y += dt * 3.2;
+      }
+    }
+
+    // Update TOW_CABLE catenary lines
+    while (towCableVisuals.length < activeTowCablesRef.length && propsRoot) {
+      const cable = buildTowCable();
+      propsRoot.add(cable);
+      towCableVisuals.push(cable);
+    }
+    for (let i = 0; i < towCableVisuals.length; i += 1) {
+      const link = activeTowCablesRef[i];
+      const cable = towCableVisuals[i];
+      if (link && link.from && link.to) {
+        cable.visible = true;
+        updateTowCable(cable, link.from, link.to);
+      } else {
+        cable.visible = false;
+      }
+    }
+
+    // Update GROUND_SURGE EMP ring (0 -> 45m)
+    if (groundSurgeActive && groundSurgeGroup) {
+      const nextR = groundSurgeGroup.userData.radius + dt * 28.0;
+      if (nextR >= 45) {
+        groundSurgeActive = false;
+        groundSurgeGroup.visible = false;
+      } else {
+        updateGroundSurgeRing(groundSurgeGroup, nextR);
+      }
+    }
+
+    // Update 1-Draw-Call Weather Particle Pool (RAIN / SNOW / SANDSTORM)
+    if (weatherPool && weatherMode !== 'CLEAR') {
+      weatherPool.mesh.visible = true;
+      const cx = camera?.position?.x ?? 0;
+      const cz = camera?.position?.z ?? 0;
+      const isSnow = weatherMode === 'SNOW';
+      const isSand = weatherMode === 'SANDSTORM';
+      for (let i = 0; i < weatherPool.count; i += 1) {
+        const p = weatherPool.particles[i];
+        p.y -= (isSnow ? p.speed * 0.25 : p.speed) * dt;
+        if (isSand) p.x += dt * 14.0;
+        if (p.y < 0.2) p.y = 16.0;
+        if (p.x > 20) p.x -= 40;
+        _pos.set(cx + p.x, p.y, cz + p.z);
+        _quat.identity();
+        _scale.set(isSnow ? 2.0 : 1.0, isSand ? 0.4 : 1.0, isSnow ? 2.0 : 1.0);
+        _m4.compose(_pos, _quat, _scale);
+        weatherPool.mesh.setMatrixAt(i, _m4);
+      }
+      weatherPool.mesh.instanceMatrix.needsUpdate = true;
+    } else if (weatherPool) {
+      weatherPool.mesh.visible = false;
+    }
 
     // 6. Tracers + Killcam Beam
     let tIdx = 0;
@@ -1102,6 +1307,7 @@ export function createWorldRenderer({
     if (typeof opts.screenShake === 'number') screenShakeScale = Math.max(0, Math.min(1.0, opts.screenShake));
     if (opts.colorblind && opts.colorblind in COLORBLIND_PALETTES) {
       palette = activeAtlas.applyColorblindPalette(opts.colorblind);
+      clearBotVisuals();
     }
     if (renderer) {
       const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
@@ -1109,9 +1315,12 @@ export function createWorldRenderer({
       renderer.setPixelRatio(Math.min(dpr, preset.maxPixelRatio));
       renderer.shadowMap.enabled = Boolean(shadowsEnabled && preset.shadows);
     }
-    if (rebuildTex && arena) {
-      activeAtlas.rebuild({ preset: presetId });
-      loadArena(arena);
+    if (rebuildTex) {
+      clearBotVisuals();
+      if (arena) {
+        activeAtlas.rebuild({ preset: presetId });
+        loadArena(arena);
+      }
     }
   }
 
@@ -1179,9 +1388,22 @@ export function createWorldRenderer({
     }
     renderStats.hasWebGL = hasWebGL;
 
-    // Optional drop-in model lookup hook (non-blocking)
+    // Initialize unitBuilders, propBuilders & optional drop-in model lookup hook (non-blocking)
+    unitBuilders.init({ preset: presetId });
+    propBuilders.init({ preset: presetId });
     activeLoader?.resolveModel?.('scout');
     buildEntityPools();
+
+    propsRoot = new THREE.Group();
+    propsRoot.name = 'tw_props';
+    scene.add(propsRoot);
+
+    groundSurgeGroup = buildGroundSurgeRing();
+    groundSurgeGroup.visible = false;
+    propsRoot.add(groundSurgeGroup);
+
+    weatherPool = createWeatherParticlePool(presetId);
+    scene.add(weatherPool.mesh);
 
     if (ctx.arena) loadArena(ctx.arena);
     if (typeof window !== 'undefined' && hasWebGL) {
@@ -1238,6 +1460,25 @@ export function createWorldRenderer({
     if (typeof window !== 'undefined') window.removeEventListener('resize', handleResize);
     unsubPalette?.();
     unsubPalette = null;
+    clearBotVisuals();
+    clearPropVisuals();
+    if (hangarRoot) {
+      scene?.remove(hangarRoot);
+      disposePropGroup(hangarRoot);
+      hangarRoot = null;
+    }
+    if (groundSurgeGroup) {
+      propsRoot?.remove(groundSurgeGroup);
+      disposePropGroup(groundSurgeGroup);
+      groundSurgeGroup = null;
+    }
+    if (weatherPool) {
+      scene?.remove(weatherPool.mesh);
+      weatherPool.dispose();
+      weatherPool = null;
+    }
+    unitBuilders.dispose();
+    propBuilders.dispose();
     for (const ch of chunks.values()) disposeChunk(ch);
     chunks.clear();
     for (const g of Object.values(prototypeGeos)) g?.dispose?.();
@@ -1248,12 +1489,28 @@ export function createWorldRenderer({
     poolMats.length = 0;
     solidAtlasMat?.dispose?.();
     windowGlassMat?.dispose?.();
+    breachWallMat?.dispose?.();
+    bushMat?.dispose?.();
+    mudMat?.dispose?.();
+    iceMat?.dispose?.();
+    gateMat?.dispose?.();
+    switchMat?.dispose?.();
     beaconMat?.dispose?.();
     solidAtlasMat = null;
     windowGlassMat = null;
+    breachWallMat = null;
+    bushMat = null;
+    mudMat = null;
+    iceMat = null;
+    gateMat = null;
+    switchMat = null;
     beaconMat = null;
+    if (botsRoot && scene) scene.remove(botsRoot);
+    if (propsRoot && scene) scene.remove(propsRoot);
     if (poolsRoot && scene) scene.remove(poolsRoot);
     if (chunkRoot && scene) scene.remove(chunkRoot);
+    botsRoot = null;
+    propsRoot = null;
     poolsRoot = null;
     chunkRoot = null;
     renderer?.dispose?.();
@@ -1284,6 +1541,10 @@ export function createWorldRenderer({
     spawnKillcamBeam,
     setRicochetPreview,
     triggerScreenShake,
+    triggerDomeImpact,
+    triggerGroundSurge,
+    setWeatherEffect,
+    setHangarMode,
     handleResize,
     getArena: () => arena,
     getCamera: () => camera,

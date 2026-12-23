@@ -37,6 +37,9 @@ export function createDevMode({
   let botMonitorCount = 0;
   let onKeyDownBound = null;
 
+  let liveBots = [];
+  let botListEl = null;
+
   function refreshIntervalSec() {
     return 1 / PERF_CONFIG.devModeRefreshHz;
   }
@@ -54,6 +57,18 @@ export function createDevMode({
       const tester = Boolean(snap.meta?.userSettings?.gameplay?.testerMode);
       const mode = snap.net?.netMode ?? 'OFFLINE';
       stateEl.textContent = `Screen: ${snap.app?.screen} | Net: ${mode} | Scrap: ${scrap} | TesterMode: ${tester} | Schema: ${snap.meta?.schemaVersion}`;
+    }
+    if (botListEl) {
+      if (Array.isArray(liveBots) && liveBots.length > 0) {
+        botListEl.innerHTML = liveBots.slice(0, 10).map((b) => {
+          const hp = Math.round(b.hp ?? 0);
+          const maxHp = Math.round(b.maxHp ?? 100);
+          const chip = b.activeChipLabel ?? b.directCommand?.type ?? 'AUTO';
+          return `<div class="tw-dev-botrow"><span>${b.name ?? b.id}</span><span>${b.chassisId ?? ''} · ${hp}/${maxHp} · ${chip}</span></div>`;
+        }).join('');
+      } else {
+        botListEl.textContent = 'Keine aktiven Einheiten.';
+      }
     }
     if (audioEl && audioState) {
       audioEl.textContent = `Keys: ${audioState.keyCount} | Muted: ${audioState.muted} | Threat: ${audioState.threatLevel.toFixed(2)} | Score: ${audioState.scoreState?.stageId ?? 'n/a'} | Plays: ${audioState.playCount}`;
@@ -94,7 +109,7 @@ export function createDevMode({
   function buildDomPanel() {
     if (typeof document === 'undefined' || panelEl) return;
     const el = document.createElement('aside');
-    el.className = 'tw-dev-panel';
+    el.className = 'tw-dev-panel tw-panel';
     el.hidden = !visible;
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -106,8 +121,12 @@ export function createDevMode({
         <div class="tw-dev-kv" data-dev-slot="perf">—</div>
       </details>
       <details class="tw-dev-section" open>
-        <summary>State / Bot Monitor</summary>
+        <summary>State Monitor</summary>
         <div class="tw-dev-kv" data-dev-slot="state">—</div>
+      </details>
+      <details class="tw-dev-section" open>
+        <summary>Live Bot-Status</summary>
+        <div class="tw-dev-kv" data-dev-slot="bots">—</div>
       </details>
       <details class="tw-dev-section" open>
         <summary>Audio Monitor</summary>
@@ -135,6 +154,7 @@ export function createDevMode({
 
     perfEl = el.querySelector('[data-dev-slot="perf"]');
     stateEl = el.querySelector('[data-dev-slot="state"]');
+    botListEl = el.querySelector('[data-dev-slot="bots"]');
     audioEl = el.querySelector('[data-dev-slot="audio"]');
     document.body.appendChild(el);
     panelEl = el;
@@ -197,6 +217,7 @@ export function createDevMode({
     }
     if (typeof ctx.raycastCount === 'number') raycastCount = ctx.raycastCount;
     if (typeof ctx.botCount === 'number') botMonitorCount = ctx.botCount;
+    if (Array.isArray(ctx.bots)) liveBots = ctx.bots;
 
     if (refreshAccumSec >= refreshIntervalSec()) {
       fps = frameTimeAccumSec > 0 ? frameSamples / frameTimeAccumSec : 0;
