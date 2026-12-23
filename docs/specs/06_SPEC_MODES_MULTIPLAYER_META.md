@@ -1,0 +1,97 @@
+# 06_SPEC_MODES_MULTIPLAYER_META.md — MODI, MULTIPLAYER, KARRIERE & RANGLISTEN (TACTICAL WARFARE v1.4-final)
+# Status: AUTORITATIV | Numbers/Tables -> 01_SPEC_BALANCE_DATA.md | Branding -> 00_SPEC_CORE_ARCHITECTURE.md §1
+
+## 1. SPIELMODUS-MATRIX
+| Modus | Enum / ID | Arena-Größe | Cluster / Slots | Steuerung | Ziel |
+|---|---|---|---|---|---|
+| Solo-Run (Standard) | `solo_std` | `50x50` | `3` / `3–5` | Possession + Drohne (`K`) | Extraktion |
+| Solo-Run (Groß) | `solo_large` | `80x80` | `5` / `4–6` | Possession + Drohne (`K`) | Ziele + Extraktion (inkl. Elite-Anker) |
+| Squad vs Squad | `squad_vs_squad` | `60x60` | `3` / `3–6` | Auto-Battle (A) / Possession (B) | Elimination / Punkte |
+| **`MASSEN-WARFARE (50v50)`** | `MODE.MASS_WARFARE` | `90x90–120x120` | `10` / `15–50` | Nur Drohne (`aiWorker.js` / `WEGO`) | Elimination / Punkte |
+| 3-Parteien-Wabe | `hex_2v2v2` | `100–200` (Hex) | `3–10` / `3–4`/Spieler | Ego / Leitposten (bis `6` Spieler) | Kontrollpunkte / Sudden Death |
+| Testarena | `testarena` | `20x20–40x40` | `5` / `1–8` | Possession oder Drohne | Szenario-Erfolg (`0` Scrap) |
+| Schießstand | `FIRING_RANGE` | `30x30` | `1` / Squad | Ego + Live-Spawns | Test/Debug (`0` Scrap) |
+| Liga | `liga` | modusabh. | bis `10` / `6–50` | Drohne (Power-Bracket) | Turnier-/Meister-Tabelle |
+| Trainings-Generator | `training` | `40/60/80` | auto | Possession / Drohne | Fokus-Übung (`[0.92..1.08]` PS) |
+| Herausforderungen | `CHALLENGES` | `.arena.json` | `10–15` Szenarien | Szenario-Vorgabe | Bonus-Scrap + Themes |
+| Mini-Kampagnen | `campaign` | `.campaign.json` | `3–5` Stufen | Solo oder 2P-Koop | `+150..400 Scrap` + Medaille |
+
+## 2. 10-STUFEN-BOOTCAMP (`BOOTCAMP_CAMPAIGN_10` — `5–20 MIN / MISSION`)
+- **Progression**: `+50 Scrap` je Mission (`500 Scrap` gesamt). Max `1`-zeilige kontextuelle HUD-Prompts.
+- **Skip / Tester**: Button `Bootcamp überspringen` (`bootcampSkipped=true`) auf Ebene 1; Settings-Toggle `[TESTER-MODUS: ALLE 17 EINHEITEN & CHIPS SOFORT FREISCHALTEN]`.
+- **4 Blöcke (Add-on 9-v3 übernimmt und erweitert Add-on 4 M1–M6)**:
+  - **Block 1 (je ~5 Min)**: `M1` *Ego-Steuerung & Uplink* (`bootcamp_01`, `scout`+`hunter` vs `aegis` in Engstelle -> Possession & Flanke) | `M2` *Leitposten & Go-Codes (`TAB`)* (`bootcamp_02`/`05`, `Q`/`E`, `BREACH_WALL`, `GO_A`) | `M3` *Erste 3 Chips im Editor* (`bootcamp_03`, `C_NO_LOS -> A_FLANK` Prio 4).
+  - **Block 2 (je ~8–10 Min)**: `M4` *Logistik & Panzer* (`bootcamp_04`+, `mule` `A_RESUPPLY_ALLY`, `SMOKE`, `engi`, `siege_tank`) | `M5` *Sektor-Bau & Verteidigung* (`.sector.json`, Budget, `2D-BFS`-TÜV) | `M6` *Live-Chip-Override & Geschütz-Hack* (`30E`, `VIRUS_INJECTION`).
+  - **Block 3 (je ~12–15 Min)**: `M7` *Nachtschicht, Flares & Umwelt-Reflex* (Scheinwerfer-Dilemma, `FLARE_GRENADE`, `AUTO_TACTICAL`) | `M8` *Sandsturm, Boden-Events & Wind-Luftpost* (`EARTHQUAKE`, `CARGO_DRONE` Drift).
+  - **Block 4 (je ~15–20 Min)**: `M9` *Tunnelbohrer-Jagd* (`mole_sapper` vs `SEISMIC_THUMPER`/`DEPTH_CHARGE`) | `M10` *Abschlussprüfung* (`TIMELAPSE_MATCH_CLOCK` Gefecht & `CORE_RECOVERY`) -> schaltet regulär alle `17` Einheiten, `62` Chips, Editoren & Online-Modi frei.
+
+## 3. 7 SOLO- & 2-SPIELER-KOOP-MISSIONEN (`MISSIONS_CATALOG`)
+*Alle solo ODER im 2P-Koop (`LIVE_WEBRTC` Slot `0+1`, Gegner-Budget **`1.35x`**) spielbar; Wertung `S/A/B/C` (`01` §10).*
+| ID | Titel | Typ | Arena | Ablauf & Siegbedingung |
+|---|---|---|---|---|
+| `mission_rescue` | VIP- & Datenkern-Rettung | `RESCUE_ESCORT` | `60x60` | `BREACH_WALL` sprengen -> `VIP_UNIT` (`2s`) befreien -> `Q`/`E` Eskorte zur `EXTRACTION` (Abfang-Wellen). |
+| `mission_demolition` | Reaktor-Sabotage | `DEMOLITION_RAID` | `70x70` | `2–3 SHIELD_GENERATOR_NODE` (`250 HP`/`3s` Ladung) -> Reaktor zerstören -> `60s` Flucht zur `EXTRACTION`. |
+| `mission_convoy` | Konvoi-Abfangjagd | `CONVOY_AMBUSH` | `80x80` | `30s` Hinterhalt-Aufbau -> Konvoi (`1 Light-APC`, `2 Fracht-Mule`, `4 Eskorte`) vor Süd-Exit stoppen/zerstören. |
+| `mission_triangulation` | Signal-Triangulation | `KING_OF_THE_GRID` | `70x70` Hex | `3x FORWARD_RELAY` (`Alpha/Beta/Gamma`, `3s` Hack) bis `100%` Upload gegen Wellen halten. |
+| `mission_stealth` | Operation Blackout | `STEALTH_INFILTRATION` | `60x60` Nacht | `TIMING_LASER` & `ALARM`. Solange `ALARM=false`: schwache Patrouillen; `ALARM=true`: `GATE` zu + `juggernaut`-Verstärkung. |
+| `mission_bunker_breach` | Tunnel-Durchbruch | `BUNKER_BREACH` | `60–200` | Front-Tor = `INVULNERABLE_GATE` -> mit `mole_sapper` untergraben -> Reaktor per `A_PLANT_C4` sprengen -> Extraktion. |
+| `mission_defuse_protocol` | Bomben-Entschärfung | `DEFUSE_PROTOCOL` | `60–200` | `mole_sapper`- & `Phantom`-Wellen greifen `3` Energie-Knoten (`15.0s` C4-Timer) an -> abfangen (`Thumper`/`Depth Charge`) & entschärfen. |
+
+## 4. `HORDE_BASTION` (5 WELLEN) & `ENDLESS_SURVIVAL` („ENDLOSE BELAGERUNG“)
+### 4.1 „Letzte Bastion“ (`HORDE_BASTION`, Solo / 2P-Koop)
+- **Vorbereitung (`45s`)**: Team-Relais (`900 HP`) + `40` Sektor-Bau-Punkte (`LOW_WALL`, `HIGH_WALL`, `EMBRASURE`, Minen, `AUTO_TURRET`).
+- **5 Wellen**: `W1` `BLITZ_SCHWARM` (`scout`+`mine_dog`) -> `W2` `PHANTOM_ZELLE` (`ghost`+`SMOKE`+`spotter_drone`) -> `W3` Luft-/Störangriff (`EMP_BOMBING`+`leech`+`interceptor_drone`) -> `W4` `EISENFAUST` (`juggernaut`+`heavy_mortar_walker`+`BREACH_WALL`) -> `W5` Finale (`siege_tank`+`AIRSTRIKE_RUN`+`Elite-Anker`).
+- **Zwischen-Phasen (`30s`)**: `SUPPLY_DROP` + `+15` Sektor-Bau-Punkte. Belohnung: bis `+300 Scrap` + `BASTION_CAMO`.
+
+### 4.2 „Endlose Belagerung“ (`ENDLESS_SURVIVAL`, Solo / 2P-Koop, `ENDLOS`)
+- **Loop**: Eskalierende Wellen mit `TACTICAL_DROP_POD` (`80E` Ersatz-Bot aus Reserve) und `EXPEDITION_CYCLE` Tagesverlauf (`+15 XP/Welle`).
+- **`Extract-or-Push` (alle `5` Wellen)**: Spieler entscheidet zwischen **Extrahieren** (aktueller Scrap-Multiplikator sicher auszahlen) oder **Weiterkämpfen** (höherer Multiplikator + Schwarzmarkt-Angebots-Tab öffnet sich).
+- **4 Taktik-Mutatoren (alle `5` Wellen gewürfelt)**: `Nachtschicht` | `Boden-Instabilität` (häufigere `GROUND_EVENTS`) | `Panzer-Kolonne` | `EMP-Gewitter` (`ION_STORM` + `EMP_BOMBING`).
+- **`SURVIVAL_GHOST_PACEMAKER`**: Zeigt oben im HUD einen dezenten Pace-Balken gegen den Bestlauf eines Freundes (z.B. *"Welle 14 — 1 Welle vor Eisenfuchs#4819!"*).
+
+## 5. `MASSEN-WARFARE (50v50)` & `WEGO_WARFARE`
+- **`MODE.MASS_WARFARE`**: `90x90–120x120`, bis `50v50` (`100` Einheiten), Drohnen-Leitposten + `aiWorker.js` Web Worker (60 FPS iGPU).
+- **`WEGO_WARFARE` (2–6 Spieler, Bandwidth-Safe)**: `45s` simultane Planungsphase (`TAB`-Visier / Wegpunkte / Stances / Go-Codes / Geister-Pings) -> Austausch kleiner Befehls-Pakete (`<5 KB`/Runde) -> `30s` bit-identische lokale Ausführung per identischem `Seed`.
+
+## 6. WEBRTC-MULTIPLAYER, `SPECTATOR_DIRECTOR` & ONLINE-STUFEN (`NET_CONFIG`)
+1. **Stufe 1 — `CHALLENGE_LINK` (Zero-Server, `0 €`)**: `{squad, battleplan, sector, powerScore, checksum}` via LZ/Deflate + Base64URL (`?challenge=...`). Empfänger prüft `verifySetupIntegrity()` & spielt live gegen KI-Kopie.
+2. **Stufe 2 — `ASYNC_RAID_LIGA` (optional `asyncCloudAdapter.js`)**: Upload Festungs-Setup in Power-Bracket (`Bronze/Silber/Gold/Heavy`). Lokale Neuberechnung von `powerScore` (manipulierte JSONs abgelehnt). Nach Raid landet `.replay.json` in `challengeInbox` des Verteidigers.
+3. **Stufe 3 — Live-WebRTC-Stern-Topologie (`src/net/webrtcDuel.js`)**:
+   - `1` Host (`Slot 0`, autoritative 60-FPS-Sim) + bis `5` Clients (`Slots 1..5`), `6`-stelliger Raum-Code, `DataChannel` `CommandFrame` (`20–30 Hz`), Client-Interpolation `50ms` + lokale Tracer-Vorhersage. Audio: `net_connect`, `net_invite`, `wego_lock`.
+   - Formate: **`1v1`** (`3–6` Slots/Seite) | **`2v1`** (Solo-Seite erhält **`6–8` Slots** & **`1200 HP`** Relais) | **`2v2`** (Allianz `WING_LEFT`/`WING_RIGHT`, `3–4` Slots/Spieler, **`900 HP`** Team-Relais, `10/s` Energie) | **`2v2v2`** (3-Parteien-Wabe `TEAM_BLUE`/`TEAM_RED`/`TEAM_GOLD`, je `2` Spieler x `3–4` Slots = `18–24` Units; ab `50%` Matchzeit `FORWARD_RELAY` `2x` Punkte; hält Partei **`>65%`** Kontrollpunkte -> Dominanz-Ping + **`+25%`** Bonus-Scrap gegen Führenden).
+4. **`SPECTATOR_DIRECTOR` (`maxSpectators=2`, `24kbps Opus`)**: `2` Zuschauer-/Regie-Slots in der Lobby; `3` Kamera-Modi (`AUTO_ACTION_DIRECTOR`, `FREE_DRONE_CAM`+X-Ray, `PLAYER_EGO_FOLLOW`). **Fair-Play**: Im Live-Match kein Chat/Ping für Zuschauer (erst im `POST_MATCH_ALL_CHAT`).
+5. **Allianz-Funk (`src/net/commsManager.js`)**: `commsSettings` (`TEXT_SCHNELLFUNK` | `WEBRTC_VOICE_PTT [C]` | `BEIDES` | `STUMM`), strikte Kanal-Isolation **`NUR_EIGENE_ALLIANZ`** (`0<->1`, `2<->3`, `4<->5`) vs `ALLE_SPIELER` (Lobby), Einzel-Mute im `TAB`-Visier, `12` Schnellfunk-Nachrichten (`V`).
+6. **Schutz & Fair-Play**: `TACTICAL_CEASEFIRE` (`2`/Allianz, `3:00` max, `12:00` Match-Cap, `dt=0`, `5s` Resume) + `AI_TAKEOVER_FALLBACK` + Hot-Reconnect (`[KI-UEBERNAHME // OFFLINE]`-Badge).
+7. **`POST_MATCH_ALL_CHAT` (Opt-in Debrief)**: Direkt nach Abpfiff bleibt Kanal auf `NUR EIGENE ALLIANZ`. 1-Klick **`[ALLE TEAMS: GG-CHAT & NACHBESPRECHUNG]`** (`all_chat_open_chime`, `24kbps Opus`, `0%` Sim-Last) öffnet Gruppenchat (`2–6` Spieler + `2` Zuschauer) nur unter Opt-in-Teilnehmern; Einzel-`[MUTE]`; optionales All-Hands-Replay-Kino (`[ALLE SPIELER EINLADEN]`).
+
+## 7. KARRIERE, AUFTRÄGE, MVP-PODIUM & SIEGES-POSTKARTE
+- **`COMMANDER_IDENTITY`**: `callsign` (`3–18` Zeichen, alphanum+`_`/`-`) + `#0000..#9999` `friendTag` + UUID `profileId` -> Visitenkarte mit `SQUAD_EMBLEM`, Rang & Power-Score.
+- **`COMMANDER_RANKS` (`10` Ränge)**: `ROOKIE (0)` bis `SUPREME_COMMANDER (30.000 XP)` (`01` §10).
+- **`TACTICAL_CONTRACTS`**: `3` Daily (`24h`) + `2` Weekly (`7d`, `+350..500 Scrap` + Skin `DESERT_CAMO`/`ARCTIC_WHITE`/`NIGHT_CARBON`/`GOLD_ACE`) + `1x` freier Daily-Reroll (`contract_complete_fanfare`). Offline-/Online-fähig via Systemdatum; skaliert nach Arena-Rating (`T1 <1150`, `T2 1150–1450`, `T3 >1450`).
+- **`POST_MATCH_MVP` (`mvpPodium.js`)**: 3D-Hangar-Podium (`mvp_spotlight_hum`): `KRIEGSHELD` (DMG/Kills) | `RETTER DES TAGES` (Heilung/Luftpost/Hacks/Kerne) | `EISERNER KERN` (eingesteckter DMG bei Überleben).
+- **`POST_MATCH_COACH_TIP` (`coach_tip_chime`)**: `2` datenbasierte Analysten-Tipps neben MVP-Karten (z.B. hohe Fehlschussrate bei Rauch/Nacht -> `FLARE`/`NIGHT_OPTICS`; ungenutzte `commandEnergy` -> Override/Luftpost; verlorene Veteranen -> `A_RECOVER_CORE`).
+- **`VICTORY_DISPATCH_CARD` (`dispatchCard.js`)**: Offscreen-Canvas **`1200x675px` PNG** (`TW_DISPATCH_<YYYYMMDD_HHMM>.png`, `dispatch_card_stamp`) mit `TACTICAL WARFARE // EINSATZ-BERICHT`, `callsign#Tag`, Rang, `SQUAD_EMBLEM`, Modus/Karte/Wetter, 3D-MVP-Snapshot inkl. Kill-Sternen & Top-3-Statistiken.
+
+## 8. LABOR & ANALYSE, STATISTIK, A/B, RADAR & RANGLISTEN
+- **`BATTLE_LOG_CHRONICLE` (`TACTICAL WARFARE — GEFECHTSPROTOKOLL`)**: Letzte **`100` Gefechte** in `IndexedDB`. Filter: `ALLE` | `SIEGE` | `NIEDERLAGEN` | `ONLINE (2v2 / 2v2v2)` | `ENDLOS-SURVIVAL` | `MISSIONEN`. Aufklappbare Karte (Datum, Modus/Map, Wetter/Uhrzeit, Ergebnis, Dauer, XP/Scrap, MVP, Squads, Highlights, DMG/Heal-Balken, `[REPLAY OEFFNEN]`).
+- **`UNIT_ROSTER_PERFORMANCE`**: Status-Filter (`ALLE`, `AKTIV`, `RESERVE`, `3-STERNE-ACES`); `7` Sortier-Kriterien (`KILLS`, `K/D-RATIO`, `SCHADEN_VERURSACHT`, `SUPPORT_LEISTUNG`, `VETERANEN_RANG`, `EINSATZ_EGO_ANTEIL %`, `UEBERLEBTE_EINSATZE`); 1-Klick-Sprung in Chip-Editor/Squad.
+- **`HALL_OF_FAME` & `BLACKBOX_REVERSE_ENGINEERING`**: Top-Veteranen mit Spezial-Titeln (*Panzerknacker*, *Scharfschütze*, *Überlebenskünstler*). Besiegte `Elite-Anker`/Liga-Bosse droppen Daten-Modul -> Spionage-Scan enthüllt `1` Gegner-Chip-Konfiguration/Cluster-Formation als kopierbare Vorlage.
+- **Statistik-DB**: `IndexedDB` (letzte `100` Läufe/Bot-Instanz & Typ); Export `.stats.json` / `.stats.csv`.
+- **`A/B-Vergleich`**: Gleicher Seed & Arena, `min 3` (besser `5`) Läufe, Ø statt Einzelwert; Delta-Tabelle (grün/rot/gelb), Warnung *"wenig Daten"* bei `n<3`. `3` Modi: Bot-Versionen | Typ-Vergleich | Team-Vergleich (vs `.squad.json`).
+- **4-Achsen-Radar (0–100 norm.)**: `Wirkung=(Kills+0.5*Assists)/(PS/100+1)` | `Robustheit=Überlebenszeit/(Tode+1)` | `Effizienz=Schaden/(Ammo+1)` | `Zuverlässigkeit=1-(ChipFehler/ChipAuslösungen)` + editierbare Gewichte (`0.35/0.30/0.20/0.15`).
+- **`MULTI_MODE_LEADERBOARDS` (`6` getrennte Tabellen; Filter: `FREUNDE & RIVALEN` | `ALLE` | `GLOBAL TOP 50`)**:
+  1. `SOLO & FESTUNGS-LIGA` (ELO, Bracket, Siege/Niederlagen, Serie)
+  2. `LIVE-DUELL (1v1)` (Siege, %, Ø-Dauer, bester Gegner-PS)
+  3. `ALLIANZ-GEFECHT (2v2)` (Team-Siege, %, Support, Best-Partner)
+  4. `3-PARTEIEN-WABE (2v2v2)` (Siege, Kontrollpunkte, Dominanz-Runden)
+  5. `ENDLOS-SURVIVAL` (`SOLO` | `2-SPIELER-KOOP`: Welle, Bestzeit, Scrap-Mult, Mutator)
+  6. `EINSATZ-MISSIONEN` (Bestzeit & `S/A/B/C`-Rang je aller `7` Missionstypen)
+- **3-stufiger Ranglisten-Abgleich (`src/net/leaderboardSync.js`)**:
+  1. **`P2P_LEADERBOARD_MERGE` (Default, `0` Server)**: WebRTC-Connect tauscht `<3 KB` JSON; pro `profileId` gewinnt neuerer Timestamp + gültiger `LEADERBOARD_INTEGRITY_HASH`.
+  2. **`LEADERBOARD_CODE` / `.rank.json`**: Base64/LZ-String-Snapshot kopieren/teilen (`[RANGLISTE TEILEN]`).
+  3. **`CLOUD_RANKING_SYNC` (Default `AUS`)**: Optionale URL (Supabase/Firebase/CF Worker) -> Upload & `Top 50 Global`.
+- **Rivalen & Saisons**: `RIVAL_HEAD_TO_HEAD` (Bilanz z.B. `7 : 5`, **`RIVALE`**-Badge + `rival_alert_ping`); `SEASON_ARCHIVE` (`30`-Tage-Soft-Reset + dauerhafte Saison-Ehrentafel).
+
+## 9. JSON-AUSTAUSCH & INTEGRITÄTS-PRÜFUNG
+- **Formate**: `.bot.json` (Bot, Waffe+Lv, Module, Chips, Version, Power-Score) | `.cluster.json` (Formation, Rollen, Rotation) | `.squad.json` (Team, Chips, Cluster, Gesamt-PS) | `.battleplan.json` (normalisiert `0.0..1.0`, Links, Go-Codes, ROE, Prios, `recommendedArenaId`) | `.sector.json` (Arena-Hälfte, Budget, `2D-BFS` OK) | `.arena.json` (Voll-Map, Regeln, Umwelt, Events, Neutrale) | `.campaign.json` (`3–5` Szenarien) | `.test.json` (Testarena) | `.replay.json` | `.rank.json` | `.twarfare.bak`.
+- **`verifySetupIntegrity(payload)`**: Prüft Chassis-Limits, Slot-Anzahl, Chip-Budget (`[ACE-RESERVE-SLOT]` auto-deaktiviert falls `<Rang 3` / Liga-Spiegel), Waffen-Lv `1..5`, Prüfsumme & berechnet `powerScore` lokal neu.
