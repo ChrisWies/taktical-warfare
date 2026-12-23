@@ -6,7 +6,7 @@
  */
 
 import { ARENA_SCALING } from '../config/balanceConfig.js';
-import { generateArena } from './mazeGenerator.js';
+import { applyHexPerimeter, generateArena } from './mazeGenerator.js';
 
 export const TILE = Object.freeze({
   FLOOR: 0,
@@ -431,11 +431,11 @@ export function buildBunkerCourtyardArena() {
   const { grid, ceilingMask } = makeEmptyGrid(width, height, TILE.FLOOR);
   addPerimeter(grid);
 
-  // South START_ZONE (depth ~6m, ~30% of southern half)
-  fillRect(grid, 12, 33, 16, 6, TILE.START_ZONE);
+  // South START_ZONE inside hex interior (z=32..36)
+  fillRect(grid, 13, 32, 14, 5, TILE.START_ZONE);
 
-  // North EXTRACTION pad
-  fillRect(grid, 17, 2, 6, 4, TILE.EXTRACTION);
+  // North EXTRACTION pad inside hex interior (z=3..5)
+  fillRect(grid, 17, 3, 6, 3, TILE.EXTRACTION);
 
   // Central fortified bunker (CEILING interior + WINDOW + pre-broken SILL + PEDESTAL)
   fillRect(grid, 14, 15, 12, 9, TILE.CEILING);
@@ -459,27 +459,27 @@ export function buildBunkerCourtyardArena() {
   // Objective console inside bunker
   grid[19][20] = TILE.PEDESTAL;
 
-  // West & East flank guardhouses with CEILING & WINDOW
-  fillRect(grid, 4, 17, 6, 6, TILE.CEILING);
-  fillRect(grid, 4, 17, 6, 1, TILE.WALL);
-  fillRect(grid, 4, 22, 6, 1, TILE.WALL);
-  grid[19][9] = TILE.WINDOW;
-  grid[20][9] = TILE.WINDOW;
+  // West & East flank guardhouses with CEILING & WINDOW (shifted slightly inward for hex clearance)
+  fillRect(grid, 5, 17, 6, 6, TILE.CEILING);
+  fillRect(grid, 5, 17, 6, 1, TILE.WALL);
+  fillRect(grid, 5, 22, 6, 1, TILE.WALL);
+  grid[19][10] = TILE.WINDOW;
+  grid[20][10] = TILE.WINDOW;
 
-  fillRect(grid, 30, 17, 6, 6, TILE.CEILING);
-  fillRect(grid, 30, 17, 6, 1, TILE.WALL);
-  fillRect(grid, 30, 22, 6, 1, TILE.WALL);
-  grid[19][30] = TILE.WINDOW;
-  grid[20][30] = TILE.SILL;
+  fillRect(grid, 29, 17, 6, 6, TILE.CEILING);
+  fillRect(grid, 29, 17, 6, 1, TILE.WALL);
+  fillRect(grid, 29, 22, 6, 1, TILE.WALL);
+  grid[19][29] = TILE.WINDOW;
+  grid[20][29] = TILE.SILL;
 
-  // Tactical north bastion walls for Laser 3x Ricochet banking
-  fillRect(grid, 7, 8, 6, 2, TILE.WALL);
-  fillRect(grid, 27, 8, 6, 2, TILE.WALL);
+  // Tactical north bastion walls for Laser 3x Ricochet banking (inside hex bounds)
+  fillRect(grid, 10, 9, 5, 2, TILE.WALL);
+  fillRect(grid, 25, 9, 5, 2, TILE.WALL);
 
   // LOW_WALL cover lines (south approach, mid flanks, north extraction defense)
   for (const [x, z] of [
     [15, 29], [16, 29], [23, 29], [24, 29],
-    [10, 26], [11, 26], [28, 26], [29, 26],
+    [11, 26], [12, 26], [27, 26], [28, 26],
     [11, 13], [12, 13], [27, 13], [28, 13],
     [17, 9], [22, 9],
   ]) {
@@ -488,9 +488,9 @@ export function buildBunkerCourtyardArena() {
 
   // Destructible loot crates (CLUB-breakable)
   for (const [x, z] of [
-    [13, 31], [26, 31],
+    [14, 30], [25, 30],
     [16, 20], [23, 20],
-    [6, 19], [33, 19],
+    [7, 19], [32, 19],
     [19, 11],
   ]) {
     grid[z][x] = TILE.CRATE;
@@ -500,28 +500,34 @@ export function buildBunkerCourtyardArena() {
   grid[27][19] = TILE.COLUMN_SPAWN;
   grid[11][20] = TILE.COLUMN_SPAWN;
 
+  // Apply watertight 6-sided honeycomb outer wall last
+  const hexVoidMask = applyHexPerimeter(grid, width, height);
+
   return buildArenaMetadata({
     id: 'bunker_courtyard',
-    name: 'Bunker-Hof',
+    name: 'Bunker-Hof Wabe',
     mode: 'curated',
+    shape: 'hex',
+    hexVoidMask,
     seed: 1401,
     season: 'INDUSTRIAL',
     grid,
     ceilingMask,
-    startZone: { x0: 12, z0: 33, x1: 27, z1: 38, cx: 20, cz: 35.5 },
-    extractionPoint: { x: 20, z: 3.5, x0: 17, z0: 2, x1: 22, z1: 5 },
+    startZone: { x0: 13, z0: 32, x1: 26, z1: 36, cx: 20, cz: 34.5 },
+    extractionPoint: { x: 20, z: 4.5, x0: 17, z0: 3, x1: 22, z1: 5 },
     friendlySpawns: [
-      { x: 16.5, z: 35.5, yaw: 0 },
-      { x: 19.5, z: 35.5, yaw: 0 },
-      { x: 22.5, z: 35.5, yaw: 0 },
-      { x: 24.5, z: 36.5, yaw: 0 },
+      { x: 16.5, z: 34.5, yaw: 0 },
+      { x: 19.5, z: 34.5, yaw: 0 },
+      { x: 22.5, z: 34.5, yaw: 0 },
+      { x: 24.5, z: 35.5, yaw: 0 },
+      { x: 14.5, z: 35.5, yaw: 0 },
     ],
     enemySpawns: [
       { x: 19.5, z: 26.5, yaw: Math.PI, chassisId: 'scout', weaponId: 'SMG', name: 'Rot-Scout 1' },
       { x: 12.5, z: 21.5, yaw: Math.PI, chassisId: 'hunter', weaponId: 'BURST_RIFLE', name: 'Rot-Hunter 1' },
       { x: 27.5, z: 21.5, yaw: Math.PI, chassisId: 'aegis', weaponId: 'SMG', name: 'Rot-Aegis 1' },
       { x: 20.5, z: 12.5, yaw: Math.PI, chassisId: 'hunter', weaponId: 'LASER', name: 'Rot-Laser 1' },
-      { x: 19.5, z: 6.5, yaw: Math.PI, chassisId: 'mule', weaponId: 'PISTOL', name: 'Rot-Mule 1' },
+      { x: 19.5, z: 7.5, yaw: Math.PI, chassisId: 'mule', weaponId: 'PISTOL', name: 'Rot-Mule 1' },
     ],
   });
 }
@@ -587,10 +593,17 @@ export function buildFiringRangeArena() {
 export const CURATED_ARENAS = Object.freeze({
   bunker_courtyard: Object.freeze({
     id: 'bunker_courtyard',
-    name: 'Bunker-Hof (40x40)',
+    name: 'Bunker-Hof Wabe (40x40)',
     size: Object.freeze([40, 40]),
     mode: 'curated',
     build: buildBunkerCourtyardArena,
+  }),
+  hex_fortress: Object.freeze({
+    id: 'hex_fortress',
+    name: 'Waben-Festung (50x50)',
+    size: Object.freeze([50, 50]),
+    mode: 'hex',
+    build: (opts = {}) => generateArena({ mode: 'hex', size: 50, seed: 1403, ...opts }),
   }),
   firing_range: Object.freeze({
     id: 'firing_range',

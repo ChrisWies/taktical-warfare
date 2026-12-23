@@ -39,22 +39,22 @@ export const ATLAS_SLOTS = Object.freeze({
 
 export const SEASON_PALETTES = Object.freeze({
   INDUSTRIAL: Object.freeze({
-    floor: '#252b34',
-    floorLine: '#343d4a',
-    wall: '#3c4552',
-    wallTrim: '#232933',
+    floor: '#4F7FA3',
+    floorLine: '#8CD4FA',
+    wall: '#78C2ED',
+    wallTrim: '#4E8FBF',
     wallStripe: '#ffd600',
-    ceiling: '#1f252e',
-    lowWall: '#4a5565',
-    lowWallTop: '#6c7a8e',
-    sill: '#596575',
-    crate: '#7a5a32',
-    crateTrim: '#4c361d',
-    column: '#3c5261',
-    pedestal: '#26323c',
-    fog: '#0f1620',
-    skyTop: '#243448',
-    skyBottom: '#141922',
+    ceiling: '#5FA4CF',
+    lowWall: '#88CEF5',
+    lowWallTop: '#BBE6FD',
+    sill: '#7EC4EA',
+    crate: '#8B6B40',
+    crateTrim: '#543D20',
+    column: '#6CB4DF',
+    pedestal: '#5B9BC7',
+    fog: '#89BEE6',
+    skyTop: '#A4D8FA',
+    skyBottom: '#78B2DE',
   }),
   SUMMER: Object.freeze({
     floor: '#6b6352',
@@ -171,6 +171,38 @@ function drawNoiseOverlay(ctx, x0, y0, cell, alpha = 0.08, seed = 1) {
   }
 }
 
+function drawSeamlessHoneycomb(ctx, x0, y0, cell, strokeStyle, fillStyle = null, lineWidth = 1.5) {
+  const W = cell / 2;
+  const H = cell / 3;
+  const a = W / 3;
+  const b = H / 2;
+
+  const drawHex = (cx, cy, withFill) => {
+    ctx.beginPath();
+    ctx.moveTo(cx - a, cy);
+    ctx.lineTo(cx - a * 0.5, cy - b);
+    ctx.lineTo(cx + a * 0.5, cy - b);
+    ctx.lineTo(cx + a, cy);
+    ctx.lineTo(cx + a * 0.5, cy + b);
+    ctx.lineTo(cx - a * 0.5, cy + b);
+    ctx.closePath();
+    if (withFill && fillStyle) {
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
+    ctx.stroke();
+  };
+
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = lineWidth;
+  for (let row = -1; row <= 4; row += 1) {
+    for (let col = -1; col <= 3; col += 1) {
+      drawHex(x0 + col * W, y0 + row * H, (row + col) % 2 === 0);
+      drawHex(x0 + (col + 0.5) * W, y0 + (row + 0.5) * H, (row + col + 1) % 2 === 0);
+    }
+  }
+}
+
 function drawCell(ctx, slot, cell, pal) {
   const col = slot % ATLAS_GRID;
   const row = Math.floor(slot / ATLAS_GRID);
@@ -187,35 +219,39 @@ function drawCell(ctx, slot, cell, pal) {
     case ATLAS_SLOTS.FLOOR: {
       ctx.fillStyle = pal.floor;
       ctx.fillRect(x0, y0, cell, cell);
-      drawNoiseOverlay(ctx, x0, y0, cell, 0.07, 1);
-      ctx.strokeStyle = pal.floorLine;
-      ctx.lineWidth = Math.max(1, p(0.025));
-      ctx.strokeRect(x0 + 1, y0 + 1, cell - 2, cell - 2);
-      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-      ctx.beginPath();
-      ctx.moveTo(x0, y0 + cell / 2);
-      ctx.lineTo(x0 + cell, y0 + cell / 2);
-      ctx.moveTo(x0 + cell / 2, y0);
-      ctx.lineTo(x0 + cell / 2, y0 + cell);
-      ctx.stroke();
-      // corner rivets
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      const r = Math.max(1, p(0.025));
-      for (const [rx, ry] of [[0.08, 0.08], [0.92, 0.08], [0.08, 0.92], [0.92, 0.92]]) {
-        ctx.fillRect(x0 + p(rx) - r, y0 + p(ry) - r, r * 2, r * 2);
-      }
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.06, 1);
+      // Seamless 6-sided honeycomb pattern ("Wabenmuster")
+      drawSeamlessHoneycomb(
+        ctx,
+        x0,
+        y0,
+        cell,
+        pal.floorLine,
+        'rgba(255,255,255,0.06)',
+        Math.max(1, p(0.022)),
+      );
       break;
     }
     case ATLAS_SLOTS.WALL: {
       ctx.fillStyle = pal.wall;
       ctx.fillRect(x0, y0, cell, cell);
-      drawNoiseOverlay(ctx, x0, y0, cell, 0.09, 2);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.07, 2);
+      // Subtle light-blue honeycomb armor plating sheen
+      drawSeamlessHoneycomb(
+        ctx,
+        x0,
+        y0,
+        cell,
+        'rgba(220, 245, 255, 0.22)',
+        'rgba(255, 255, 255, 0.04)',
+        Math.max(1, p(0.016)),
+      );
       // structural base plinth & cap
       ctx.fillStyle = pal.wallTrim;
       ctx.fillRect(x0, y0 + p(0.84), cell, p(0.16));
       ctx.fillRect(x0, y0, cell, p(0.09));
       // recessed armor panels
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+      ctx.strokeStyle = 'rgba(20, 52, 82, 0.34)';
       ctx.lineWidth = Math.max(1, p(0.02));
       ctx.strokeRect(x0 + p(0.08), y0 + p(0.14), p(0.84), p(0.64));
       ctx.beginPath();
@@ -436,9 +472,9 @@ function createHeadlessDataTexture(texSize) {
   const full = texSize * ATLAS_GRID;
   const data = new Uint8Array(full * full * 4);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 96;
-    data[i + 1] = 108;
-    data[i + 2] = 122;
+    data[i] = 120;
+    data[i + 1] = 194;
+    data[i + 2] = 237;
     data[i + 3] = 255;
   }
   const tex = new THREE.DataTexture(data, full, full, THREE.RGBAFormat);
@@ -451,9 +487,9 @@ function createHeadlessDataTexture(texSize) {
 function createHeadlessArmorTexture(size = 128) {
   const data = new Uint8Array(size * size * 4);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 210;
-    data[i + 1] = 214;
-    data[i + 2] = 220;
+    data[i] = 232;
+    data[i + 1] = 245;
+    data[i + 2] = 255;
     data[i + 3] = 255;
   }
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -474,13 +510,16 @@ function buildArmorDetailTexture(size = 128, anisotropy = 1) {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const p = (f) => Math.round(size * f);
-    // Neutral light base so MeshLambertMaterial color tinting multiplies cleanly
-    ctx.fillStyle = '#d4dae2';
+    // Luminous pale-blue base so MeshLambertMaterial light-blue tinting multiplies cleanly
+    ctx.fillStyle = '#e8f5ff';
     ctx.fillRect(0, 0, size, size);
-    drawNoiseOverlay(ctx, 0, 0, size, 0.06, 91);
+    drawNoiseOverlay(ctx, 0, 0, size, 0.04, 91);
+
+    // Subtle hex-plate sheen matching the honeycomb arena
+    drawSeamlessHoneycomb(ctx, 0, 0, size, 'rgba(110, 175, 220, 0.16)', null, 1);
 
     // Tileable armor plate seams (Panzerplatten-Fugen)
-    ctx.strokeStyle = 'rgba(20, 26, 34, 0.48)';
+    ctx.strokeStyle = 'rgba(28, 60, 92, 0.34)';
     ctx.lineWidth = Math.max(1, p(0.02));
     ctx.strokeRect(1, 1, size - 2, size - 2);
     ctx.beginPath();
@@ -491,7 +530,7 @@ function buildArmorDetailTexture(size = 128, anisotropy = 1) {
     ctx.stroke();
 
     // Subtle bevel highlight next to seams
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(2, p(0.5) + 2);

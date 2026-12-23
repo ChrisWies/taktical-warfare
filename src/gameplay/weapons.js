@@ -771,6 +771,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
             return { fired: false, reason: 'auto_reload' };
           }
           shooter.usingEmergencyPistol = true;
+          activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'empty_click' });
           return { fired: false, reason: 'empty_switched_fallback' };
         }
         state.mag = Math.max(0, state.mag - 1);
@@ -787,6 +788,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     stats.shotsFired += 1;
 
     activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: def.audioKey ?? 'pistol' });
+    activeBus?.emit(CORE_EVENTS.AUDIO_MUSIC_THREAT, { threat: 1.0 });
     activeBus?.emit(CORE_EVENTS.COMBAT_SHOT, { shooterId: shooter.id, weaponId: def.id, origin, dir });
 
     const spreadScale = (ctx.isAds ? 0.4 : 1.0) * (ctx.isCrouching ? 0.72 : 1.0);

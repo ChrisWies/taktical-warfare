@@ -71,7 +71,7 @@ export function createDevMode({
       }
     }
     if (audioEl && audioState) {
-      audioEl.textContent = `Keys: ${audioState.keyCount} | Muted: ${audioState.muted} | Threat: ${audioState.threatLevel.toFixed(2)} | Score: ${audioState.scoreState?.stageId ?? 'n/a'} | Plays: ${audioState.playCount}`;
+      audioEl.textContent = `Keys: ${audioState.keyCount} | Drop-In: ${audioState.dropInLoadedCount ?? 0} | Muted: ${audioState.muted} | Threat: ${audioState.threatLevel.toFixed(2)} | Score: ${audioState.scoreState?.stageId ?? 'n/a'} | Plays: ${audioState.playCount}`;
     }
   }
 

@@ -283,6 +283,7 @@ async function bootstrap() {
   });
 
   audioEngine.init({ assetLoader, eventBus, state, adaptiveSynthScore });
+  void audioEngine.preloadSounds?.();
   inputRouter.init({ eventBus, keybindManager, netMode: 'OFFLINE', localSlot: 0 });
   backupVault.init({ saveManager, state, eventBus });
   devMode.init({ state, audioEngine, backupVault, eventBus });
@@ -367,6 +368,7 @@ async function bootstrap() {
   function startModeSession(modeId, options = {}) {
     const session = modeManager.startMode(modeId, options);
     loadArenaById(session.arenaId ?? 'bunker_courtyard', session);
+    eventBus.emit('audio:play', { key: 'level_start' });
     if (session.prompt) {
       uiManager.showRadioLine(session.prompt);
     }
@@ -386,6 +388,7 @@ async function bootstrap() {
     const combatActive = inCombat && !visorOpen && !soloPaused && !quickChatOpen;
     inputRouter.setActiveContext(visorOpen ? 'TAB_VISOR' : combatActive ? 'EGO' : 'MENU');
     playerController.setInputSuppressed(!combatActive);
+    audioEngine.setMusicContext?.(inCombat ? 'combat' : 'menu');
     if (!combatActive && typeof document !== 'undefined' && document.pointerLockElement) {
       try {
         document.exitPointerLock?.();
@@ -545,6 +548,7 @@ async function bootstrap() {
   syncCombatInputState();
 
   eventBus.on('MODE_MATCH_ENDED', async ({ session, outcome }) => {
+    eventBus.emit('audio:play', { key: outcome === 'VICTORY' ? 'victory' : 'defeat_death' });
     const ws = weaponsSystem.getStats();
     const savedReplay = replayRecorder.stopRecording();
     const summary = careerManager.finalizeMatch({

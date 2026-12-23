@@ -66,7 +66,13 @@ export function createAssetLoader() {
 
   function getSoundEntry(audioKey) {
     if (!audioKey) return null;
-    return soundsManifest[audioKey] ?? null;
+    if (soundsManifest[audioKey]) return soundsManifest[audioKey];
+    const lower = String(audioKey).toLowerCase();
+    if (soundsManifest[lower]) return soundsManifest[lower];
+    for (const [k, v] of Object.entries(soundsManifest)) {
+      if (k.toLowerCase() === lower) return v;
+    }
+    return null;
   }
 
   function getSoundsManifest() {

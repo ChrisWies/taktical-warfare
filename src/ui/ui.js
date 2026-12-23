@@ -75,7 +75,8 @@ const DOCTRINE_SUMMARIES = {
 };
 
 const PREP_ARENA_OPTIONS = [
-  { id: 'bunker_courtyard', label: 'Bunker-Hof (40x40)' },
+  { id: 'bunker_courtyard', label: 'Bunker-Hof Wabe (40x40)' },
+  { id: 'hex_fortress', label: 'Waben-Festung (50x50)' },
   { id: 'semi_default', label: 'Semi-Generator (50x50)' },
   { id: 'firing_range', label: 'Schießstand (30x30)' },
 ];
@@ -478,21 +479,41 @@ export function createUiManager() {
       ctx2d.stroke();
     }
     // Draw deployment zones & cover blocks by arena
+    const isHexThumb = arenaId === 'bunker_courtyard' || arenaId === 'hex_fortress';
+    if (isHexThumb) {
+      const rx = w * 0.44;
+      const ry = h * 0.42;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      ctx2d.beginPath();
+      ctx2d.moveTo(cx - rx * 0.5, cy - ry);
+      ctx2d.lineTo(cx + rx * 0.5, cy - ry);
+      ctx2d.lineTo(cx + rx, cy);
+      ctx2d.lineTo(cx + rx * 0.5, cy + ry);
+      ctx2d.lineTo(cx - rx * 0.5, cy + ry);
+      ctx2d.lineTo(cx - rx, cy);
+      ctx2d.closePath();
+      ctx2d.fillStyle = '#182838';
+      ctx2d.fill();
+      ctx2d.strokeStyle = '#7ec8f2';
+      ctx2d.lineWidth = 2;
+      ctx2d.stroke();
+    }
     ctx2d.fillStyle = 'rgba(41, 121, 255, 0.25)';
-    ctx2d.fillRect(4, h - 22, w - 8, 18);
+    ctx2d.fillRect(isHexThumb ? 22 : 4, h - 22, isHexThumb ? w - 44 : w - 8, 16);
     ctx2d.fillStyle = 'rgba(255, 61, 0, 0.25)';
-    ctx2d.fillRect(4, 4, w - 8, 16);
-    ctx2d.fillStyle = '#30363d';
+    ctx2d.fillRect(isHexThumb ? 22 : 4, 6, isHexThumb ? w - 44 : w - 8, 14);
+    ctx2d.fillStyle = '#68b4e0';
     if (arenaId === 'firing_range') {
       ctx2d.fillRect(20, 28, 18, 8);
       ctx2d.fillRect(54, 28, 18, 8);
-    } else if (arenaId === 'semi_default') {
-      ctx2d.fillRect(14, 26, 14, 18);
+    } else if (arenaId === 'semi_default' || arenaId === 'hex_fortress') {
+      ctx2d.fillRect(18, 26, 14, 18);
       ctx2d.fillRect(40, 22, 12, 24);
-      ctx2d.fillRect(66, 28, 16, 14);
+      ctx2d.fillRect(62, 28, 14, 14);
     } else {
-      ctx2d.fillRect(18, 28, 18, 12);
-      ctx2d.fillRect(56, 28, 18, 12);
+      ctx2d.fillRect(20, 28, 16, 12);
+      ctx2d.fillRect(56, 28, 16, 12);
       ctx2d.fillStyle = '#ffd600';
       ctx2d.fillRect(43, 31, 6, 6);
     }
@@ -1954,7 +1975,11 @@ export function createUiManager() {
       if (e.target.id === 'tw-tool-reload-sfx') {
         const res = await ctxRef.audioEngine?.reloadSounds?.();
         ctxRef.audioEngine?.play?.('ui_setting_tick');
-        soundsReloadNote = `Sounds neu geladen (${res?.count ?? 0})`;
+        const keyList = Array.isArray(res?.keys) && res.keys.length > 0 ? `: ${res.keys.join(', ')}` : '';
+        const unknownWarn = Array.isArray(res?.unknownKeys) && res.unknownKeys.length > 0
+          ? ` (unbekannt: ${res.unknownKeys.join(', ')})`
+          : '';
+        soundsReloadNote = `Sounds neu geladen (${res?.count ?? 0}${keyList})${unknownWarn}`;
         renderLevel1();
         return;
       }

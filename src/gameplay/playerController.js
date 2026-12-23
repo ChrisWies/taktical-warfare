@@ -96,6 +96,7 @@ export function createPlayerController({
   let hitFlashTimer = 0;
   let hitMarkerTimer = 0;
   let interactTimer = 0;
+  let footstepTimer = 0;
   let interactTarget = null;
   let pedestalCompleted = false;
   let flankChordActive = false;
@@ -255,6 +256,11 @@ export function createPlayerController({
     yaw -= (evt.movementX || 0) * sens;
     const dy = (evt.movementY || 0) * sens * (invertY ? -1 : 1);
     pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch - dy));
+    const bot = getActiveBot();
+    if (bot) {
+      bot.yaw = yaw;
+      bot.pitch = pitch;
+    }
     activeRouter?.setControlInput?.({ viewYawPitch: [yaw, pitch] });
   }
 
@@ -456,7 +462,10 @@ export function createPlayerController({
     if (suppressed) {
       velX = 0;
       velZ = 0;
+      footstepTimer = 0;
       bot.isMoving = false;
+      bot.yaw = yaw;
+      bot.pitch = pitch;
       const eyeOrigin = { x: bot.x, y: (bot.y ?? 0) + currentEyeHeight, z: bot.z };
       if (topDownActive) {
         applyTopDownCamera();
@@ -530,7 +539,18 @@ export function createPlayerController({
     bot.yaw = yaw;
     bot.pitch = pitch;
     bot.isMoving = Math.hypot(velX, velZ) > 0.25;
-    if (bot.isMoving) bot.walkPhase = (bot.walkPhase ?? 0) + dt * (isSprinting ? 13 : 9);
+    if (bot.isMoving) {
+      bot.walkPhase = (bot.walkPhase ?? 0) + dt * (isSprinting ? 13 : 9);
+      if (onGround) {
+        footstepTimer -= dt;
+        if (footstepTimer <= 0) {
+          activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'step_player' });
+          footstepTimer = isSprinting ? 0.30 : 0.44;
+        }
+      }
+    } else {
+      footstepTimer = 0;
+    }
 
     const targetEye = isCrouching ? EYE_CROUCH : EYE_STAND;
     currentEyeHeight += (targetEye - currentEyeHeight) * Math.min(1, dt * 12);
@@ -689,6 +709,11 @@ export function createPlayerController({
     setLookAngles: (nextYaw, nextPitch) => {
       yaw = nextYaw;
       pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, nextPitch));
+      const bot = getActiveBot();
+      if (bot) {
+        bot.yaw = yaw;
+        bot.pitch = pitch;
+      }
     },
     setCheat: (name, value) => {
       if (name in cheats) {

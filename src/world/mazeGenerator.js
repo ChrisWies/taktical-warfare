@@ -142,20 +142,72 @@ function ensureColumnAdjacentReachable(grid, visited, cx, cz, startX, startZ) {
   return true;
 }
 
-function applyHexPerimeter(grid, w, h) {
-  const cx = (w - 1) / 2;
-  const cz = (h - 1) / 2;
-  const rx = w * 0.48;
-  const rz = h * 0.48;
+export function getHexMetrics(width, height) {
+  const cx = width * 0.5;
+  const cz = height * 0.5;
+  const rxOuter = Math.max(4, width * 0.49);
+  const rzOuter = Math.max(4, Math.min(height * 0.485, rxOuter * 0.92));
+  const wallThickness = Math.max(1.35, Math.min(2.2, Math.min(width, height) * 0.04));
+  const rxInner = Math.max(2, rxOuter - wallThickness);
+  const rzInner = Math.max(2, rzOuter - wallThickness * 0.92);
+  return { cx, cz, rxOuter, rzOuter, rxInner, rzInner, wallThickness };
+}
+
+export function hexNormDist(px, pz, cx, cz, rx, rz) {
+  const dx = Math.abs(px - cx) / rx;
+  const dz = Math.abs(pz - cz) / rz;
+  return Math.max(dz, dx + 0.5 * dz);
+}
+
+export function getHexVerticesWorld(width, height, inset = 0) {
+  const { cx, cz, rxOuter, rzOuter } = getHexMetrics(width, height);
+  const rx = Math.max(1, rxOuter - inset);
+  const rz = Math.max(1, rzOuter - inset);
+  return [
+    { x: cx - 0.5 * rx, z: cz - rz },
+    { x: cx + 0.5 * rx, z: cz - rz },
+    { x: cx + rx, z: cz },
+    { x: cx + 0.5 * rx, z: cz + rz },
+    { x: cx - 0.5 * rx, z: cz + rz },
+    { x: cx - rx, z: cz },
+  ];
+}
+
+export function applyHexPerimeter(grid, w, h) {
+  const { cx, cz, rxOuter, rzOuter, rxInner, rzInner } = getHexMetrics(w, h);
+  const innerOutside = Array.from({ length: h }, () => new Uint8Array(w));
   for (let z = 0; z < h; z += 1) {
     for (let x = 0; x < w; x += 1) {
-      const dx = Math.abs(x - cx) / rx;
-      const dz = Math.abs(z - cz) / rz;
-      if (dx > 0.96 || dx * 0.55 + dz > 0.98) {
+      const dIn = hexNormDist(x + 0.5, z + 0.5, cx, cz, rxInner, rzInner);
+      if (dIn > 1.0) {
         grid[z][x] = TILE.WALL;
+        innerOutside[z][x] = 1;
       }
     }
   }
+
+  const hexVoidMask = Array.from({ length: h }, () => new Uint8Array(w));
+  for (let z = 0; z < h; z += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const dOut = hexNormDist(x + 0.5, z + 0.5, cx, cz, rxOuter, rzOuter);
+      if (dOut <= 1.0) continue;
+      let allNeighborsOutside = true;
+      for (let dz = -1; dz <= 1 && allNeighborsOutside; dz += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          const nz = z + dz;
+          if (nx >= 0 && nz >= 0 && nx < w && nz < h && !innerOutside[nz][nx]) {
+            allNeighborsOutside = false;
+            break;
+          }
+        }
+      }
+      if (allNeighborsOutside) {
+        hexVoidMask[z][x] = 1;
+      }
+    }
+  }
+  return hexVoidMask;
 }
 
 export function generateArena({
@@ -171,26 +223,38 @@ export function generateArena({
   const numericSeed = hashSeed(seed);
   const rng = createRng(numericSeed);
   const { grid, ceilingMask } = createGrid(width, height);
+  const isHex = effectiveMode === 'hex';
+  const hexMetrics = isHex ? getHexMetrics(width, height) : null;
+  let hexVoidMask = null;
 
-  if (effectiveMode === 'hex') {
-    applyHexPerimeter(grid, width, height);
+  if (isHex) {
+    hexVoidMask = applyHexPerimeter(grid, width, height);
   } else {
     addPerimeter(grid, width, height);
   }
 
-  // Deep startZone: 25–30% of southern half (depth ~28%)
+  const isInsideHexPlayable = (x, z, maxNorm = 0.96) => {
+    if (!isHex || !hexMetrics) return true;
+    return hexNormDist(x + 0.5, z + 0.5, hexMetrics.cx, hexMetrics.cz, hexMetrics.rxInner, hexMetrics.rzInner) <= maxNorm;
+  };
+
+  // Deep startZone: 25–30% of southern half (depth ~28%), kept strictly inside hex bounds
+  const minPlayZ = isHex && hexMetrics ? Math.max(1, Math.ceil(hexMetrics.cz - hexMetrics.rzInner + 0.5)) : 1;
+  const maxPlayZ = isHex && hexMetrics ? Math.min(height - 2, Math.floor(hexMetrics.cz + hexMetrics.rzInner - 0.5)) : height - 2;
   const halfDepth = Math.floor(height / 2);
-  const zoneDepth = Math.max(4, Math.min(8, Math.round(halfDepth * 0.28)));
-  const zoneWidth = Math.max(8, Math.round(width * 0.36));
+  const zoneDepth = Math.max(4, Math.min(isHex ? 6 : 8, Math.round(halfDepth * 0.28)));
+  const zoneWidth = Math.max(8, Math.round(width * (isHex ? 0.30 : 0.36)));
   const zoneX0 = Math.floor((width - zoneWidth) / 2);
   const zoneX1 = zoneX0 + zoneWidth - 1;
   const isNorthStart = startEdge === 'NORTH';
-  const zoneZ0 = isNorthStart ? 1 : height - 1 - zoneDepth;
-  const zoneZ1 = isNorthStart ? zoneDepth : height - 2;
+  const zoneZ0 = isNorthStart ? minPlayZ : maxPlayZ - zoneDepth + 1;
+  const zoneZ1 = isNorthStart ? minPlayZ + zoneDepth - 1 : maxPlayZ;
 
   for (let z = zoneZ0; z <= zoneZ1; z += 1) {
     for (let x = zoneX0; x <= zoneX1; x += 1) {
-      if (grid[z][x] !== TILE.WALL) grid[z][x] = TILE.START_ZONE;
+      if (grid[z][x] !== TILE.WALL && isInsideHexPlayable(x, z, 0.98)) {
+        grid[z][x] = TILE.START_ZONE;
+      }
     }
   }
   const startZone = {
@@ -206,12 +270,14 @@ export function generateArena({
   const extSize = 3;
   const extCenterX = extractionFixed
     ? Math.floor(width / 2)
-    : randInt(rng, Math.floor(width * 0.25), Math.floor(width * 0.75));
+    : randInt(rng, Math.floor(width * 0.3), Math.floor(width * 0.7));
   const extX0 = Math.max(2, Math.min(width - 2 - extSize, extCenterX - 1));
-  const extZ0 = isNorthStart ? height - 2 - extSize : 2;
+  const extZ0 = isNorthStart ? Math.min(height - 2 - extSize, maxPlayZ - extSize) : Math.max(2, minPlayZ + 1);
   for (let z = extZ0; z < extZ0 + extSize; z += 1) {
     for (let x = extX0; x < extX0 + extSize; x += 1) {
-      grid[z][x] = TILE.EXTRACTION;
+      if (grid[z][x] !== TILE.WALL) {
+        grid[z][x] = TILE.EXTRACTION;
+      }
     }
   }
   const extractionPoint = {
@@ -261,6 +327,16 @@ export function generateArena({
     if (rectsOverlap(rect, startGuard, 1)) continue;
     if (rectsOverlap(rect, extractGuard, 1)) continue;
     if (blocks.some((other) => rectsOverlap(rect, other, 2))) continue;
+    if (
+      isHex && (
+        !isInsideHexPlayable(bx, bz, 0.92) ||
+        !isInsideHexPlayable(bx + bw - 1, bz, 0.92) ||
+        !isInsideHexPlayable(bx, bz + bh - 1, 0.92) ||
+        !isInsideHexPlayable(bx + bw - 1, bz + bh - 1, 0.92)
+      )
+    ) {
+      continue;
+    }
 
     blocks.push(rect);
     const makeBunkerRoom = effectiveMode === 'rooms' || (blocks.length <= 2 && bw >= 5 && bh >= 5);
@@ -323,7 +399,7 @@ export function generateArena({
   for (let attempt = 0; attempt < 250 && coverTiles.length < coverTarget; attempt += 1) {
     const cx = randInt(rng, 3, width - 4);
     const cz = randInt(rng, Math.max(4, playZMin - 1), Math.min(height - 5, zoneZ0 - 2));
-    if (grid[cz][cx] !== TILE.FLOOR) continue;
+    if (grid[cz][cx] !== TILE.FLOOR || !isInsideHexPlayable(cx, cz, 0.94)) continue;
     const tooCloseToExt = Math.hypot(cx + 0.5 - extractionPoint.x, cz + 0.5 - extractionPoint.z) < 3.5;
     if (tooCloseToExt) continue;
     grid[cz][cx] = TILE.LOW_WALL;
@@ -336,7 +412,7 @@ export function generateArena({
   for (let attempt = 0; attempt < 150 && columnSpawns.length < columnTarget; attempt += 1) {
     const cx = randInt(rng, 5, width - 6);
     const cz = randInt(rng, Math.max(6, Math.floor(height * 0.2)), Math.min(height - 8, zoneZ0 - 3));
-    if (grid[cz][cx] !== TILE.FLOOR) continue;
+    if (grid[cz][cx] !== TILE.FLOOR || !isInsideHexPlayable(cx, cz, 0.92)) continue;
     if (columnSpawns.some((c) => Math.hypot(c.x - cx, c.z - cz) < 6)) continue;
     grid[cz][cx] = TILE.COLUMN_SPAWN;
     columnSpawns.push({ x: cx, z: cz, hp: TILE_PROPERTIES[TILE.COLUMN_SPAWN].hp });
@@ -348,7 +424,7 @@ export function generateArena({
   for (let attempt = 0; attempt < 150 && crates.length < crateTarget; attempt += 1) {
     const cx = randInt(rng, 3, width - 4);
     const cz = randInt(rng, Math.max(5, Math.floor(height * 0.18)), Math.min(height - 5, zoneZ0 - 2));
-    if (grid[cz][cx] !== TILE.FLOOR) continue;
+    if (grid[cz][cx] !== TILE.FLOOR || !isInsideHexPlayable(cx, cz, 0.92)) continue;
     grid[cz][cx] = TILE.CRATE;
     crates.push({ x: cx, z: cz, hp: TILE_PROPERTIES[TILE.CRATE].hp });
   }
@@ -358,7 +434,7 @@ export function generateArena({
   for (let attempt = 0; attempt < 100 && pedestals.length === 0; attempt += 1) {
     const px = Math.floor(width / 2) + randInt(rng, -4, 4);
     const pz = Math.floor(height * 0.45) + randInt(rng, -3, 3);
-    if (px > 2 && px < width - 3 && pz > 2 && pz < height - 3 && grid[pz][px] === TILE.FLOOR) {
+    if (px > 2 && px < width - 3 && pz > 2 && pz < height - 3 && grid[pz][px] === TILE.FLOOR && isInsideHexPlayable(px, pz, 0.9)) {
       grid[pz][px] = TILE.PEDESTAL;
       pedestals.push({ x: px, z: pz, completed: false });
     }
@@ -376,6 +452,10 @@ export function generateArena({
     if (ensureColumnAdjacentReachable(grid, visited, col.x, col.z, startZone.cx, startZone.cz)) {
       visited = bfsReachable(grid, startZone.cx, startZone.cz);
     }
+  }
+  if (isHex) {
+    hexVoidMask = applyHexPerimeter(grid, width, height);
+    visited = bfsReachable(grid, startZone.cx, startZone.cz);
   }
 
   // Rebuild authoritative window list & spawn coordinates
@@ -408,18 +488,20 @@ export function generateArena({
       const ex = randInt(rng, 3, width - 4);
       const ez = randInt(
         rng,
-        isNorthStart ? Math.floor(height * 0.55) : Math.max(3, extZ0 + 2),
-        isNorthStart ? height - 4 : Math.floor(height * 0.52),
+        isNorthStart ? Math.floor(height * 0.55) : Math.max(minPlayZ + 1, extZ0 + 2),
+        isNorthStart ? Math.min(maxPlayZ - 1, height - 4) : Math.floor(height * 0.52),
       );
-      if (grid[ez][ex] !== TILE.FLOOR || !visited[ez]?.[ex]) continue;
+      if (grid[ez][ex] !== TILE.FLOOR || !visited[ez]?.[ex] || !isInsideHexPlayable(ex, ez, 0.92)) continue;
       if (enemySpawns.some((s) => Math.hypot(s.x - (ex + 0.5), s.z - (ez + 0.5)) < 4)) continue;
       placed = { x: ex + 0.5, z: ez + 0.5, yaw: isNorthStart ? 0 : Math.PI, ...enemyRoster[i] };
       break;
     }
     if (!placed) {
+      const fallbackX = Math.min(width - 3, Math.max(3, extX0 + (i % 3)));
+      const fallbackZ = Math.min(maxPlayZ - 1, Math.max(minPlayZ + 1, extZ0 + extSize + 2 + Math.floor(i / 3) * 2));
       placed = {
-        x: Math.min(width - 3, Math.max(3, extX0 + i)) + 0.5,
-        z: Math.min(height - 3, Math.max(3, extZ0 + extSize + 2)) + 0.5,
+        x: fallbackX + 0.5,
+        z: fallbackZ + 0.5,
         yaw: isNorthStart ? 0 : Math.PI,
         ...enemyRoster[i],
       };
@@ -431,6 +513,8 @@ export function generateArena({
     id: `gen_${effectiveMode}_${numericSeed}`,
     name: `Arena ${effectiveMode.toUpperCase()} #${numericSeed}`,
     mode: effectiveMode,
+    shape: isHex ? 'hex' : 'rect',
+    hexVoidMask: isHex ? hexVoidMask : null,
     seed: numericSeed,
     season: 'INDUSTRIAL',
     width,

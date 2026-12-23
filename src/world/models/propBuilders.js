@@ -43,8 +43,8 @@ export const MINE_COLORS = Object.freeze({
 
 export const TROPHY_PEDESTAL_COUNT = 12;
 
-const _sharedDarkSteelMat = new THREE.MeshLambertMaterial({ color: '#242C37' });
-const _sharedConcreteMat = new THREE.MeshLambertMaterial({ color: '#4A5565' });
+const _sharedDarkSteelMat = new THREE.MeshLambertMaterial({ color: '#3B5D7D' });
+const _sharedConcreteMat = new THREE.MeshLambertMaterial({ color: '#72B8E2' });
 const _sharedAccentYellowMat = new THREE.MeshLambertMaterial({ color: '#FFD600' });
 const _sharedBushMat = new THREE.MeshLambertMaterial({ color: '#2E5A36' });
 const _sharedMudMat = new THREE.MeshLambertMaterial({ color: '#4B3A2A' });

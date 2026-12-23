@@ -10,28 +10,40 @@
 
 import { COLORBLIND_PALETTES, MINIMAP_SHAPES } from '../config/balanceConfig.js';
 import { TILE } from '../world/arenaRegistry.js';
+import { getHexVerticesWorld } from '../world/mazeGenerator.js';
 
 const SKETCH_TTL_SEC = 6.0;
 const MAX_SKETCH_POINTS = 20;
 
 const TILE_COLOR_MAP = {
-  [TILE.FLOOR]: '#161b22',
-  [TILE.WALL]: '#30363d',
-  [TILE.HIGH_WALL]: '#484f58',
-  [TILE.CORE_WALL]: '#21262d',
-  [TILE.LOW_WALL]: '#6e7681',
+  [TILE.FLOOR]: '#182838',
+  [TILE.WALL]: '#68b4e0',
+  [TILE.HIGH_WALL]: '#7cc6ef',
+  [TILE.CORE_WALL]: '#3b739c',
+  [TILE.LOW_WALL]: '#8fd2f7',
   [TILE.CRATE]: '#8b6f47',
   [TILE.WATER]: '#1f6feb',
   [TILE.MUD]: '#5c4033',
-  [TILE.ICE]: '#79c0ff',
+  [TILE.ICE]: '#a8e1ff',
   [TILE.BUSH]: '#238636',
-  [TILE.START_ZONE]: '#1b4b72',
+  [TILE.START_ZONE]: '#1d5685',
   [TILE.EXTRACTION]: '#9e6a03',
   [TILE.PEDESTAL]: '#d2a8ff',
   [TILE.RESUPPLY]: '#2ea043',
   [TILE.BREACH_WALL]: '#da3633',
   [TILE.JAMMER]: '#a371f7',
 };
+
+/**
+ * Converts 3D world yaw (fwdX = -sin(yaw), fwdZ = -cos(yaw)) into Canvas 2D angle
+ * (+x right, +y down = +z). yaw = 0 faces North (-Z) -> -Math.PI / 2 (UP).
+ */
+export function computeRadarHeadingAngle(yaw = 0) {
+  const rawYaw = Number.isFinite(yaw) ? yaw : 0;
+  const fwdX = -Math.sin(rawYaw);
+  const fwdZ = -Math.cos(rawYaw);
+  return Math.atan2(fwdZ, fwdX);
+}
 
 export function createMinimap() {
   let canvas = null;
@@ -55,26 +67,40 @@ export function createMinimap() {
     return COLORBLIND_PALETTES[colorblindMode] ?? COLORBLIND_PALETTES.STANDARD;
   }
 
+  function getViewport() {
+    const cw = canvas?.width || 1;
+    const ch = canvas?.height || 1;
+    const w = arena?.width || 40;
+    const h = arena?.height || 40;
+    const pad = roundRadar ? Math.min(cw, ch) * 0.06 : 4;
+    const availW = Math.max(1, cw - pad * 2);
+    const availH = Math.max(1, ch - pad * 2);
+    const scale = Math.min(availW / w, availH / h);
+    const drawW = w * scale;
+    const drawH = h * scale;
+    const offsetX = (cw - drawW) * 0.5;
+    const offsetY = (ch - drawH) * 0.5;
+    return { cw, ch, w, h, scale, drawW, drawH, offsetX, offsetY };
+  }
+
   function toCanvasCoords(wx, wz) {
     if (!canvas || !arena) return { px: 0, py: 0 };
-    const w = arena.width || 40;
-    const h = arena.height || 40;
+    const vp = getViewport();
     return {
-      px: (wx / w) * canvas.width,
-      py: (wz / h) * canvas.height,
+      px: vp.offsetX + wx * vp.scale,
+      py: vp.offsetY + wz * vp.scale,
     };
   }
 
   function toWorldCoords(px, py) {
     if (!canvas || !arena) return { x: 0, z: 0 };
     const rect = canvas.getBoundingClientRect();
-    const w = arena.width || 40;
-    const h = arena.height || 40;
-    const nx = rect.width > 0 ? (px - rect.left) / rect.width : 0;
-    const ny = rect.height > 0 ? (py - rect.top) / rect.height : 0;
+    const vp = getViewport();
+    const canvasX = rect.width > 0 ? ((px - rect.left) / rect.width) * vp.cw : 0;
+    const canvasY = rect.height > 0 ? ((py - rect.top) / rect.height) * vp.ch : 0;
     return {
-      x: Math.max(0, Math.min(w, nx * w)),
-      z: Math.max(0, Math.min(h, ny * h)),
+      x: Math.max(0, Math.min(vp.w, (canvasX - vp.offsetX) / vp.scale)),
+      z: Math.max(0, Math.min(vp.h, (canvasY - vp.offsetY) / vp.scale)),
     };
   }
 
@@ -191,8 +217,8 @@ export function createMinimap() {
 
     render({ bots = [], activeBotId = '' } = {}) {
       if (!ctx2d || !canvas || !arena) return;
-      const cw = canvas.width;
-      const ch = canvas.height;
+      const vp = getViewport();
+      const { cw, ch } = vp;
       const cx = cw * 0.5;
       const cy = ch * 0.5;
       const radius = Math.min(cw, ch) * 0.48;
@@ -204,27 +230,80 @@ export function createMinimap() {
         ctx2d.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx2d.clip();
       }
-      ctx2d.fillStyle = '#0a0f16';
+      ctx2d.fillStyle = '#09121c';
       ctx2d.fillRect(0, 0, cw, ch);
 
       const grid = arena.grid ?? [];
       const rows = arena.height || grid.length || 1;
       const cols = arena.width || grid[0]?.length || 1;
-      const cellW = cw / cols;
-      const cellH = ch / rows;
+      const isHexArena = arena.shape === 'hex' || arena.mode === 'hex' || Boolean(arena.hexVoidMask);
+      const hexVerts = isHexArena
+        ? getHexVerticesWorld(cols, rows).map((v) => toCanvasCoords(v.x, v.z))
+        : null;
 
+      const traceHexPath = () => {
+        if (!hexVerts) return;
+        ctx2d.beginPath();
+        hexVerts.forEach((pt, idx) => {
+          if (idx === 0) ctx2d.moveTo(pt.px, pt.py);
+          else ctx2d.lineTo(pt.px, pt.py);
+        });
+        ctx2d.closePath();
+      };
+
+      ctx2d.save();
+      if (isHexArena && hexVerts) {
+        traceHexPath();
+        ctx2d.fillStyle = '#101d2b';
+        ctx2d.fill();
+        ctx2d.clip();
+      }
+
+      const cellW = vp.scale;
+      const cellH = vp.scale;
       for (let z = 0; z < rows; z += 1) {
         const row = grid[z];
         if (!row) continue;
         for (let x = 0; x < cols; x += 1) {
+          if (isHexArena && arena.hexVoidMask?.[z]?.[x] === 1) continue;
           const tile = row[x];
-          ctx2d.fillStyle = TILE_COLOR_MAP[tile] ?? '#161b22';
-          ctx2d.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+          ctx2d.fillStyle = TILE_COLOR_MAP[tile] ?? '#182838';
+          ctx2d.fillRect(vp.offsetX + x * cellW, vp.offsetY + z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+        }
+      }
+
+      // Subtle 6-sided honeycomb grid overlay for hex arenas
+      if (isHexArena && typeof ctx2d.stroke === 'function') {
+        const hexR = Math.max(9, Math.min(vp.drawW, vp.drawH) / 14);
+        const stepX = hexR * 1.5;
+        const stepY = hexR * Math.sqrt(3);
+        ctx2d.strokeStyle = 'rgba(140, 212, 250, 0.14)';
+        ctx2d.lineWidth = 0.8;
+        const minX = vp.offsetX - stepX;
+        const maxX = vp.offsetX + vp.drawW + stepX;
+        const minY = vp.offsetY - stepY;
+        const maxY = vp.offsetY + vp.drawH + stepY;
+        let colIdx = 0;
+        for (let hx = minX; hx <= maxX; hx += stepX) {
+          const yShift = (colIdx % 2 === 0 ? 0 : stepY * 0.5);
+          for (let hy = minY + yShift; hy <= maxY; hy += stepY) {
+            ctx2d.beginPath();
+            for (let k = 0; k < 6; k += 1) {
+              const a = (Math.PI / 3) * k;
+              const px = hx + Math.cos(a) * hexR;
+              const py = hy + Math.sin(a) * hexR;
+              if (k === 0) ctx2d.moveTo(px, py);
+              else ctx2d.lineTo(px, py);
+            }
+            ctx2d.closePath();
+            ctx2d.stroke();
+          }
+          colIdx += 1;
         }
       }
 
       // Radar concentric range rings + tactical crosshair
-      ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.2)';
+      ctx2d.strokeStyle = 'rgba(126, 200, 242, 0.2)';
       ctx2d.lineWidth = 1;
       for (const frac of [0.33, 0.66, 0.96]) {
         ctx2d.beginPath();
@@ -238,17 +317,24 @@ export function createMinimap() {
       ctx2d.lineTo(cx, cy + radius);
       ctx2d.stroke();
 
-      // Active bot FOV cone
+      // Active bot FOV cone (aligned strictly with 3D fwd = (-sin(yaw), -cos(yaw)))
       const activeBot = bots.find((b) => b && b.id === activeBotId && b.hp > 0);
       if (activeBot) {
         const { px, py } = toCanvasCoords(activeBot.x, activeBot.z);
-        const yaw = Number.isFinite(activeBot.yaw) ? activeBot.yaw : -Math.PI * 0.5;
-        ctx2d.fillStyle = 'rgba(0, 216, 255, 0.16)';
+        const radarAngle = computeRadarHeadingAngle(activeBot.yaw);
+        const coneRadius = Math.max(24, Math.min(vp.drawW, vp.drawH) * 0.32);
+        ctx2d.fillStyle = 'rgba(0, 216, 255, 0.22)';
         ctx2d.beginPath();
         ctx2d.moveTo(px, py);
-        ctx2d.arc(px, py, radius * 0.42, yaw - 0.48, yaw + 0.48);
+        ctx2d.arc(px, py, coneRadius, radarAngle - 0.52, radarAngle + 0.52);
         ctx2d.closePath();
         ctx2d.fill();
+        ctx2d.strokeStyle = 'rgba(140, 228, 255, 0.65)';
+        ctx2d.lineWidth = 1.25;
+        ctx2d.beginPath();
+        ctx2d.moveTo(px, py);
+        ctx2d.lineTo(px + Math.cos(radarAngle) * coneRadius, py + Math.sin(radarAngle) * coneRadius);
+        ctx2d.stroke();
       }
 
       // Cluster links (TETHER / TRIGGER / FALLBACK)
@@ -311,13 +397,13 @@ export function createMinimap() {
         if (!bot || bot.hp <= 0) continue;
         const { px, py } = toCanvasCoords(bot.x, bot.z);
         let shape = MINIMAP_SHAPES.ENEMY_1;
-        let color = pal.red;
+        let color = pal.TEAM_RED ?? '#FF3D00';
         if (bot.team === localTeam) {
           shape = MINIMAP_SHAPES.ALLY;
-          color = pal.blue;
-        } else if (bot.team === 'TEAM_GREEN' || bot.team === 'NEUTRAL_HOSTILE') {
+          color = pal.TEAM_BLUE ?? '#2979FF';
+        } else if (bot.team === 'TEAM_GOLD' || bot.team === 'TEAM_GREEN' || bot.team === 'NEUTRAL_HOSTILE') {
           shape = MINIMAP_SHAPES.ENEMY_2;
-          color = pal.neutral;
+          color = pal.TEAM_GOLD ?? '#FFD600';
         }
         drawUnitShape(px, py, shape, color);
         if (bot.id === activeBotId) {
@@ -355,7 +441,17 @@ export function createMinimap() {
         ctx2d.stroke();
       }
 
-      // Wind Compass Rose (top-left inner corner)
+      ctx2d.restore();
+
+      // Crisp 6-sided hex perimeter outline
+      if (isHexArena && hexVerts) {
+        traceHexPath();
+        ctx2d.strokeStyle = 'rgba(126, 200, 242, 0.85)';
+        ctx2d.lineWidth = 2;
+        ctx2d.stroke();
+      }
+
+      // Wind Compass Rose (top-right inner corner)
       const compX = cw - 20;
       const compY = 20;
       ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.55)';

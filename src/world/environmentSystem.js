@@ -34,7 +34,7 @@ export const GROUND_EVENT_TYPES = Object.freeze(Object.keys(GROUND_EVENTS_CONFIG
 
 const SKY_RIG_PRESETS = Object.freeze({
   MORNING: { sky: 0xffb38a, ground: 0x3b332d, sun: 0xffd2a6, sunInt: 0.95, hemiInt: 0.65, fog: 0x7b6a64, fogDens: 0.015 },
-  DAY: { sky: 0x87b8e8, ground: 0x3a4046, sun: 0xfff8eb, sunInt: 1.25, hemiInt: 0.8, fog: 0x6c8296, fogDens: 0.011 },
+  DAY: { sky: 0x9ecff5, ground: 0x6794ba, sun: 0xfffaf0, sunInt: 1.65, hemiInt: 1.15, fog: 0x89bee6, fogDens: 0.005 },
   EVENING: { sky: 0xd9744c, ground: 0x2c2426, sun: 0xff9458, sunInt: 0.85, hemiInt: 0.55, fog: 0x5c3c3c, fogDens: 0.014 },
   NIGHT: { sky: 0x0f1828, ground: 0x0a0e14, sun: 0x6d8cc4, sunInt: 0.35, hemiInt: 0.3, fog: 0x0d1522, fogDens: 0.022 },
 });
@@ -504,21 +504,36 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
     const targetFogDens = weatherOv ? weatherOv.fogDens : base.fogDens;
 
     currentSkyState.sky = lerpRgbHex(currentSkyState.sky, base.sky, alpha);
+    currentSkyState.ground = lerpRgbHex(currentSkyState.ground ?? base.ground, base.ground, alpha);
     currentSkyState.sun = lerpRgbHex(currentSkyState.sun, base.sun, alpha);
     currentSkyState.sunInt = lerpNum(currentSkyState.sunInt, base.sunInt, alpha);
     currentSkyState.hemiInt = lerpNum(currentSkyState.hemiInt, base.hemiInt, alpha);
     currentFogState.color = lerpRgbHex(currentFogState.color, targetFogColor, alpha);
     currentFogState.density = lerpNum(currentFogState.density, targetFogDens, alpha);
 
-    // Apply to Three.js scene if available
-    const scene = worldRenderer?.getScene?.();
-    if (scene) {
-      if (scene.fog) {
-        scene.fog.color?.setHex?.(currentFogState.color);
-        scene.fog.density = currentFogState.density;
-      }
-      if (scene.background?.setHex) {
-        scene.background.setHex(currentSkyState.sky);
+    // Apply to Three.js scene via worldRenderer.setLighting when available
+    if (typeof worldRenderer?.setLighting === 'function') {
+      worldRenderer.setLighting({
+        sky: currentSkyState.sky,
+        ground: currentSkyState.ground,
+        sun: currentSkyState.sun,
+        sunInt: currentSkyState.sunInt,
+        hemiInt: currentSkyState.hemiInt,
+        fogColor: currentFogState.color,
+        fogDensity: currentFogState.density,
+      });
+    } else {
+      const scene = worldRenderer?.getScene?.();
+      if (scene) {
+        if (scene.fog) {
+          scene.fog.color?.setHex?.(currentFogState.color);
+          if (!worldRenderer?.isTopDownMode?.()) {
+            scene.fog.density = currentFogState.density;
+          }
+        }
+        if (scene.background?.setHex) {
+          scene.background.setHex(currentSkyState.sky);
+        }
       }
     }
   }

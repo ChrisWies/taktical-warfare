@@ -16,6 +16,7 @@ import {
 } from '../config/balanceConfig.js';
 import { assetLoader as defaultAssetLoader } from '../core/assetLoader.js';
 import { TILE, TILE_PROPERTIES } from './arenaRegistry.js';
+import { getHexVerticesWorld } from './mazeGenerator.js';
 import { ATLAS_SLOTS, textureAtlas as defaultAtlas } from './textureAtlas.js';
 import {
   applyVeteranVisuals,
@@ -137,8 +138,9 @@ export function createWorldRenderer({
   let shadowsEnabled = USER_SETTINGS_DEFAULTS.graphics.shadows;
   let bloomEnabled = USER_SETTINGS_DEFAULTS.graphics.bloom;
   let screenShakeScale = USER_SETTINGS_DEFAULTS.graphics.screenShake;
-  const NORMAL_FOG_DENSITY = 0.014;
+  const NORMAL_FOG_DENSITY = 0.0055;
   const TOPDOWN_FOG_DENSITY = 0.0012;
+  let normalFogDensity = NORMAL_FOG_DENSITY;
   let lastViewportW = 0;
   let lastViewportH = 0;
   let lastDpr = 1;
@@ -150,6 +152,7 @@ export function createWorldRenderer({
   let arena = null;
   const chunkSize = PERF_CONFIG.chunkSize;
   let chunkRoot = null;
+  let hexRimLine = null;
   const chunks = new Map();
   let prototypeGeos = {};
   let solidAtlasMat = null;
@@ -414,6 +417,7 @@ export function createWorldRenderer({
 
     for (let z = z0; z < z1; z += 1) {
       for (let x = x0; x < x1; x += 1) {
+        if (arena.hexVoidMask?.[z]?.[x] === 1) continue;
         const t = arena.grid[z][x];
         const hasCeil = arena.ceilingMask?.[z]?.[x] === 1 || t === TILE.CEILING;
         if (hasCeil) buckets.ceiling.push([x + 0.5, 3.0, z + 0.5]);
@@ -589,6 +593,12 @@ export function createWorldRenderer({
       hemiLight.groundColor.set(pal.floor);
     }
 
+    if (hexRimLine) {
+      hexRimLine.geometry?.dispose?.();
+      hexRimLine.material?.dispose?.();
+      chunkRoot?.remove(hexRimLine);
+      hexRimLine = null;
+    }
     for (const ch of chunks.values()) disposeChunk(ch);
     chunks.clear();
     if (!chunkRoot) {
@@ -606,6 +616,15 @@ export function createWorldRenderer({
       for (let cx = 0; cx < cxCount; cx += 1) {
         rebuildChunk(cx, cz);
       }
+    }
+    if (arena.shape === 'hex' || arena.mode === 'hex' || arena.hexVoidMask) {
+      const verts = getHexVerticesWorld(arena.width, arena.height, 0.15);
+      const pts = verts.map((v) => new THREE.Vector3(v.x, 3.05, v.z));
+      const rimGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const rimMat = new THREE.LineBasicMaterial({ color: '#8CD4FA', transparent: true, opacity: 0.9 });
+      hexRimLine = new THREE.LineLoop(rimGeo, rimMat);
+      hexRimLine.name = 'tw_hex_rim';
+      chunkRoot.add(hexRimLine);
     }
     renderStats.totalChunks = chunks.size;
     rebuildStaticBeacons();
@@ -638,7 +657,32 @@ export function createWorldRenderer({
       for (const m of chunk.ceilingMeshes) m.visible = !topDownMode;
     }
     if (scene?.fog && 'density' in scene.fog) {
-      scene.fog.density = topDownMode ? TOPDOWN_FOG_DENSITY : NORMAL_FOG_DENSITY;
+      scene.fog.density = topDownMode ? TOPDOWN_FOG_DENSITY : normalFogDensity;
+    }
+  }
+
+  function setLighting(rig = {}) {
+    if (!scene) return;
+    if (hemiLight) {
+      if (rig.sky !== undefined) hemiLight.color.setHex(rig.sky);
+      if (rig.ground !== undefined) hemiLight.groundColor.setHex(rig.ground);
+      if (typeof rig.hemiInt === 'number') hemiLight.intensity = rig.hemiInt;
+    }
+    if (dirLight) {
+      if (rig.sun !== undefined) dirLight.color.setHex(rig.sun);
+      if (typeof rig.sunInt === 'number') dirLight.intensity = rig.sunInt;
+    }
+    if (rig.sky !== undefined && scene.background?.setHex) {
+      scene.background.setHex(rig.sky);
+    }
+    if (typeof rig.fogDensity === 'number') {
+      normalFogDensity = rig.fogDensity;
+    }
+    if (scene.fog) {
+      if (rig.fogColor !== undefined) scene.fog.color?.setHex?.(rig.fogColor);
+      if (!topDownMode && typeof rig.fogDensity === 'number') {
+        scene.fog.density = normalFogDensity;
+      }
     }
   }
 
@@ -1364,21 +1408,21 @@ export function createWorldRenderer({
     });
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color('#141922');
-    scene.fog = new THREE.FogExp2('#0f1620', NORMAL_FOG_DENSITY);
+    scene.background = new THREE.Color('#78B2DE');
+    scene.fog = new THREE.FogExp2('#89BEE6', NORMAL_FOG_DENSITY);
 
     const w = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
     const h = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
     camera = new THREE.PerspectiveCamera(72, Math.max(0.5, w / Math.max(1, h)), 0.1, 280);
     camera.rotation.order = 'YXZ';
 
-    // 3-stage lighting rig (02_SPEC §9)
-    hemiLight = new THREE.HemisphereLight(0x6b8aa8, 0x262d38, 1.0);
+    // 3-stage lighting rig (02_SPEC §9) — bright 12:00 daylight for light-blue surfaces
+    hemiLight = new THREE.HemisphereLight(0xa4d8fa, 0x6794ba, 1.15);
     scene.add(hemiLight);
-    dirLight = new THREE.DirectionalLight(0xfff1dc, 1.15);
+    dirLight = new THREE.DirectionalLight(0xfffaf0, 1.55);
     dirLight.position.set(22, 38, 18);
     scene.add(dirLight);
-    ambientLight = new THREE.AmbientLight(0x283444, 0.55);
+    ambientLight = new THREE.AmbientLight(0x6e9cc4, 0.72);
     scene.add(ambientLight);
 
     // Attempt WebGL2 renderer creation gracefully (never fail in headless Node or software fallback)
@@ -1509,6 +1553,12 @@ export function createWorldRenderer({
     }
     unitBuilders.dispose();
     propBuilders.dispose();
+    if (hexRimLine) {
+      hexRimLine.geometry?.dispose?.();
+      hexRimLine.material?.dispose?.();
+      chunkRoot?.remove(hexRimLine);
+      hexRimLine = null;
+    }
     for (const ch of chunks.values()) disposeChunk(ch);
     chunks.clear();
     for (const g of Object.values(prototypeGeos)) g?.dispose?.();
@@ -1560,6 +1610,8 @@ export function createWorldRenderer({
     loadArena,
     updateTile,
     setTopDownMode,
+    setLighting,
+    isTopDownMode: () => topDownMode,
     setCameraTransform,
     setSceneEntities,
     setGraphicsOptions,

@@ -40,10 +40,11 @@ export const ALL_UNIT_IDS = Object.freeze([
   'siege_tank',
 ]);
 export const CONTOUR_THRESHOLD_DEG = 25;
-export const CONTOUR_COLOR_HEX = '#11161D';
-export const ARMOR_SLATE_HEX = '#333E4D';
-export const FRAME_DARK_HEX = '#1D242E';
-export const WEAPON_METAL_HEX = '#181E26';
+export const CONTOUR_COLOR_HEX = '#1B334D';
+export const ARMOR_SLATE_HEX = '#7EC8F2';
+export const ARMOR_HIGHLIGHT_HEX = '#ADE0FC';
+export const FRAME_DARK_HEX = '#45769E';
+export const WEAPON_METAL_HEX = '#2E465E';
 export const CONTOUR_MAX_DIST_M = 35;
 
 const _sharedContourMat = new THREE.LineBasicMaterial({
@@ -169,11 +170,16 @@ export function createUnitMaterials({
 } = {}) {
   const accentHex = resolveTeamAccentColor(team, palette);
   const baseHex = camoColor || ARMOR_SLATE_HEX;
+  const highlightHex = camoColor || ARMOR_HIGHLIGHT_HEX;
   const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
   const useStandard = preset.material === 'MeshStandardMaterial';
 
   const armorOpts = {
     color: baseHex,
+    map: armorTexture ?? null,
+  };
+  const highlightOpts = {
+    color: highlightHex,
     map: armorTexture ?? null,
   };
   const accentOpts = {
@@ -182,12 +188,15 @@ export function createUnitMaterials({
   };
 
   let armorMat;
+  let armorHighlightMat;
   let accentMat;
   if (useStandard) {
     armorMat = new THREE.MeshStandardMaterial({ ...armorOpts, roughness: 0.72, metalness: 0.28 });
+    armorHighlightMat = new THREE.MeshStandardMaterial({ ...highlightOpts, roughness: 0.62, metalness: 0.22 });
     accentMat = new THREE.MeshStandardMaterial({ ...accentOpts, roughness: 0.55, metalness: 0.32 });
   } else {
     armorMat = new THREE.MeshLambertMaterial(armorOpts);
+    armorHighlightMat = new THREE.MeshLambertMaterial(highlightOpts);
     accentMat = new THREE.MeshLambertMaterial(accentOpts);
   }
 
@@ -196,14 +205,16 @@ export function createUnitMaterials({
 
   return {
     armorMat,
+    armorHighlightMat,
     accentMat,
     visorMat,
     coreMat,
     frameMat: _sharedFrameMat,
     weaponMat: _sharedWeaponMat,
     baseHex,
+    highlightHex,
     accentHex,
-    disposableMats: [armorMat, accentMat, visorMat, coreMat],
+    disposableMats: [armorMat, armorHighlightMat, accentMat, visorMat, coreMat],
   };
 }
 
@@ -347,7 +358,7 @@ function buildScoutUnit(mats, showContours) {
   // Head pivot + narrow angled helmet + wide visor + antenna
   pivots.headPivot.position.set(0, 0.62, -0.02);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.24, 0.24, 0.30, 0.72), mats.armorMat, root, {
+  addPart(pivots.headPivot, createWedgeGeometry(0.24, 0.24, 0.30, 0.72), mats.armorHighlightMat, root, {
     pos: [0, 0.12, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.BoxGeometry(0.22, 0.065, 0.05), mats.visorMat, root, {
@@ -425,7 +436,7 @@ function buildHunterUnit(mats, showContours) {
   // Angular tactical helmet
   pivots.headPivot.position.set(0, 0.70, 0);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.30, 0.28, 0.34, 0.78), mats.armorMat, root, {
+  addPart(pivots.headPivot, createWedgeGeometry(0.30, 0.28, 0.34, 0.78), mats.armorHighlightMat, root, {
     pos: [0, 0.14, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.BoxGeometry(0.26, 0.08, 0.05), mats.visorMat, root, {
@@ -498,7 +509,7 @@ function buildAegisUnit(mats, showContours) {
   // Heavy recessed armored head
   pivots.headPivot.position.set(0, 0.84, -0.02);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.34, 0.26, 0.34, 0.03), mats.armorMat, root, {
+  addPart(pivots.headPivot, createChamferedBoxGeometry(0.34, 0.26, 0.34, 0.03), mats.armorHighlightMat, root, {
     pos: [0, 0.12, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.BoxGeometry(0.28, 0.07, 0.05), mats.visorMat, root, {
@@ -596,7 +607,7 @@ function buildMuleUnit(mats, showContours) {
   }
 
   // Front angled cab + compact sensor eye
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.68, 0.26, 0.36, 0.62), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.68, 0.26, 0.36, 0.62), mats.armorHighlightMat, root, {
     pos: [0, 0.38, -0.38], showContours,
   });
   pivots.headPivot.position.set(0, 0.40, -0.54);
@@ -660,7 +671,7 @@ function buildMortarUnit(mats, showContours) {
   // Compact optical head
   pivots.headPivot.position.set(0, 0.56, -0.10);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.28, 0.20, 0.24, 0.02), mats.armorMat, root, {
+  addPart(pivots.headPivot, createChamferedBoxGeometry(0.28, 0.20, 0.24, 0.02), mats.armorHighlightMat, root, {
     pos: [0, 0.10, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.BoxGeometry(0.22, 0.06, 0.04), mats.visorMat, root, {
@@ -848,7 +859,7 @@ function buildEngiUnit(mats, showContours) {
   // Boxy sensor head
   pivots.headPivot.position.set(0, 0.66, 0);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.32, 0.26, 0.28, 0.02), mats.armorMat, root, {
+  addPart(pivots.headPivot, createChamferedBoxGeometry(0.32, 0.26, 0.28, 0.02), mats.armorHighlightMat, root, {
     pos: [0, 0.14, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.BoxGeometry(0.24, 0.09, 0.05), mats.visorMat, root, {
@@ -906,7 +917,7 @@ function buildGhostUnit(mats, showContours) {
   // Hooded head with narrow optical monocle visor
   pivots.headPivot.position.set(0, 0.64, -0.02);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.26, 0.26, 0.32, 0.58), mats.armorMat, root, {
+  addPart(pivots.headPivot, createWedgeGeometry(0.26, 0.26, 0.32, 0.58), mats.armorHighlightMat, root, {
     pos: [0, 0.12, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.CylinderGeometry(0.045, 0.045, 0.05, 8), mats.visorMat, root, {
@@ -972,7 +983,7 @@ function buildJuggernautUnit(mats, showContours) {
   // Armored recessed siege head
   pivots.headPivot.position.set(0, 1.08, -0.06);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.42, 0.28, 0.42, 0.03), mats.armorMat, root, {
+  addPart(pivots.headPivot, createChamferedBoxGeometry(0.42, 0.28, 0.42, 0.03), mats.armorHighlightMat, root, {
     pos: [0, 0.14, 0], showContours,
   });
   addPart(pivots.headPivot, new THREE.BoxGeometry(0.34, 0.08, 0.06), mats.visorMat, root, {
@@ -1046,7 +1057,7 @@ function buildMoleSapperUnit(mats, showContours) {
   root.add(pivots.bodyPivot);
 
   // Flat wedge hull + side tracks
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.76, 0.34, 1.06, 0.56), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.76, 0.34, 1.06, 0.56), mats.armorHighlightMat, root, {
     pos: [0, 0.18, 0.05], showContours,
   });
   for (const side of [-1, 1]) {
@@ -1091,7 +1102,7 @@ function buildSpotterDroneUnit(mats, showContours) {
   root.add(pivots.bodyPivot);
 
   // Central sensor dome & hull
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.28, 0.34, 0.18, 8), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.28, 0.34, 0.18, 8), mats.armorHighlightMat, root, {
     pos: [0, 0, 0], showContours,
   });
   addPart(pivots.bodyPivot, new THREE.SphereGeometry(0.18, 8, 6), mats.accentMat, root, {
@@ -1155,7 +1166,7 @@ function buildInterceptorDroneUnit(mats, showContours) {
   root.add(pivots.bodyPivot);
 
   // Sleek arrow fuselage
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.36, 0.18, 1.12, 0.32), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.36, 0.18, 1.12, 0.32), mats.armorHighlightMat, root, {
     pos: [0, 0, 0], showContours,
   });
   // Swept delta wings + 2 side thruster pods
@@ -1203,7 +1214,7 @@ function buildCargoDroneUnit(mats, showContours) {
   root.add(pivots.bodyPivot);
 
   // Heavy twin-boom cargo frame
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.92, 0.28, 1.18, 0.03), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.92, 0.28, 1.18, 0.03), mats.armorHighlightMat, root, {
     pos: [0, 0.10, 0], showContours,
   });
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.76, 0.12, 0.42, 0.02), mats.accentMat, root, {
@@ -1271,7 +1282,7 @@ function buildAwacsRoverUnit(mats, showContours) {
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.16, 0.56, 1.92, 0.045), mats.armorMat, root, {
     pos: [0, 0.30, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(1.06, 0.38, 0.64, 0.42), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.06, 0.38, 0.64, 0.42), mats.armorHighlightMat, root, {
     pos: [0, 0.58, -0.64], showContours,
   });
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.84, 0.16, 0.06), mats.visorMat, root, {
@@ -1347,7 +1358,7 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
   // Independent rotatable artillery turret
   pivots.turretPivot.position.set(0, 0.44, 0);
   pivots.bodyPivot.add(pivots.turretPivot);
-  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.96, 0.48, 1.12, 0.04), mats.armorMat, root, {
+  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.96, 0.48, 1.12, 0.04), mats.armorHighlightMat, root, {
     pos: [0, 0.22, 0.06], showContours,
   });
   addPart(pivots.turretPivot, createChamferedBoxGeometry(0.84, 0.16, 0.24, 0.02), mats.accentMat, root, {
@@ -1413,7 +1424,7 @@ function buildLightApcUnit(mats, showContours) {
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.24, 0.54, 2.24, 0.045), mats.armorMat, root, {
     pos: [0, 0.28, 0.06], showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(1.20, 0.44, 0.64, 0.35), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.20, 0.44, 0.64, 0.35), mats.armorHighlightMat, root, {
     pos: [0, 0.28, -1.16], showContours,
   });
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.76, 0.12, 0.06), mats.visorMat, root, {
@@ -1494,14 +1505,14 @@ function buildSiegeTankUnit(mats, showContours) {
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.36, 0.54, 2.38, 0.05), mats.armorMat, root, {
     pos: [0, 0.22, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(1.32, 0.40, 0.56, 0.38), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.32, 0.40, 0.56, 0.38), mats.armorHighlightMat, root, {
     pos: [0, 0.22, -1.26], showContours,
   });
 
   // Massive sloped independent turret
   pivots.turretPivot.position.set(0, 0.60, -0.06);
   pivots.bodyPivot.add(pivots.turretPivot);
-  addPart(pivots.turretPivot, createWedgeGeometry(1.26, 0.54, 1.46, 0.68), mats.armorMat, root, {
+  addPart(pivots.turretPivot, createWedgeGeometry(1.26, 0.54, 1.46, 0.68), mats.armorHighlightMat, root, {
     pos: [0, 0.26, 0.06], showContours,
   });
   addPart(pivots.turretPivot, createChamferedBoxGeometry(1.02, 0.12, 0.54, 0.02), mats.accentMat, root, {
@@ -1856,7 +1867,7 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     const isCloaked = Boolean(unitState.cloaked || unitState.stealthActive);
     if (isCloaked !== anim.cloaked) {
       anim.cloaked = isCloaked;
-      for (const m of [mats.armorMat, mats.accentMat]) {
+      for (const m of [mats.armorMat, mats.armorHighlightMat, mats.accentMat].filter(Boolean)) {
         m.transparent = isCloaked;
         m.opacity = isCloaked ? 0.25 : 1.0;
         m.needsUpdate = true;
@@ -1891,6 +1902,9 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     if (flashing !== anim.hitFlashing) {
       anim.hitFlashing = flashing;
       mats.armorMat.color.set(flashing ? '#ff5555' : (unitState.camoColor || mats.baseHex));
+      if (mats.armorHighlightMat) {
+        mats.armorHighlightMat.color.set(flashing ? '#ff7070' : (unitState.camoColor || ARMOR_HIGHLIGHT_HEX));
+      }
     }
   }
   if (mats?.visorMat) {

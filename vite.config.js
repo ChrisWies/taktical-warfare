@@ -10,7 +10,7 @@ const ICONS_DIR = path.resolve(PUBLIC_DIR, 'icons');
 const MODELS_DIR = path.resolve(PUBLIC_DIR, 'models');
 const SOUNDS_MANIFEST_PATH = path.resolve(SOUNDS_DIR, 'manifest.json');
 
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.wav']);
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.ogg', '.wav', '.m4a', '.webm']);
 const LOOP_AUDIO_KEYS = new Set([
   'menu_music',
   'ambient_music',
@@ -54,11 +54,11 @@ function scanSoundsManifest() {
     const ext = path.extname(entry.name).toLowerCase();
     if (!AUDIO_EXTENSIONS.has(ext)) continue;
 
-    const key = path.basename(entry.name, path.extname(entry.name));
+    const key = path.basename(entry.name, path.extname(entry.name)).toLowerCase();
     const prev = existing[key] && typeof existing[key] === 'object' ? existing[key] : {};
 
     manifest[key] = {
-      file: `/sounds/${entry.name}`,
+      file: `/sounds/${encodeURIComponent(entry.name)}`,
       start: typeof prev.start === 'number' ? prev.start : 0,
       duration: typeof prev.duration === 'number' ? prev.duration : null,
       volume: typeof prev.volume === 'number' ? prev.volume : 1.0,
