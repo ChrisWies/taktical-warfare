@@ -20,5 +20,5 @@
 - **P1 (12 PASS)**: `voxelDdaWeapons.test.js` (5 — Prefilter `>85%`, Voxel-DDA/Tile-Destruktion, 3x Ricochet/Self-Hit, Railgun/Dome/Aegis, Fallback & 5 Items), `arenaGenerator.test.js` (3 — `semi`/BFS, `Bunker-Hof` 11 Tiles, Atlas/Chunks/Dispose), `possessionController.test.js` (4 — 6-Slot/Timing/Hit-Cancel, Death/Eject/Re-Boot, 5 Befehle + Prio-5, 9-Modul-Contract).
 
 ## Artefakt & Nächste Phase
-- **ZIP**: `TACTICAL_WARFARE_v1.4-p1.zip` (Repo-Root + GitHub Release `v1.4.0-p1`, alle Quellen & Startdateien).
+- **ZIP**: `TACTICAL_WARFARE_v1.4-p1.zip` (Repo-Root auf `main`, alle Quellen & Startdateien).
 - **P2**: Zerstörbare `BREACH_WALL`, `JAMMER`, `MUD`/`ICE`, KI-Chip-Laufzeit + Web-Worker (`04_SPEC`), weitere Chassis & Gadgets (`DOME_SHIELD`-Deploy, `MINE_*`).
