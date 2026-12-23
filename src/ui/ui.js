@@ -20,16 +20,23 @@ import {
   getPowerBracket,
 } from '../config/balanceConfig.js';
 import { AI_DOCTRINES, CLUSTER_TEMPLATES } from '../gameplay/botManager.js';
+import { careerManager } from '../gameplay/careerManager.js';
+import {
+  CHALLENGES_CATALOG,
+  MISSIONS_CATALOG,
+  modeManager,
+} from '../gameplay/modeManager.js';
 import {
   HIGHLIGHT_PINS,
   REPLAY_SPEEDS,
   computeRadarDelta,
-  computeRadarMetrics,
   replayRecorder,
 } from '../gameplay/replayRecorder.js';
 import { editorSystem } from '../tools/editor.js';
+import { dispatchCard } from './dispatchCard.js';
 import { fieldManualModal } from './fieldManualModal.js';
 import { minimap } from './minimap.js';
+import { generateCoachTips, selectMvpAwards } from './mvpPodium.js';
 import { settingsModal } from './settingsModal.js';
 import { tooltipManager } from './tooltipManager.js';
 import { workshopView } from './workshopView.js';
@@ -179,9 +186,17 @@ export function createUiManager() {
   let intelDecrypted = false;
   let intelNotice = '';
   let soundsReloadNote = '';
-  let labTab = 'chronicle'; // chronicle | replay | radar | trophies
+  let labTab = 'chronicle'; // chronicle | replay | radar | roster | trophies
   let labLogFilter = 'ALL'; // ALL | VICTORY | DEFEAT
   let labExpandedIdx = 0;
+  let rosterFilter = 'ALL'; // ALL | ACTIVE | RESERVE | ACE_3
+  let rosterSortBy = 'KILLS';
+  let abCompareMode = 'BOT_VERSION'; // BOT_VERSION | TYPE_COMPARE | TEAM_COMPARE
+  let selectedMissionId = MISSIONS_CATALOG[0].id;
+  let selectedMissionCoop = false;
+  let selectedChallengeId = CHALLENGES_CATALOG[0].id;
+  let selectedCampaignId = 'camp_iron_front';
+  let postMatchSummary = null;
   let quickChatOpen = false;
   let spickOpen = false;
   let tabVisorOpen = false;
@@ -301,11 +316,38 @@ export function createUiManager() {
               </div>
             </div>
           ` : ''}
+          ${(() => {
+            const ac = meta.activeContracts ?? {};
+            const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
+            if (allContracts.length === 0) return '';
+            const today = new Date().toISOString().slice(0, 10);
+            const canReroll = ac.lastRerollDate !== today;
+            return `
+              <div class="tw-panel" style="margin-top:8px;padding:8px;background:rgba(13,17,23,0.78);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <strong style="font-size:11px;">TACTICAL_CONTRACTS (DAILY / WEEKLY)</strong>
+                  <span class="tw-badge is-info">${canReroll ? '1x REROLL FREI' : 'REROLL GENUTZT'}</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:4px;">
+                  ${allContracts.slice(0, 4).map((c) => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;">
+                      <span>${c.isWeekly ? '[W]' : '[D]'} ${c.label} (${c.progress}/${c.target}) · +${c.scrapReward}S</span>
+                      <div style="display:flex;gap:3px;">
+                        ${!c.isWeekly && canReroll && !c.completed ? `<button type="button" class="tw-btn" data-contract-reroll="${c.uid}" style="padding:2px 6px;font-size:10px;">↻</button>` : ''}
+                        ${c.completed && !c.claimed ? `<button type="button" class="tw-btn tw-btn-ok" data-contract-claim="${c.uid}" style="padding:2px 6px;font-size:10px;">EINLÖSEN</button>` : ''}
+                        ${c.claimed ? '<span class="tw-badge is-ok">✓</span>' : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `;
+          })()}
         </div>
 
         <div class="tw-hangar-stage-tag">
           <span class="tw-badge is-info">LIVE-3D-HANGAR // EINSATZBEREIT</span>
-          ${hangarPhotoMode ? '<span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span>' : ''}
+          ${hangarPhotoMode ? '<span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span> <button type="button" class="tw-btn tw-btn-gold" id="tw-hangar-snap">📷 FOTO (PNG)</button>' : ''}
         </div>
       </div>
 
@@ -358,6 +400,42 @@ export function createUiManager() {
           </div>
         `).join('')}
       </div>
+      ${selectedMode === 'missions_coop' ? (() => {
+        const ranks = getMeta().missionState?.missionRanks ?? {};
+        return `
+          <div class="tw-panel tw-card" style="margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <strong>7 EINSATZ-MISSIONEN &amp; HORDE_BASTION</strong>
+              <label style="font-size:12px;"><input type="checkbox" id="tw-mission-coop" ${selectedMissionCoop ? 'checked' : ''} /> 2-SPIELER-KOOP (Gegner-Budget 1.35x)</label>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${MISSIONS_CATALOG.map((m) => `
+                <button type="button" class="tw-tab-btn${selectedMissionId === m.id ? ' is-active' : ''}" data-select-mission="${m.id}">
+                  ${m.title} ${ranks[m.id] ? `[${ranks[m.id]}]` : ''}
+                </button>
+              `).join('')}
+              <button type="button" class="tw-tab-btn${selectedMissionId === 'horde_bastion' ? ' is-active' : ''}" data-select-mission="horde_bastion">HORDE_BASTION (5 Wellen)</button>
+            </div>
+          </div>
+        `;
+      })() : ''}
+      ${selectedMode === 'custom_campaign' ? `
+        <div class="tw-panel tw-card" style="margin-bottom:8px;">
+          <strong style="display:block;margin-bottom:6px;">HERAUSFORDERUNGEN (10) &amp; MINI-KAMPAGNEN</strong>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${CHALLENGES_CATALOG.map((c) => `
+              <button type="button" class="tw-tab-btn${selectedChallengeId === c.id ? ' is-active' : ''}" data-select-challenge="${c.id}">
+                ${c.title} (+${c.scrapReward}S)
+              </button>
+            `).join('')}
+            ${modeManager.getCampaignsCatalog().map((cp) => `
+              <button type="button" class="tw-tab-btn${selectedCampaignId === cp.id ? ' is-active' : ''}" data-select-campaign="${cp.id}">
+                Kampagne: ${cp.title}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
       <div class="tw-panel tw-card">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1053,10 +1131,61 @@ export function createUiManager() {
         </div>
         <div class="tw-tab-bar">
           <button type="button" class="tw-tab-btn${labTab === 'chronicle' ? ' is-active' : ''}" data-lab-tab="chronicle">BATTLE_LOG_CHRONICLE (${rawLogs.length}/100)</button>
+          <button type="button" class="tw-tab-btn${labTab === 'roster' ? ' is-active' : ''}" data-lab-tab="roster">LEISTUNGSREGISTER (UNIT_ROSTER)</button>
           <button type="button" class="tw-tab-btn${labTab === 'replay' ? ' is-active' : ''}" data-lab-tab="replay">FILM-REPLAY &amp; X-RAY (${replayList.length}/10)</button>
           <button type="button" class="tw-tab-btn${labTab === 'radar' ? ' is-active' : ''}" data-lab-tab="radar">4-ACHSEN-RADAR &amp; A/B-DELTA</button>
           <button type="button" class="tw-tab-btn${labTab === 'trophies' ? ' is-active' : ''}" data-lab-tab="trophies">RUHMESHALLE &amp; 12 TROPHÄEN</button>
         </div>
+        ${labTab === 'roster' ? (() => {
+          const perfRows = careerManager.getUnitPerformanceList({ filter: rosterFilter, sortBy: rosterSortBy });
+          const blueprints = meta.missionState?.capturedBlueprints ?? [];
+          return `
+            <div class="tw-card" style="margin-bottom:8px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${['ALL', 'ACTIVE', 'RESERVE', 'ACE_3'].map((f) => `<button type="button" class="tw-tab-btn${rosterFilter === f ? ' is-active' : ''}" data-roster-filter="${f}">${f}</button>`).join('')}
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span style="font-size:11px;">Sortieren:</span>
+                <select class="tw-select" id="tw-roster-sort">
+                  <option value="KILLS" ${rosterSortBy === 'KILLS' ? 'selected' : ''}>Kills</option>
+                  <option value="KD_RATIO" ${rosterSortBy === 'KD_RATIO' ? 'selected' : ''}>K/D-Ratio</option>
+                  <option value="DAMAGE" ${rosterSortBy === 'DAMAGE' ? 'selected' : ''}>Schaden verursacht</option>
+                  <option value="SUPPORT" ${rosterSortBy === 'SUPPORT' ? 'selected' : ''}>Support-Leistung</option>
+                  <option value="VETERAN_RANK" ${rosterSortBy === 'VETERAN_RANK' ? 'selected' : ''}>Veteranen-Rang</option>
+                  <option value="EGO_SHARE" ${rosterSortBy === 'EGO_SHARE' ? 'selected' : ''}>Einsatz-Ego-Anteil %</option>
+                  <option value="SURVIVED" ${rosterSortBy === 'SURVIVED' ? 'selected' : ''}>Überlebte Einsätze</option>
+                </select>
+                <button type="button" class="tw-btn tw-btn-gold" id="tw-blackbox-scan">BLACKBOX-SPIONAGE-SCAN</button>
+              </div>
+            </div>
+            ${perfRows.length === 0 ? '<div class="tw-card">Noch keine Einheiten-Statistiken aufgezeichnet. Starte ein Gefecht!</div>' : `
+              <table class="tw-table">
+                <thead><tr><th>Einheit</th><th>Chassis</th><th>Kills</th><th>Tode</th><th>Schaden</th><th>Support</th><th>Sterne</th><th>Ego %</th><th>Überlebt</th></tr></thead>
+                <tbody>
+                  ${perfRows.map((u) => `
+                    <tr>
+                      <td><strong>${u.name}</strong></td>
+                      <td>${u.chassisId}</td>
+                      <td>${u.kills}</td>
+                      <td>${u.deaths}</td>
+                      <td>${u.damageDealt}</td>
+                      <td>${u.supportDone}</td>
+                      <td>${'★'.repeat(u.veteranRank ?? 0)}${'☆'.repeat(Math.max(0, 3 - (u.veteranRank ?? 0)))}</td>
+                      <td>${u.egoSharePct ?? 0}%</td>
+                      <td>${u.matchesSurvived ?? 0}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            `}
+            ${blueprints.length > 0 ? `
+              <div class="tw-card" style="margin-top:8px;">
+                <strong>BLACKBOX_REVERSE_ENGINEERING (${blueprints.length} Vorlagen)</strong>
+                <div class="tw-card-desc">${blueprints[0].doctrine} (${blueprints[0].formation}): ${(blueprints[0].chips ?? []).join(' · ')}</div>
+              </div>
+            ` : ''}
+          `;
+        })() : ''}
         ${labTab === 'chronicle' ? `
           <div class="tw-card" style="margin-bottom:8px;display:flex;flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;">
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
@@ -1152,9 +1281,17 @@ export function createUiManager() {
           </div>
         ` : ''}
         ${labTab === 'radar' ? `
+          <div class="tw-card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="tw-tab-btn${abCompareMode === 'BOT_VERSION' ? ' is-active' : ''}" data-ab-mode="BOT_VERSION">Bot-Versionen</button>
+              <button type="button" class="tw-tab-btn${abCompareMode === 'TYPE_COMPARE' ? ' is-active' : ''}" data-ab-mode="TYPE_COMPARE">Typ-Vergleich</button>
+              <button type="button" class="tw-tab-btn${abCompareMode === 'TEAM_COMPARE' ? ' is-active' : ''}" data-ab-mode="TEAM_COMPARE">Team-Vergleich (.squad.json)</button>
+            </div>
+            ${rawLogs.length < 3 ? `<span class="tw-badge is-warn">⚠ wenig Daten (n=${rawLogs.length} &lt; 3 Läufe mit gleichem Seed)</span>` : `<span class="tw-badge is-ok">n=${rawLogs.length} Läufe</span>`}
+          </div>
           <div class="tw-grid-2">
             <div class="tw-card" style="display:flex;flex-direction:column;align-items:center;">
-              <strong>4-ACHSEN-RADAR-NETZ (BLAU = AKTUELL · GOLD = BASIS)</strong>
+              <strong>4-ACHSEN-RADAR-NETZ (${abCompareMode})</strong>
               ${buildRadarSvg(delta.a.axes, delta.b.axes)}
             </div>
             <div class="tw-card">
@@ -1642,8 +1779,36 @@ export function createUiManager() {
         drawPrepDeploymentCanvas(shellEl.querySelector('#tw-screen-panel'));
         return;
       }
-      if (e.target.id === 'tw-prep-launch' || e.target.id === 'tw-train-launch') {
-        ctxRef.onLoadArena?.(prepArenaId);
+      if (e.target.id === 'tw-prep-launch') {
+        if (ctxRef.onStartMode) {
+          const modeToStart = selectedMode === 'missions_coop'
+            ? (selectedMissionId === 'horde_bastion' ? 'horde_bastion' : 'mission')
+            : selectedMode === 'custom_campaign'
+              ? (selectedCampaignId ? 'campaign' : 'challenge')
+              : selectedMode;
+          ctxRef.onStartMode(modeToStart, {
+            arenaId: prepArenaId,
+            doctrineId: prepDoctrineId,
+            missionId: selectedMissionId,
+            coop: selectedMissionCoop,
+            challengeId: selectedChallengeId,
+            campaignId: selectedCampaignId,
+          });
+        } else {
+          ctxRef.onLoadArena?.(prepArenaId);
+        }
+        setScreen(3, 'combat');
+        return;
+      }
+      if (e.target.id === 'tw-train-launch') {
+        const focus = shellEl.querySelector('#tw-train-focus')?.value ?? 'BALANCED_SKIRMISH';
+        const size = parseInt(shellEl.querySelector('#tw-train-size')?.value ?? '60', 10);
+        const seed = parseInt(shellEl.querySelector('#tw-train-seed')?.value ?? '1337', 10);
+        if (ctxRef.onStartMode) {
+          ctxRef.onStartMode('training', { focus, size, seed });
+        } else {
+          ctxRef.onLoadArena?.(prepArenaId);
+        }
         setScreen(3, 'combat');
         return;
       }
@@ -1666,6 +1831,75 @@ export function createUiManager() {
           ctxRef.audioEngine?.play?.('empty_click');
         }
         renderPreBattlePrep(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      const rerollBtn = e.target.closest?.('[data-contract-reroll]');
+      if (rerollBtn) {
+        careerManager.rerollDailyContract(rerollBtn.getAttribute('data-contract-reroll'));
+        await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+        ctxRef.audioEngine?.play?.('ui_setting_tick');
+        renderLevel1();
+        return;
+      }
+      const claimBtn = e.target.closest?.('[data-contract-claim]');
+      if (claimBtn) {
+        careerManager.claimContract(claimBtn.getAttribute('data-contract-claim'));
+        await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+        ctxRef.audioEngine?.play?.('contract_complete_fanfare');
+        renderTopBar();
+        renderLevel1();
+        return;
+      }
+      const missionBtn = e.target.closest?.('[data-select-mission]');
+      if (missionBtn) {
+        selectedMissionId = missionBtn.getAttribute('data-select-mission');
+        renderBattleHub(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      const chalBtn = e.target.closest?.('[data-select-challenge]');
+      if (chalBtn) {
+        selectedChallengeId = chalBtn.getAttribute('data-select-challenge');
+        selectedCampaignId = '';
+        renderBattleHub(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      const campBtn = e.target.closest?.('[data-select-campaign]');
+      if (campBtn) {
+        selectedCampaignId = campBtn.getAttribute('data-select-campaign');
+        renderBattleHub(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      const rosterFilterBtn = e.target.closest?.('[data-roster-filter]');
+      if (rosterFilterBtn) {
+        rosterFilter = rosterFilterBtn.getAttribute('data-roster-filter');
+        renderLabPanel(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      if (e.target.id === 'tw-blackbox-scan') {
+        careerManager.scanBlackboxModule(prepDoctrineId);
+        await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+        ctxRef.audioEngine?.play?.('intel_decrypt_beep');
+        renderLabPanel(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      const abBtn = e.target.closest?.('[data-ab-mode]');
+      if (abBtn) {
+        abCompareMode = abBtn.getAttribute('data-ab-mode');
+        renderLabPanel(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      if (e.target.id === 'tw-hangar-snap') {
+        const vp = document.getElementById('tw-viewport');
+        if (vp?.toDataURL) {
+          const url = vp.toDataURL('image/png');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `TW_HANGAR_${Date.now()}.png`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          ctxRef.audioEngine?.play?.('shutter_snap');
+        }
         return;
       }
       if (e.target.id === 'tw-tool-settings') settingsModal.open('graphics');
@@ -1698,6 +1932,9 @@ export function createUiManager() {
         return;
       }
       if (e.target.id === 'tw-bootcamp-start') {
+        const ob = getMeta().onboardingState ?? {};
+        const nextStage = Math.min(10, (ob.bootcampCompleted ?? []).filter(Boolean).length + 1);
+        ctxRef.onStartMode?.('bootcamp', { stage: nextStage });
         setScreen(3, 'combat');
         return;
       }
@@ -1760,6 +1997,15 @@ export function createUiManager() {
       }
       if (e.target.id === 'tw-lobby-comms') {
         lobbyComms = e.target.value;
+        return;
+      }
+      if (e.target.id === 'tw-roster-sort') {
+        rosterSortBy = e.target.value;
+        renderLabPanel(shellEl.querySelector('#tw-screen-panel'));
+        return;
+      }
+      if (e.target.id === 'tw-mission-coop') {
+        selectedMissionCoop = Boolean(e.target.checked);
         return;
       }
       if (e.target.id === 'tw-league-file') {
@@ -1967,7 +2213,10 @@ export function createUiManager() {
         `;
       }
       if (currentLevel === 3 && envEl) {
+        const sess = modeManager.getActiveSession();
+        const modeTag = sess?.prompt ? `<span class="tw-badge is-ok">${sess.prompt.slice(0, 52)}</span>` : '';
         envEl.innerHTML = `
+          ${modeTag}
           <span class="tw-badge is-info">Uhr: ${ctx.clockLabel ?? '12:00'}</span>
           <span class="tw-badge is-warn">Wind: ${ctx.windLabel ?? '0.5 NO'}</span>
           <span class="tw-badge is-mark">Energie: ${Math.round(ctx.commandEnergy ?? 100)}</span>
@@ -1976,6 +2225,88 @@ export function createUiManager() {
       if (tabVisorOpen) {
         minimap.update(dt, { bots: ctx.bots ?? [], activeBotId: ctx.activeBotId ?? '' });
       }
+    },
+
+    showPostMatchSummary(summary, matchData = {}) {
+      postMatchSummary = summary;
+      if (typeof document === 'undefined') return;
+      const existing = document.getElementById('tw-post-match-modal');
+      if (existing) existing.remove();
+      const overlay = document.createElement('div');
+      overlay.id = 'tw-post-match-modal';
+      overlay.className = 'tw-modal-backdrop';
+      overlay.innerHTML = `
+        <div class="tw-panel tw-modal" style="max-width:760px;">
+          <div class="tw-panel-header">
+            <div class="tw-panel-title">GEFECHTS-ABSCHLUSS // ${summary?.outcome ?? 'VICTORY'} (${summary?.mode ?? 'solo_std'})</div>
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-pm-continue">WEITER</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <span class="tw-badge is-ok">+${summary?.scrapEarned ?? 0} SCRAP</span>
+            <span class="tw-badge is-info">+${summary?.xpEarned ?? 0} XP</span>
+            ${summary?.missionRank ? `<span class="tw-badge is-mark">RANG: ${summary.missionRank}</span>` : ''}
+            ${summary?.unlockedAllTech ? '<span class="tw-badge is-ok">ALLE 17 EINHEITEN &amp; 62 CHIPS FREIGESCHALTET!</span>' : ''}
+            ${summary?.blackbox ? `<span class="tw-badge is-mark">BLACKBOX: ${summary.blackbox.doctrine}</span>` : ''}
+          </div>
+          <div id="tw-pm-mvp-host"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+            <button type="button" class="tw-btn tw-btn-gold" id="tw-pm-dispatch">EINSATZ-BERICHT (PNG)</button>
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-pm-close">ZURÜCK ZUM HANGAR</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      const mvpHost = overlay.querySelector('#tw-pm-mvp-host');
+      if (mvpHost) {
+        const awards = selectMvpAwards(matchData.bots ?? []);
+        const tips = generateCoachTips({ ...(matchData.telemetry ?? {}), ...(matchData.matchResult ?? {}) });
+        mvpHost.innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;">
+            ${awards.map((entry) => `
+              <div class="tw-card" style="border-top:3px solid ${entry.award.color};padding:8px;">
+                <span class="tw-badge" style="color:${entry.award.color};">${entry.award.label}</span>
+                <div style="font-weight:bold;margin-top:4px;">${String(entry.unit?.name ?? entry.unit?.chassisId ?? 'BOT').toUpperCase()}</div>
+                <div class="tw-card-desc">${entry.metricLabel}</div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="tw-grid-2">
+            ${tips.map((tip) => `
+              <div class="tw-card"><strong>${tip.title}</strong><div class="tw-card-desc">${tip.body}</div></div>
+            `).join('')}
+          </div>
+        `;
+      }
+      const closeModal = () => {
+        overlay.remove();
+        setScreen(1, 'start');
+      };
+      overlay.querySelector('#tw-pm-continue')?.addEventListener('click', closeModal);
+      overlay.querySelector('#tw-pm-close')?.addEventListener('click', closeModal);
+      overlay.querySelector('#tw-pm-dispatch')?.addEventListener('click', () => {
+        const meta = getMeta();
+        dispatchCard.init({ state: ctxRef.state, audioEngine: ctxRef.audioEngine });
+        const card = dispatchCard.exportPng?.({
+          callsign: meta.commanderIdentity?.callsign ?? 'Commander',
+          friendTag: meta.commanderIdentity?.friendTag ?? '#0000',
+          rankId: meta.commanderProfile?.rankId ?? 1,
+          mode: summary?.mode ?? 'solo_std',
+          arenaId: matchData.arenaId ?? 'bunker_courtyard',
+          outcome: summary?.outcome ?? 'VICTORY',
+          durationSec: matchData.durationSec ?? 60,
+          kills: matchData.kills ?? 0,
+          damageDealt: matchData.damageDealt ?? 0,
+        });
+        if (card?.dataUrl) {
+          const a = document.createElement('a');
+          a.href = card.dataUrl;
+          a.download = card.filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+        ctxRef.audioEngine?.play?.('dispatch_card_stamp');
+      });
     },
 
     exportState() {

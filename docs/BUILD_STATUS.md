@@ -1,9 +1,9 @@
 # BUILD_STATUS.md — TACTICAL WARFARE (v1.4-final)
 
-- **Stand**: Phase **P3 (UI-Zentrale & Editoren)** abgeschlossen (aufbauend auf P0 + P1 + P2).
-- **Build & Tests**: `vite build` (v6.4.6) **PASS**; `node --test` **46/46 PASS** (`836ms`).
-- **Browser-Smoke**: **0 Console Errors / 0 Page Errors** (Headless Chrome + WebGL2/SwiftShader), Ebene 1 (`5` Haupt-Buttons), Ebene 2 (`10` Modus-Kacheln + 3-Spalten-Pre-Battle-Prep), Werkstatt + 3-Spalten-Chip-Editor (`62` Chips), 5-Tab-Settings (`5` Tabs), 6-Tab-Codex (`6` Tabs), 4 Editoren (`Test`/`Sektor`/`Arena`/`Campaign`), Ebene 3 Combat HUD + `TAB`-Visier OK.
-- **Contract**: Alle **32** Laufzeitmodule (10 P0 + 9 P1 + 5 P2 + 8 P3) exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
+- **Stand**: Phase **P4 (Spielmodi, Karriere & Replay)** abgeschlossen (aufbauend auf P0 + P1 + P2 + P3).
+- **Build & Tests**: `vite build` (v6.4.6) **PASS**; `node --test` **65/65 PASS** (`1.32s`).
+- **Browser-Smoke**: **0 Console Errors / 0 Page Errors** (Headless Chrome + WebGL2/SwiftShader), Ebene 1 (`5` Haupt-Buttons + `TACTICAL_CONTRACTS`), Ebene 2 (`10` Modus-Kacheln + 3-Spalten-Pre-Battle-Prep), Werkstatt + 3-Spalten-Chip-Editor (`62` Chips), 5-Tab-Settings (`5` Tabs), 6-Tab-Codex (`6` Tabs), 4 Editoren (`Test`/`Sektor`/`Arena`/`Campaign`), Ebene 3 Combat HUD + `TAB`-Visier OK.
+- **Contract**: Alle **34** Laufzeitmodule (10 P0 + 9 P1 + 5 P2 + 8 P3 + 2 P4) exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
 
 | Bereich | Datei(en) | Inhalt / Exportierte APIs |
 |---|---|---|

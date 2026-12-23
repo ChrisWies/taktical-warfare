@@ -16,10 +16,12 @@ import { assetLoader } from './core/assetLoader.js';
 import { eventBus } from './core/eventBus.js';
 import { keybindManager } from './core/keybindManager.js';
 import { state } from './core/state.js';
+import { botManager } from './gameplay/botManager.js';
+import { careerManager } from './gameplay/careerManager.js';
+import { commandPost } from './gameplay/commandPost.js';
 import { inputRouter } from './gameplay/inputRouter.js';
 import { itemsSystem } from './gameplay/items.js';
-import { botManager } from './gameplay/botManager.js';
-import { commandPost } from './gameplay/commandPost.js';
+import { modeManager } from './gameplay/modeManager.js';
 import { playerController } from './gameplay/playerController.js';
 import { possessionController } from './gameplay/possession.js';
 import { replayRecorder } from './gameplay/replayRecorder.js';
@@ -84,18 +86,21 @@ function createBotEntity({ id, name, chassisId, weaponId, team, ownerSlot, x, z,
   return bot;
 }
 
-function spawnMatchEntities(arena) {
+function spawnMatchEntities(arena, session = null) {
   const bots = [];
   const wrecks = [];
   const domes = [];
   const botMap = new Map();
 
-  // Friendly TEAM_BLUE starter squad (ownerSlot: 0)
-  for (let i = 0; i < STARTER_BOTS.length; i += 1) {
-    const template = STARTER_BOTS[i];
+  const blueTemplates = Array.isArray(session?.playerChassisList) && session.playerChassisList.length > 0
+    ? session.playerChassisList.map((cid, idx) => ({ chassisId: cid, name: `${cid.toUpperCase()} ${idx + 1}`, weaponId: null }))
+    : STARTER_BOTS;
+
+  for (let i = 0; i < blueTemplates.length; i += 1) {
+    const template = blueTemplates[i];
     const sp = arena.friendlySpawns?.[i] ?? {
-      x: arena.startZone.cx - 3 + i * 2.0,
-      z: arena.startZone.cz,
+      x: (arena.startZone?.cx ?? 10) - 4 + (i % 8) * 1.8,
+      z: (arena.startZone?.cz ?? 10) + Math.floor(i / 8) * 1.8,
       yaw: 0,
     };
     const bot = createBotEntity({
@@ -113,10 +118,19 @@ function spawnMatchEntities(arena) {
     botMap.set(bot.id, bot);
   }
 
-  // Opponent TEAM_RED test bots (ownerSlot: 2)
-  const enemyList = arena.enemySpawns ?? [];
-  for (let i = 0; i < enemyList.length; i += 1) {
-    const sp = enemyList[i];
+  const enemyTemplates = Array.isArray(session?.enemyChassisList) && session.enemyChassisList.length > 0
+    ? session.enemyChassisList.map((cid, i) => ({
+        chassisId: cid,
+        name: `Rot-${cid} ${i + 1}`,
+        weaponId: null,
+        x: arena.enemySpawns?.[i]?.x ?? (arena.width ? arena.width - 8 - (i % 8) * 1.8 : 28 - (i % 8) * 1.8),
+        z: arena.enemySpawns?.[i]?.z ?? (8 + Math.floor(i / 8) * 1.8),
+        yaw: arena.enemySpawns?.[i]?.yaw ?? Math.PI,
+      }))
+    : (arena.enemySpawns ?? []);
+
+  for (let i = 0; i < enemyTemplates.length; i += 1) {
+    const sp = enemyTemplates[i];
     const bot = createBotEntity({
       id: `red_${sp.chassisId}_${i}`,
       name: sp.name ?? `Rot-${sp.chassisId} ${i + 1}`,
@@ -207,10 +221,20 @@ async function bootstrap() {
     localSlot: 0,
   });
 
-  function loadArenaById(arenaId) {
-    currentArena = arenaRegistry.getArena(arenaId, { seed: 1337 });
+  modeManager.init({ state, eventBus });
+  careerManager.init({ state, eventBus });
+
+  function loadArenaById(arenaId, session = null) {
+    currentArena = arenaRegistry.getArena(arenaId, { seed: session?.seed ?? 1337 });
     worldRenderer.loadArena(currentArena);
-    environmentSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, season: environmentSystem.getSeason(), weather: environmentSystem.getWeather() });
+    environmentSystem.init({
+      eventBus,
+      worldRenderer,
+      textureAtlas,
+      arena: currentArena,
+      season: session?.season ?? environmentSystem.getSeason(),
+      weather: session?.weather ?? environmentSystem.getWeather(),
+    });
     itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
     weaponsSystem.setArena(currentArena);
     weaponsSystem.resetStats();
@@ -218,13 +242,24 @@ async function bootstrap() {
     sapperSystem.init({ eventBus, arena: currentArena });
     botManager.init({ eventBus, arena: currentArena });
     commandPost.init({ eventBus });
-    ({ bots, botMap, wrecks, domes } = spawnMatchEntities(currentArena));
+    ({ bots, botMap, wrecks, domes } = spawnMatchEntities(currentArena, session));
     possessionController.setArena(currentArena);
     possessionController.setBots(botMap);
-    possessionController.switchTo(bots[0].id, 0, { instant: true });
+    if (bots[0]) {
+      possessionController.switchTo(bots[0].id, 0, { instant: true });
+      playerController.setLookAngles(bots[0].yaw ?? 0, 0);
+    }
     playerController.setArena(currentArena);
-    playerController.setLookAngles(bots[0].yaw ?? 0, 0);
-    replayRecorder.startRecording({ arenaId: currentArena.id, title: `${currentArena.id} Gefecht` });
+    replayRecorder.startRecording({ arenaId: currentArena.id, title: `${currentArena.id} · ${session?.mode ?? 'Gefecht'}` });
+  }
+
+  function startModeSession(modeId, options = {}) {
+    const session = modeManager.startMode(modeId, options);
+    loadArenaById(session.arenaId ?? 'bunker_courtyard', session);
+    if (session.prompt) {
+      uiManager.showRadioLine(session.prompt);
+    }
+    return session;
   }
 
   combatHud.init({
@@ -259,6 +294,7 @@ async function bootstrap() {
     bots,
     onDownloadBytes: downloadBytes,
     onLoadArena: loadArenaById,
+    onStartMode: startModeSession,
     onTacticalAction: (action, payload) => {
       if (action === 'goCode') {
         commandPost.triggerGoCode?.(payload?.code ?? 'GO_A');
@@ -285,10 +321,54 @@ async function bootstrap() {
     },
   });
 
+  eventBus.on('MODE_MATCH_ENDED', async ({ session, outcome }) => {
+    const ws = weaponsSystem.getStats();
+    const savedReplay = replayRecorder.stopRecording();
+    const summary = careerManager.finalizeMatch({
+      mode: session?.mode ?? 'solo_std',
+      stage: session?.stage,
+      missionId: session?.missionId,
+      parTimeSec: session?.mission?.parTimeSec ?? 180,
+      missionScrap: session?.mission?.scrapReward ?? 160,
+      challengeScrap: session?.challenge?.scrapReward ?? 150,
+      wave: session?.wave ?? 1,
+      scrapMultiplier: session?.scrapMultiplier ?? 1,
+      outcome,
+      durationSec: session?.elapsedSec ?? matchTimeSec,
+      kills: ws.kills ?? 0,
+      deaths: ws.deaths ?? 0,
+      damageDealt: ws.damageDealt ?? 0,
+      accuracyPct: ws.shotsFired > 0 ? Math.round((ws.shotsHit / ws.shotsFired) * 100) : 0,
+      replayId: savedReplay?.id ?? null,
+      arenaId: currentArena.id,
+      unitStats: bots.filter((b) => b.team === 'TEAM_BLUE').map((b) => ({
+        id: b.id,
+        name: b.name,
+        chassisId: b.chassisId,
+        kills: b.kills ?? 0,
+        died: b.hp <= 0,
+        damageDealt: b.damageDealt ?? 0,
+      })),
+    });
+    await saveManager.saveProfile(state.getSlice('meta'));
+    uiManager.showPostMatchSummary(summary, {
+      telemetry: ws,
+      bots,
+      matchResult: { outcome, durationSec: session?.elapsedSec ?? matchTimeSec },
+      arenaId: currentArena.id,
+      durationSec: session?.elapsedSec ?? matchTimeSec,
+      kills: ws.kills ?? 0,
+      damageDealt: ws.damageDealt ?? 0,
+    });
+  });
+
   // Expose lightweight debug hook for automated smoke inspection
   if (typeof window !== 'undefined') {
     window.__TW_DEBUG__ = {
       loadArena: loadArenaById,
+      startMode: startModeSession,
+      modeManager,
+      careerManager,
       toggleStats: (flag) => combatHud.toggleStatsConsole(flag),
       toggleDevMode: () => devMode.toggle(),
       selectWeapon: (wId) => playerController.selectWeaponById(wId),
@@ -365,6 +445,7 @@ async function bootstrap() {
       });
 
       if (simDt > 0) {
+        modeManager.update(simDt, { bots });
         replayRecorder.recordFrame(matchTimeSec, bots);
       }
 
