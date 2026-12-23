@@ -142,3 +142,37 @@ test('WEGO mode locks real-time movement during PLANNING and flushes tabOrder ba
   router.dispose();
   bus.dispose();
 });
+
+test('setActiveContext(TAB_VISOR) clears transient movement, fire, ads, sprint, crouch, and jump inputs', () => {
+  const router = createInputRouter();
+  router.init({ netMode: 'OFFLINE', bindDomListeners: false });
+  router.setActiveContext('EGO');
+  router.setControlInput({
+    moveVec: [1, 1],
+    viewYawPitch: [0.8, -0.2],
+    sprint: true,
+    crouch: true,
+    jump: true,
+    fire: true,
+    ads: true,
+    reload: true,
+    interact: true,
+  });
+
+  router.setActiveContext('TAB_VISOR');
+  assert.equal(router.getActiveContext(), 'TAB_VISOR');
+  const cleared = router.stepFrame(1 / 60);
+  assert.deepEqual(cleared.moveVec, [0, 0]);
+  assert.equal(cleared.fire, false);
+  assert.equal(cleared.ads, false);
+  assert.equal(cleared.sprint, false);
+  assert.equal(cleared.crouch, false);
+  assert.equal(cleared.jump, false);
+  assert.equal(cleared.reload, false);
+  assert.equal(cleared.interact, false);
+  assert.deepEqual(cleared.viewYawPitch, [0.8, -0.2]);
+
+  router.setActiveContext('EGO');
+  assert.equal(router.getActiveContext(), 'EGO');
+  router.dispose();
+});

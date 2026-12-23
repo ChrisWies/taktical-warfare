@@ -250,6 +250,7 @@ async function bootstrap() {
       playerController.setLookAngles(bots[0].yaw ?? 0, 0);
     }
     playerController.setArena(currentArena);
+    uiManager.setBattleContext?.({ arena: currentArena, bots, activeBotId: bots[0]?.id ?? '' });
     replayRecorder.startRecording({ arenaId: currentArena.id, title: `${currentArena.id} · ${session?.mode ?? 'Gefecht'}` });
   }
 
@@ -265,10 +266,66 @@ async function bootstrap() {
   let hangarOrbit = false;
   let matchTimeSec = 0;
   let soloPaused = false;
+  let tabOpenedAtMs = 0;
+  let wasPointerLockedBeforeTab = false;
+
+  function syncCombatInputState() {
+    const visorOpen = Boolean(commandPost.isTabVisorOpen?.());
+    const quickChatOpen = Boolean(uiManager.isQuickChatOpen?.());
+    const inCombat = uiManager.getCurrentLevel?.() === 3;
+    const combatActive = inCombat && !visorOpen && !soloPaused && !quickChatOpen;
+    inputRouter.setActiveContext(visorOpen ? 'TAB_VISOR' : combatActive ? 'EGO' : 'MENU');
+    playerController.setInputSuppressed(!combatActive);
+    if (!combatActive && typeof document !== 'undefined' && document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // Ignore pointer lock exit errors.
+      }
+    }
+  }
+
+  function openTabVisor() {
+    if (uiManager.getCurrentLevel?.() !== 3 || soloPaused) return;
+    wasPointerLockedBeforeTab = Boolean(typeof document !== 'undefined' && document.pointerLockElement);
+    if (typeof document !== 'undefined' && document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // Ignore pointer lock exit errors.
+      }
+    }
+    tabOpenedAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    commandPost.setTabVisorOpen(true);
+    uiManager.setBattleContext?.({
+      arena: currentArena,
+      bots,
+      activeBotId: possessionController.getActive(0)?.id ?? '',
+    });
+    uiManager.setTabVisorOpen(true);
+    syncCombatInputState();
+  }
+
+  function closeTabVisor({ relock = true } = {}) {
+    commandPost.setTabVisorOpen(false);
+    uiManager.setTabVisorOpen(false);
+    syncCombatInputState();
+    if (relock && wasPointerLockedBeforeTab && uiManager.getCurrentLevel?.() === 3 && !soloPaused && canvas?.requestPointerLock) {
+      try {
+        const res = canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // Ignore rejected pointer lock requests without user gesture.
+      }
+    }
+    wasPointerLockedBeforeTab = false;
+  }
 
   function abortBattle() {
     soloPaused = false;
+    wasPointerLockedBeforeTab = false;
     if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
+    commandPost.setTabVisorOpen(false);
     if (typeof document !== 'undefined' && document.pointerLockElement) {
       document.exitPointerLock?.();
     }
@@ -276,6 +333,7 @@ async function bootstrap() {
     modeManager.abortMatch();
     uiManager.setTabVisorOpen(false);
     uiManager.setScreen(1);
+    syncCombatInputState();
     uiManager.showRadioLine('Gefecht abgebrochen — zurück im Hangar.');
   }
 
@@ -311,21 +369,58 @@ async function bootstrap() {
     onLoadArena: loadArenaById,
     onStartMode: startModeSession,
     onAbortBattle: abortBattle,
+    onScreenChange: () => syncCombatInputState(),
+    onOverlayStateChange: () => syncCombatInputState(),
+    onCloseTabVisor: () => closeTabVisor({ relock: true }),
     onTacticalAction: (action, payload) => {
-      if (action === 'goCode') {
-        commandPost.triggerGoCode?.(payload?.code ?? 'GO_A');
-        replayRecorder.recordEvent('GO_CODE', `Go-Code ${payload?.code ?? 'GO_A'} gezündet`, 'YELLOW');
-        uiManager.showRadioLine(`FUNK: ${payload?.code ?? 'GO_A'} gezündet!`);
+      if (action === 'clusterStance') {
+        const cl = payload?.clusterId ?? 'ALPHA';
+        const st = payload?.stance ?? 'VORSTOSS';
+        for (const b of bots) {
+          if (b.team === 'TEAM_BLUE' && b.hp > 0) b.stance = st;
+        }
+        uiManager.showRadioLine(`FUNK: Cluster ${cl} -> ${st}`);
+      } else if (action === 'goCode') {
+        const code = payload?.code ?? 'GO_A';
+        commandPost.issueGoCode?.(null, code, environmentSystem);
+        replayRecorder.recordEvent('GO_CODE', `Go-Code ${code} gezündet`, 'YELLOW');
+        uiManager.showRadioLine(`FUNK: ${code} gezündet!`);
       } else if (action === 'ceasefire') {
         if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
         else commandPost.requestCeasefire('TEAM_BLUE', 'Commander');
       } else if (action === 'chipOverride') {
-        uiManager.showRadioLine(`FUNK: LIVE-CHIP-OVERRIDE ${payload?.actionId ?? 'A_FLANK'} aktiv`);
+        const chipId = payload?.actionId ?? 'A_FLANK';
+        const activeAlly = bots.find((b) => b.team === 'TEAM_BLUE' && b.hp > 0);
+        if (activeAlly) {
+          commandPost.injectLiveChipOverride?.(activeAlly, chipId, environmentSystem);
+        }
+        for (const b of bots) {
+          if (b.team === 'TEAM_BLUE' && b.hp > 0) {
+            b.overrideChipSlot = { chipId, conditions: [] };
+            b.overrideExpiresAt = matchTimeSec + 12.0;
+          }
+        }
+        uiManager.showRadioLine(`FUNK: LIVE-CHIP-OVERRIDE ${chipId} aktiv (12s)`);
+      } else if (action === 'ghostPing') {
+        const target = possessionController.getActive(0) ?? bots[0];
+        if (target) commandPost.sendGhostPing?.(target.x, target.z, environmentSystem);
+        uiManager.showRadioLine('FUNK: GEISTER-PING gesendet');
       } else if (action === 'cargoDrone') {
         replayRecorder.recordEvent('SUPPLY_DROP', 'CARGO_DRONE angefordert', 'BLUE');
         uiManager.showRadioLine(`FUNK: CARGO_DRONE (${payload?.lowFlight ? 'Tiefflug' : 'Hochflug'}) unterwegs`);
       } else if (action === 'reconSweep') {
         uiManager.showRadioLine('FUNK: RECON_SWEEP über Zielkorridor');
+      } else if (action === 'towRecover') {
+        uiManager.showRadioLine('FUNK: BERGUNG / ABSCHLEPPEN zugewiesen');
+      } else if (action === 'waypoint' && payload) {
+        const wx = Math.round(payload.x ?? 0);
+        const wz = Math.round(payload.z ?? 0);
+        for (const b of bots) {
+          if (b.team === 'TEAM_BLUE' && b.hp > 0) {
+            b.goal = { x: payload.x, z: payload.z };
+          }
+        }
+        uiManager.showRadioLine(`FUNK: Wegpunkt (${wx}, ${wz}) gesetzt`);
       }
     },
     onSetHangarMode: (flag) => {
@@ -334,8 +429,10 @@ async function bootstrap() {
     },
     onPauseSolo: (flag) => {
       soloPaused = Boolean(flag);
+      syncCombatInputState();
     },
   });
+  syncCombatInputState();
 
   eventBus.on('MODE_MATCH_ENDED', async ({ session, outcome }) => {
     const ws = weaponsSystem.getStats();
@@ -399,23 +496,43 @@ async function bootstrap() {
     };
 
     window.addEventListener('keydown', (evt) => {
+      const targetTag = (evt.target?.tagName || '').toUpperCase();
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT') return;
       if (evt.code === 'KeyN' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
         audioEngine.toggleMute();
       }
       if (evt.code === 'Tab') {
+        if (uiManager.getCurrentLevel?.() !== 3 || soloPaused) return;
         evt.preventDefault();
-        commandPost.setTabVisorOpen(true);
-        uiManager.setTabVisorOpen(true);
+        if (evt.repeat) return;
+        if (!commandPost.isTabVisorOpen()) openTabVisor();
+        else closeTabVisor({ relock: true });
+        return;
       }
-      if (evt.code === 'KeyP' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
+      if (commandPost.isTabVisorOpen() && (evt.code === 'Digit1' || evt.code === 'Digit2' || evt.code === 'Digit3')) {
+        evt.preventDefault();
+        const code = evt.code === 'Digit1' ? 'GO_A' : evt.code === 'Digit2' ? 'GO_B' : 'GO_C';
+        commandPost.issueGoCode?.(null, code, environmentSystem);
+        replayRecorder.recordEvent('GO_CODE', `Go-Code ${code} gezündet`, 'YELLOW');
+        uiManager.showRadioLine(`FUNK: ${code} gezündet!`);
+        return;
+      }
+      if (evt.code === 'KeyP' && !evt.ctrlKey && !evt.metaKey && !evt.altKey && uiManager.getCurrentLevel?.() === 3) {
         if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
         else commandPost.requestCeasefire('TEAM_BLUE', 'Commander');
       }
     });
     window.addEventListener('keyup', (evt) => {
-      if (evt.code === 'Tab') {
-        commandPost.setTabVisorOpen(false);
-        uiManager.setTabVisorOpen(false);
+      if (evt.code === 'Tab' && commandPost.isTabVisorOpen()) {
+        const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (nowMs - tabOpenedAtMs >= 260) {
+          closeTabVisor({ relock: true });
+        }
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (commandPost.isTabVisorOpen()) {
+        closeTabVisor({ relock: false });
       }
     });
 

@@ -5,17 +5,27 @@ import path from 'node:path';
 
 import { CHIP_IDS, OVERCLOCK_SYNERGIES } from '../src/config/balanceConfig.js';
 import {
+  addChipToPriorityRow,
   analyzeChipStack,
   BATTLEPLAN_TEMPLATES,
   battleplanChoreographer,
   CHIP_ERROR_BADGES,
   CHIP_ICON_PATHS,
   chipEditor,
+  clearPriorityRow,
   computeGhostPath6s,
+  countRowChips,
   detectActiveOverclock,
   getChipIconSvg,
   getChipParamDefs,
+  getRowEntries,
   hasClusterCycle,
+  MAX_CHIPS_PER_ROW,
+  moveChipToPriorityRow,
+  normalizeBotChipStack,
+  PRIORITY_ROWS,
+  removeChipFromStack,
+  swapPriorityRows,
 } from '../src/ui/chipEditor.js';
 
 test('chips-sprite.svg and getChipIconSvg provide 62 unique crisp vector icons for all CHIP_IDS', () => {
@@ -148,4 +158,89 @@ test('battleplanChoreographer satisfies Module Contract, templates, cycle blocke
 
   battleplanChoreographer.importState(st);
   battleplanChoreographer.dispose();
+});
+
+test('5 fixed priority rows support multiple chips per row, condition auto-attach, single removal, swap, move & legacy normalization', () => {
+  assert.deepEqual(PRIORITY_ROWS.map((r) => r.prio), [5, 4, 3, 2, 1]);
+  assert.equal(PRIORITY_ROWS.length, 5);
+  assert.ok(MAX_CHIPS_PER_ROW >= 4);
+
+  // Add multiple chips (sensor + condition + action + funk) into PRIO 5
+  const bot = { id: 'b1', chassisId: 'hunter', veteranStars: 3, chipStack: [] };
+  assert.equal(addChipToPriorityRow(bot, 'S_HP', 'PRIO_5').ok, true);
+  assert.equal(addChipToPriorityRow(bot, 'C_HP_BELOW', 'PRIO_5').ok, true); // added BEFORE action!
+  assert.equal(addChipToPriorityRow(bot, 'A_RETREAT', 'PRIO_5').ok, true); // auto-adopts C_HP_BELOW!
+  assert.equal(addChipToPriorityRow(bot, 'F_DISTRESS_BEACON', 'PRIO_5').ok, true);
+
+  assert.equal(countRowChips(bot.chipStack, 'PRIO_5'), 4);
+  const p5Entries = getRowEntries(bot.chipStack, 'PRIO_5');
+  assert.equal(p5Entries.length, 3); // S_HP, A_RETREAT (with C_HP_BELOW attached), F_DISTRESS_BEACON
+  const retreatEntry = p5Entries.find((e) => e.slot.chipId === 'A_RETREAT');
+  assert.ok(retreatEntry, 'A_RETREAT should be present in PRIO_5');
+  assert.deepEqual(retreatEntry.slot.conditions, ['C_HP_BELOW']);
+  assert.equal(retreatEntry.slot.prio, 5);
+
+  // Duplicate in same row blocked
+  assert.equal(addChipToPriorityRow(bot, 'S_HP', 'PRIO_5').reason, 'duplicate_in_row');
+
+  // Adding chips to PRIO 4..1 never spawns extra priority rows beyond 5
+  assert.equal(addChipToPriorityRow(bot, 'A_FIRE', 'PRIO_4').ok, true);
+  assert.equal(addChipToPriorityRow(bot, 'A_MOVE', 'PRIO_3').ok, true);
+  assert.equal(addChipToPriorityRow(bot, 'A_HEAL', 'PRIO_2').ok, true);
+  assert.equal(addChipToPriorityRow(bot, 'A_WAIT', 'PRIO_1').ok, true);
+  const distinctPrios = new Set(bot.chipStack.filter((s) => !s.isAceReserve).map((s) => s.prio));
+  assert.deepEqual([...distinctPrios].sort((a, b) => b - a), [5, 4, 3, 2, 1]);
+
+  // Removing ONE chip preserves all remaining chips in the row and keeps the condition in the row
+  const retreatIdx = bot.chipStack.findIndex((s) => s.chipId === 'A_RETREAT');
+  assert.equal(removeChipFromStack(bot, retreatIdx).ok, true);
+  const p5AfterDel = getRowEntries(bot.chipStack, 'PRIO_5');
+  assert.ok(p5AfterDel.some((e) => e.slot.chipId === 'S_HP'));
+  const beaconAfterDel = p5AfterDel.find((e) => e.slot.chipId === 'F_DISTRESS_BEACON');
+  assert.ok(beaconAfterDel);
+  assert.deepEqual(beaconAfterDel.slot.conditions, ['C_HP_BELOW']);
+
+  // Removing just the attached condition leaves the owner chip intact
+  const beaconIdx = bot.chipStack.findIndex((s) => s.chipId === 'F_DISTRESS_BEACON');
+  assert.equal(removeChipFromStack(bot, beaconIdx, 0).ok, true);
+  assert.equal(bot.chipStack[beaconIdx].chipId, 'F_DISTRESS_BEACON');
+  assert.deepEqual(bot.chipStack[beaconIdx].conditions, []);
+
+  // Move chip from PRIO 4 -> PRIO 5 keeping params
+  const fireIdx = bot.chipStack.findIndex((s) => s.chipId === 'A_FIRE');
+  bot.chipStack[fireIdx].params = { mode: 'Sperrfeuer' };
+  const moveRes = moveChipToPriorityRow(bot, fireIdx, null, 'PRIO_5');
+  assert.equal(moveRes.ok, true);
+  assert.equal(bot.chipStack[moveRes.slotIdx].prio, 5);
+  assert.equal(bot.chipStack[moveRes.slotIdx].params.mode, 'Sperrfeuer');
+
+  // Swap PRIO 5 <-> PRIO 4
+  assert.equal(swapPriorityRows(bot, 5, 4), true);
+  assert.equal(countRowChips(bot.chipStack, 'PRIO_5'), 0);
+  assert.equal(countRowChips(bot.chipStack, 'PRIO_4'), 3);
+
+  // Clear PRIO 4 leaves other rows intact
+  assert.equal(clearPriorityRow(bot, 'PRIO_4').ok, true);
+  assert.equal(countRowChips(bot.chipStack, 'PRIO_4'), 0);
+  assert.equal(countRowChips(bot.chipStack, 'PRIO_3'), 1);
+
+  // Legacy >5-item untagged chipStack normalizes strictly into prio 5..1
+  const legacyBot = {
+    id: 'leg',
+    chipStack: [
+      { chipId: 'S_RADAR' },
+      { chipId: 'A_FIRE' },
+      { chipId: 'A_FLANK' },
+      { chipId: 'A_COVER' },
+      { chipId: 'A_MOVE' },
+      { chipId: 'A_WAIT' },
+      { chipId: 'F_REPORT' },
+    ],
+  };
+  normalizeBotChipStack(legacyBot);
+  assert.deepEqual(
+    legacyBot.chipStack.map((s) => s.prio),
+    [5, 4, 3, 2, 1, 1, 1],
+  );
+  assert.ok(legacyBot.chipStack.every((s) => s.prio >= 1 && s.prio <= 5));
 });

@@ -411,6 +411,7 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
 
       const sensorCtx = buildSensorContext(bot, allBots, ctx);
       const ammoRatio = bot.ammoRatio ?? 1;
+      const botChips = Array.isArray(bot.chips) && bot.chips.length > 0 ? bot.chips : (bot.chipStack ?? []);
       const unitView = {
         id: bot.id,
         chassisId: bot.chassisId,
@@ -420,7 +421,7 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
         shieldActive: Boolean(bot.aegisShieldActive || (bot.shieldHits ?? 0) > 0),
         roe: bot.roe ?? 'FEUER_FREI',
         rank: bot.fragCount ?? 0,
-        chips: bot.chips ?? [],
+        chips: botChips,
         overrideChipSlot: bot.overrideChipSlot,
         overrideExpiresAt: bot.overrideExpiresAt,
         lastFiredChipId: bot.lastFiredChipId,
@@ -431,7 +432,15 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
       const intent = evaluateUnitChips(unitView, sensorCtx, simTime);
 
       // Overclock synergy check (+10%)
-      const chipIds = (bot.chips ?? []).map((c) => c.chipId);
+      const chipIds = [];
+      for (const c of botChips) {
+        if (c?.chipId) chipIds.push(c.chipId);
+        if (Array.isArray(c?.conditions)) {
+          for (const cid of c.conditions) {
+            if (cid) chipIds.push(cid);
+          }
+        }
+      }
       const syn = checkOverclockSynergy(chipIds);
       if (syn.active) {
         intent.overclockBonus = syn.bonus;
@@ -481,13 +490,14 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
       snap[off + 6] = b.ammoRatio ?? 1;
       snap[off + 7] = b.isBurrowed ? 1 : 0;
       snap[off + 8] = sensorCtx.sightRange;
+      const botChips = Array.isArray(b.chips) && b.chips.length > 0 ? b.chips : (b.chipStack ?? []);
       unitsPayload.push({
         id: b.id,
         chassisId: b.chassisId,
         x: b.x,
         z: b.z,
         roe: b.roe ?? 'FEUER_FREI',
-        chips: b.chips ?? [],
+        chips: botChips,
         sensorCtx,
         goalX: b.goal?.x ?? sensorCtx.nearestEnemyX,
         goalZ: b.goal?.z ?? sensorCtx.nearestEnemyZ,

@@ -1366,7 +1366,17 @@ export function createUiManager() {
       shellEl.hidden = true;
       if (hudRoot) hudRoot.hidden = false;
       ctxRef.onSetHangarMode?.(false);
+      ctxRef.onScreenChange?.(level, subScreen);
       return;
+    }
+
+    if (tabVisorOpen) {
+      tabVisorOpen = false;
+      if (visorEl) visorEl.hidden = true;
+    }
+    if (quickChatOpen) {
+      quickChatOpen = false;
+      if (quickChatEl) quickChatEl.hidden = true;
     }
 
     shellEl.hidden = false;
@@ -1409,6 +1419,7 @@ export function createUiManager() {
       } else if (subScreen === 'lab') renderLabPanel(panelEl);
       else if (subScreen === 'import_export') renderImportExportPanel(panelEl);
     }
+    ctxRef.onScreenChange?.(level, subScreen);
   }
 
   function ensureShellDom() {
@@ -1481,6 +1492,7 @@ export function createUiManager() {
         }
         quickChatOpen = false;
         quickChatEl.hidden = true;
+        ctxRef.onOverlayStateChange?.();
       });
       document.body.appendChild(quickChatEl);
     }
@@ -1498,6 +1510,23 @@ export function createUiManager() {
     }
   }
 
+  function mountVisorMinimap() {
+    if (!visorEl) return;
+    const c = visorEl.querySelector('#tw-visor-minimap');
+    if (c && ctxRef.currentArena) {
+      minimap.init({
+        canvas: c,
+        arena: ctxRef.currentArena,
+        onMapClick: (worldPos) => {
+          minimap.addPing(worldPos.x, worldPos.z, 'WAYPOINT');
+          ctxRef.audioEngine?.play?.('smart_ping_chirp');
+          ctxRef.onTacticalAction?.('waypoint', worldPos);
+        },
+      });
+      minimap.render({ bots: ctxRef.bots ?? [], activeBotId: ctxRef.activeBotId ?? '' });
+    }
+  }
+
   function renderTabVisor() {
     if (!visorEl) return;
     const m = String(Math.floor(visorMatchTimeSec / 60)).padStart(2, '0');
@@ -1507,10 +1536,12 @@ export function createUiManager() {
       <div class="tw-modal-box tw-panel tw-visor-frame">
         <div class="tw-panel-header">
           <div class="tw-panel-title">TAKTIK-VISIER [TAB] // SQUAD-KOORDINATION</div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span class="tw-badge is-ok">MAUS ENTSPERRT</span>
             <span class="tw-badge is-info" id="tw-visor-clock">MATCH-ZEIT: ${m}:${s}</span>
             <span class="tw-badge is-mark" id="tw-visor-energy">FUNK-ENERGIE: ${Math.round(visorFunkEnergy)}/100</span>
             <span class="tw-badge is-ok">TEAM-HP: 88%</span>
+            <button type="button" class="tw-btn" id="tw-visor-close">[SCHLIESSEN · TAB]</button>
           </div>
         </div>
         <div class="tw-visor-grid">
@@ -1542,7 +1573,7 @@ export function createUiManager() {
               <span class="tw-badge is-ok">[F]-UPLINK: 0.0s</span>
             </div>
             <canvas id="tw-visor-minimap" width="420" height="310" style="border:1px solid rgba(0,216,255,0.4);background:#090d12;"></canvas>
-            <div class="tw-card-desc">LMB: Wegpunkt / SMART_PING · RMB-Ziehen: TACTICAL_SKETCH_PEN (6.0s Allianz-Skizze)</div>
+            <div class="tw-card-desc">LMB: Wegpunkt / SMART_PING · RMB-Ziehen: TACTICAL_SKETCH_PEN (6.0s Allianz-Skizze) · ESC/TAB: Schließen</div>
           </div>
         </div>
         <div class="tw-visor-actionbar">
@@ -1562,12 +1593,24 @@ export function createUiManager() {
         </div>
       </div>
     `;
+    mountVisorMinimap();
   }
 
   function bindVisorEvents() {
     if (!visorEl || visorEl.__twVisorBound) return;
     visorEl.__twVisorBound = true;
+    visorEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+    visorEl.addEventListener('mouseup', (e) => {
+      e.stopPropagation();
+    });
     visorEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target.closest?.('#tw-visor-close')) {
+        ctxRef.onCloseTabVisor?.();
+        return;
+      }
       const stBtn = e.target.closest?.('[data-cluster-stance]');
       if (stBtn) {
         const cl = stBtn.getAttribute('data-cluster-id');
@@ -1575,8 +1618,6 @@ export function createUiManager() {
         visorClusterStances[cl] = st;
         ctxRef.onTacticalAction?.('clusterStance', { clusterId: cl, stance: st });
         renderTabVisor();
-        const c = visorEl.querySelector('#tw-visor-minimap');
-        if (c && ctxRef.currentArena) minimap.init({ canvas: c, arena: ctxRef.currentArena });
         return;
       }
       const goBtn = e.target.closest?.('[data-gocode]');
@@ -1595,29 +1636,29 @@ export function createUiManager() {
         renderTabVisor();
         return;
       }
-      if (e.target.id === 'tw-visor-cargo') {
+      if (e.target.closest?.('#tw-visor-cargo')) {
         visorLowFlight = !visorLowFlight;
         ctxRef.onTacticalAction?.('cargoDrone', { lowFlight: visorLowFlight });
         renderTabVisor();
         return;
       }
-      if (e.target.id === 'tw-visor-ghostping') {
+      if (e.target.closest?.('#tw-visor-ghostping')) {
         visorFunkEnergy = Math.max(0, visorFunkEnergy - 25);
         ctxRef.onTacticalAction?.('ghostPing', {});
         renderTabVisor();
         return;
       }
-      if (e.target.id === 'tw-visor-recon') {
+      if (e.target.closest?.('#tw-visor-recon')) {
         visorFunkEnergy = Math.max(0, visorFunkEnergy - 60);
         ctxRef.onTacticalAction?.('reconSweep', {});
         renderTabVisor();
         return;
       }
-      if (e.target.id === 'tw-visor-tow') {
+      if (e.target.closest?.('#tw-visor-tow')) {
         ctxRef.onTacticalAction?.('towRecover', {});
         return;
       }
-      if (e.target.id === 'tw-visor-ceasefire') {
+      if (e.target.closest?.('#tw-visor-ceasefire')) {
         ctxRef.onTacticalAction?.('ceasefire', {});
       }
     });
@@ -2094,15 +2135,30 @@ export function createUiManager() {
       if (evt.code === 'KeyV' && !evt.ctrlKey && !evt.metaKey && currentLevel === 3) {
         quickChatOpen = !quickChatOpen;
         if (quickChatEl) quickChatEl.hidden = !quickChatOpen;
+        ctxRef.onOverlayStateChange?.();
         return;
       }
       if (evt.code === 'Escape') {
         if (fieldManualModal.isOpen()) {
           fieldManualModal.close();
+          ctxRef.onOverlayStateChange?.();
           return;
         }
         if (settingsModal.isOpen()) {
           settingsModal.close();
+          ctxRef.onOverlayStateChange?.();
+          return;
+        }
+        if (tabVisorOpen) {
+          evt.preventDefault();
+          ctxRef.onCloseTabVisor?.();
+          return;
+        }
+        if (quickChatOpen) {
+          evt.preventDefault();
+          quickChatOpen = false;
+          if (quickChatEl) quickChatEl.hidden = true;
+          ctxRef.onOverlayStateChange?.();
           return;
         }
         if (currentLevel === 3) {
@@ -2161,18 +2217,23 @@ export function createUiManager() {
     setScreen,
     getCurrentLevel: () => currentLevel,
     getCurrentSubScreen: () => currentSubScreen,
+    isTabVisorOpen: () => tabVisorOpen,
+    isQuickChatOpen: () => quickChatOpen,
+
+    setBattleContext({ arena, bots, activeBotId } = {}) {
+      if (arena !== undefined) ctxRef.currentArena = arena;
+      if (bots !== undefined) ctxRef.bots = bots;
+      if (activeBotId !== undefined) ctxRef.activeBotId = activeBotId;
+    },
 
     setTabVisorOpen(isOpen) {
-      tabVisorOpen = Boolean(isOpen);
+      const nextOpen = Boolean(isOpen);
+      const wasOpen = tabVisorOpen;
+      tabVisorOpen = nextOpen;
       if (visorEl) {
         visorEl.hidden = !tabVisorOpen;
-        if (tabVisorOpen) {
+        if (tabVisorOpen && !wasOpen) {
           renderTabVisor();
-          const c = visorEl.querySelector('#tw-visor-minimap');
-          if (c && ctxRef.currentArena) {
-            minimap.init({ canvas: c, arena: ctxRef.currentArena });
-            minimap.render({ bots: ctxRef.bots ?? [], activeBotId: ctxRef.activeBotId ?? '' });
-          }
         }
       }
     },
@@ -2203,6 +2264,8 @@ export function createUiManager() {
 
       if (typeof ctx.matchTimeSec === 'number') visorMatchTimeSec = ctx.matchTimeSec;
       if (typeof ctx.commandEnergy === 'number') visorFunkEnergy = ctx.commandEnergy;
+      if (ctx.bots) ctxRef.bots = ctx.bots;
+      if (typeof ctx.activeBotId === 'string') ctxRef.activeBotId = ctx.activeBotId;
 
       if (currentLevel === 3 && metricsEl) {
         const ws = ctx.weaponStats ?? {};
@@ -2230,6 +2293,18 @@ export function createUiManager() {
         `;
       }
       if (tabVisorOpen) {
+        if (visorEl) {
+          const clockEl = visorEl.querySelector('#tw-visor-clock');
+          if (clockEl) {
+            const m = String(Math.floor(visorMatchTimeSec / 60)).padStart(2, '0');
+            const s = String(Math.floor(visorMatchTimeSec % 60)).padStart(2, '0');
+            clockEl.textContent = `MATCH-ZEIT: ${m}:${s}`;
+          }
+          const energyEl = visorEl.querySelector('#tw-visor-energy');
+          if (energyEl) {
+            energyEl.textContent = `FUNK-ENERGIE: ${Math.round(visorFunkEnergy)}/100`;
+          }
+        }
         minimap.update(dt, { bots: ctx.bots ?? [], activeBotId: ctx.activeBotId ?? '' });
       }
     },

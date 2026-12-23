@@ -161,3 +161,49 @@ test('All P1 runtime modules satisfy strict Module Interface Contract', () => {
     }
   }
 });
+
+test('playerController.setInputSuppressed(true) blocks movement and firing until disabled', () => {
+  const pc = possessionModule.createPossessionController();
+  const bot = makeBot('p1', 'hunter', 'TEAM_BLUE', 0, 10, 10);
+  pc.init({ bots: [bot], aiEnabled: false });
+  pc.switchTo('p1', 0, { instant: true });
+
+  const router = {
+    resetCalls: 0,
+    resetTransientInput() { this.resetCalls += 1; },
+    getLatestFrame: () => ({ moveVec: [1, 0], fire: true, sprint: true }),
+    setControlInput: () => {},
+  };
+  let fireCalls = 0;
+  const weaponsStub = {
+    fireWeapon: () => { fireCalls += 1; return { fired: true, hits: [] }; },
+    resolveActiveWeaponDef: () => null,
+  };
+  const ctrl = playerControllerModule.createPlayerController({ router });
+  ctrl.init({
+    inputRouter: router,
+    weaponsSystem: weaponsStub,
+    possessionController: pc,
+    arena: { width: 30, height: 30, grid: Array.from({ length: 30 }, () => new Array(30).fill(0)) },
+    bindDomListeners: false,
+  });
+
+  ctrl.setInputSuppressed(true);
+  assert.equal(ctrl.isInputSuppressed(), true);
+  assert.equal(router.resetCalls, 1);
+  assert.equal(ctrl.exportState().inputSuppressed, true);
+
+  ctrl.update(0.1, { bots: [bot], allowUnlockedFire: true });
+  assert.equal(bot.x, 10);
+  assert.equal(bot.z, 10);
+  assert.equal(fireCalls, 0);
+
+  ctrl.setInputSuppressed(false);
+  assert.equal(ctrl.isInputSuppressed(), false);
+  ctrl.update(0.1, { bots: [bot], allowUnlockedFire: true });
+  assert.ok(bot.x > 10, 'Bot should move again once input suppression is disabled');
+  assert.equal(fireCalls, 1);
+
+  ctrl.dispose();
+  pc.dispose();
+});

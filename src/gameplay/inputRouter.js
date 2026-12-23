@@ -143,8 +143,21 @@ export function createInputRouter({
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
   }
 
+  function resetTransientInput() {
+    pressedKeys.clear();
+    currentInput.moveVec = [0, 0];
+    currentInput.sprint = false;
+    currentInput.crouch = false;
+    currentInput.jump = false;
+    currentInput.fire = false;
+    currentInput.ads = false;
+    currentInput.reload = false;
+    currentInput.interact = false;
+  }
+
   function handleKeyDown(evt) {
     if (isEditableTarget(evt.target)) return;
+    if (activeContext !== 'EGO') return;
     pressedKeys.add(evt.code);
     recomputeMoveFromKeys();
     const kb = activeKeybinds;
@@ -164,6 +177,7 @@ export function createInputRouter({
   }
 
   function handleMouseDown(evt) {
+    if (activeContext !== 'EGO') return;
     if (evt.button === 0) currentInput.fire = true;
     if (evt.button === 2) currentInput.ads = true;
     if (evt.button === 1 && activeKeybinds?.isActionTriggered('SMART_PING', 'MouseMiddle', 'GLOBAL')) {
@@ -206,6 +220,9 @@ export function createInputRouter({
 
   function setActiveContext(ctxName) {
     activeContext = ctxName || 'EGO';
+    if (activeContext !== 'EGO') {
+      resetTransientInput();
+    }
   }
 
   function setControlInput(partial = {}) {
@@ -429,6 +446,8 @@ export function createInputRouter({
     dispose,
     setNetMode,
     setActiveContext,
+    getActiveContext: () => activeContext,
+    resetTransientInput,
     setControlInput,
     queueOneShot,
     ingestRemoteFrame,

@@ -1163,7 +1163,206 @@ body {
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
-  max-height: 54vh;
+  max-height: 60vh;
+}
+
+.tw-target-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 6px;
+  background: rgba(22, 27, 34, 0.9);
+  border: 1px solid var(--border);
+}
+
+.tw-target-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.tw-target-pill {
+  padding: 2px 6px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tw-target-pill:hover {
+  border-color: var(--cyan);
+  color: var(--text);
+}
+
+.tw-target-pill.is-active {
+  border-color: var(--cyan);
+  background: rgba(0, 216, 255, 0.16);
+  color: var(--cyan);
+}
+
+.tw-target-pill.is-ace.is-active {
+  border-color: var(--mark);
+  background: rgba(255, 214, 0, 0.16);
+  color: var(--mark);
+}
+
+.tw-prio-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tw-prio-row {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-bright);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.tw-prio-row:hover {
+  border-color: var(--border-bright);
+}
+
+.tw-prio-row.is-active {
+  border-color: var(--cyan);
+  border-left-color: var(--cyan);
+  background: linear-gradient(180deg, rgba(0, 216, 255, 0.08), rgba(22, 27, 34, 0.96));
+  box-shadow: inset 0 0 0 1px rgba(0, 216, 255, 0.2);
+}
+
+.tw-prio-row.is-drag-over {
+  border-color: var(--mark);
+  border-style: dashed;
+  background: rgba(255, 214, 0, 0.08);
+}
+
+.tw-prio-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tw-prio-role {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.tw-prio-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tw-prio-empty {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  font-style: italic;
+  padding: 3px 2px;
+}
+
+.tw-row-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tw-row-conds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 196, 0, 0.3);
+}
+
+.tw-row-chip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--chip-sensor);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.tw-row-chip-pill:hover {
+  border-color: var(--border-bright);
+  background: var(--panel-elevated);
+}
+
+.tw-row-chip-pill.is-selected {
+  border-color: var(--cyan);
+  box-shadow: 0 0 8px rgba(0, 216, 255, 0.25);
+}
+
+.tw-row-chip-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.tw-row-chip-meta {
+  font-size: 9px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tw-row-cond-pill {
+  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.tw-row-cond-pill.is-selected {
+  border-color: var(--cyan);
+  box-shadow: 0 0 8px rgba(0, 216, 255, 0.25);
+}
+
+.tw-row-chip-del {
+  background: rgba(255, 23, 68, 0.14);
+  border: 1px solid rgba(255, 23, 68, 0.5);
+  color: #ff6b81;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.tw-row-chip-del:hover {
+  background: var(--chip-fehler);
+  color: #ffffff;
+}
+
+.tw-row-chip-del:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .tw-chip-item {
@@ -1422,6 +1621,10 @@ body {
   justify-content: center;
   padding: 16px;
   pointer-events: auto;
+}
+
+.tw-visor-overlay {
+  cursor: default;
 }
 
 .tw-visor-overlay[hidden],
@@ -1735,6 +1938,7 @@ body {
   aspect-ratio: 420 / 310;
   display: block;
   margin: 0 auto;
+  cursor: crosshair;
 }
 
 .tw-visor-brackets {

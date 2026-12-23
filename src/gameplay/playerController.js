@@ -46,6 +46,7 @@ export function createPlayerController({
   let invertY = USER_SETTINGS_DEFAULTS.controls.invertY;
   let globalSpeedScale = 1.0;
   let pointerLocked = false;
+  let inputSuppressed = false;
   let topDownActive = false;
   let currentEyeHeight = EYE_STAND;
   let velX = 0;
@@ -211,7 +212,7 @@ export function createPlayerController({
   }
 
   function handleMouseMove(evt) {
-    if (!pointerLocked) return;
+    if (!pointerLocked || inputSuppressed) return;
     const sens = 0.0022 * mouseSens;
     yaw -= (evt.movementX || 0) * sens;
     const dy = (evt.movementY || 0) * sens * (invertY ? -1 : 1);
@@ -227,6 +228,7 @@ export function createPlayerController({
   }
 
   function handleCanvasClick() {
+    if (inputSuppressed) return;
     if (canvasEl?.requestPointerLock && !pointerLocked) {
       try {
         canvasEl.requestPointerLock();
@@ -237,6 +239,7 @@ export function createPlayerController({
   }
 
   function handleKeyDown(evt) {
+    if (inputSuppressed) return;
     if (evt.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes((evt.target.tagName || '').toUpperCase())) return;
 
     // Dev-Cheats: Ctrl+Alt+C (GodMode + InfAmmo), Ctrl+Alt+X (Active bot self-destruct test)
@@ -411,6 +414,30 @@ export function createPlayerController({
     bot.godMode = cheats.godMode;
     bot.infAmmo = cheats.infAmmo;
 
+    const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed);
+    if (suppressed) {
+      velX = 0;
+      velZ = 0;
+      bot.isMoving = false;
+      const eyeOrigin = { x: bot.x, y: (bot.y ?? 0) + currentEyeHeight, z: bot.z };
+      if (topDownActive) {
+        const arenaW = arena?.width ?? 40;
+        const arenaH = arena?.height ?? 40;
+        const vpW = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+        const vpH = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
+        const aspect = Math.max(0.5, vpW / Math.max(1, vpH));
+        const tanHalfFov = Math.tan((72 * Math.PI) / 360);
+        const margin = 1.15;
+        const hForZ = (arenaH * margin) / (2 * tanHalfFov);
+        const hForX = (arenaW * margin) / (2 * tanHalfFov * aspect);
+        const camY = Math.max(24, hForZ, hForX);
+        worldRenderer?.setCameraTransform?.(arenaW * 0.5, camY, arenaH * 0.5, 0, -Math.PI * 0.5 + 0.001);
+      } else {
+        worldRenderer?.setCameraTransform?.(eyeOrigin.x, eyeOrigin.y, eyeOrigin.z, yaw, pitch);
+      }
+      return;
+    }
+
     if (frame?.squadCmd) {
       possession?.command?.(frame.squadCmd, {}, localSlot);
     }
@@ -572,6 +599,7 @@ export function createPlayerController({
       globalSpeedScale,
       topDownActive,
       pointerLocked,
+      inputSuppressed,
       hitFlashTimer,
       interactTimer,
       pedestalCompleted,
@@ -607,6 +635,24 @@ export function createPlayerController({
     latestFrame = null;
   }
 
+  function setInputSuppressed(flag) {
+    inputSuppressed = Boolean(flag);
+    if (inputSuppressed) {
+      velX = 0;
+      velZ = 0;
+      flankChordActive = false;
+      interactTimer = 0;
+      activeRouter?.resetTransientInput?.();
+      if (typeof document !== 'undefined' && document.pointerLockElement && document.pointerLockElement === canvasEl) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // Ignore pointer lock exit errors.
+        }
+      }
+    }
+  }
+
   const api = {
     init,
     update,
@@ -616,6 +662,8 @@ export function createPlayerController({
     notifyDamaged,
     selectWeaponById,
     switchWeaponSlot,
+    setInputSuppressed,
+    isInputSuppressed: () => inputSuppressed,
     setTopDownActive: (flag) => {
       topDownActive = Boolean(flag);
       worldRenderer?.setTopDownMode?.(topDownActive);

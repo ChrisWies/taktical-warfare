@@ -339,7 +339,399 @@ function escapeHtml(str) {
 }
 
 // =============================================================================
-// 4. 3-COLUMN CHIP EDITOR
+// 4. 5 FIXED PRIORITY ROWS & PURE MULTI-CHIP STACK HELPERS
+// =============================================================================
+
+export const MAX_CHIPS_PER_ROW = 6;
+
+export const PRIORITY_ROWS = Object.freeze([
+  Object.freeze({ prio: 5, targetKey: 'PRIO_5', label: 'PRIO 5', role: 'Überleben / Notfall' }),
+  Object.freeze({ prio: 4, targetKey: 'PRIO_4', label: 'PRIO 4', role: 'Akute Bedrohung / Kampf' }),
+  Object.freeze({ prio: 3, targetKey: 'PRIO_3', label: 'PRIO 3', role: 'Mission / Ziel / Schott' }),
+  Object.freeze({ prio: 2, targetKey: 'PRIO_2', label: 'PRIO 2', role: 'Support / Nachschub / Bergung' }),
+  Object.freeze({ prio: 1, targetKey: 'PRIO_1', label: 'PRIO 1', role: 'Erkundung / Standard' }),
+]);
+
+function parseTargetKey(targetKey = 'PRIO_5') {
+  if (targetKey === 'ACE') return { isAceReserve: true, prio: 5, targetKey: 'ACE' };
+  const m = /^PRIO_([1-5])$/.exec(String(targetKey));
+  const prio = m ? parseInt(m[1], 10) : 5;
+  return { isAceReserve: false, prio, targetKey: `PRIO_${prio}` };
+}
+
+function getTargetLabel(targetKey) {
+  if (targetKey === 'ACE') return 'ACE';
+  const { prio } = parseTargetKey(targetKey);
+  return `PRIO ${prio}`;
+}
+
+function slotMatchesTarget(slot, targetKey) {
+  if (!slot) return false;
+  if (targetKey === 'ACE') return Boolean(slot.isAceReserve);
+  const { prio } = parseTargetKey(targetKey);
+  return !slot.isAceReserve && Number(slot.prio) === prio;
+}
+
+export function normalizeBotChipStack(bot) {
+  if (!bot) return [];
+  if (!Array.isArray(bot.chipStack)) bot.chipStack = [];
+  if (!bot.envReflex) bot.envReflex = 'AUTO_TACTICAL';
+
+  let regularIdx = 0;
+  const wrapped = bot.chipStack
+    .filter((slot) => slot && typeof slot === 'object' && slot.chipId)
+    .map((slot, origIdx) => {
+      const isAceReserve = Boolean(slot.isAceReserve);
+      const rawPrio = slot.prio;
+      const numPrio = Number(rawPrio);
+      let prio;
+      if (rawPrio !== undefined && rawPrio !== null && Number.isFinite(numPrio) && numPrio >= 1 && numPrio <= 5) {
+        prio = Math.round(numPrio);
+      } else {
+        prio = isAceReserve ? 5 : Math.max(1, 5 - regularIdx);
+      }
+      if (!isAceReserve) regularIdx += 1;
+
+      slot.isAceReserve = isAceReserve;
+      slot.prio = prio;
+      if (!slot.params || typeof slot.params !== 'object') slot.params = getDefaultParams(slot.chipId);
+      if (!Array.isArray(slot.conditions)) slot.conditions = [];
+      if (!slot.condParams || typeof slot.condParams !== 'object') slot.condParams = {};
+      return { slot, origIdx };
+    });
+
+  wrapped.sort((a, b) => {
+    if (a.slot.isAceReserve !== b.slot.isAceReserve) {
+      return a.slot.isAceReserve ? 1 : -1;
+    }
+    if (!a.slot.isAceReserve && a.slot.prio !== b.slot.prio) {
+      return b.slot.prio - a.slot.prio;
+    }
+    return a.origIdx - b.origIdx;
+  });
+
+  bot.chipStack.splice(0, bot.chipStack.length, ...wrapped.map((w) => w.slot));
+  return bot.chipStack;
+}
+
+export function getRowEntries(stack = [], targetKey = 'PRIO_5') {
+  const out = [];
+  for (let i = 0; i < stack.length; i += 1) {
+    if (slotMatchesTarget(stack[i], targetKey)) {
+      out.push({ slot: stack[i], idx: i });
+    }
+  }
+  return out;
+}
+
+export function countRowChips(stack = [], targetKey = 'PRIO_5') {
+  return getRowEntries(stack, targetKey).reduce(
+    (sum, { slot }) => sum + 1 + (Array.isArray(slot.conditions) ? slot.conditions.length : 0),
+    0,
+  );
+}
+
+export function rowContainsChip(stack = [], targetKey = 'PRIO_5', chipId = '') {
+  if (!chipId) return false;
+  return getRowEntries(stack, targetKey).some(
+    ({ slot }) => slot.chipId === chipId || (Array.isArray(slot.conditions) && slot.conditions.includes(chipId)),
+  );
+}
+
+export function addChipToPriorityRow(bot, chipId, targetKey = 'PRIO_5', options = {}) {
+  if (!bot) return { ok: false, reason: 'no_bot', message: 'Kein Bot ausgewählt.' };
+  const def = CHIP_CATALOG[chipId];
+  if (!def) return { ok: false, reason: 'unknown_chip', message: `Unbekannter Chip: ${chipId}` };
+  const { unlockedChips = null, preferredSlotIdx = null, params = null } = options ?? {};
+  if (unlockedChips && !unlockedChips.has(chipId)) {
+    return { ok: false, reason: 'locked', message: `Chip gesperrt (${def.unlock ?? 'Shop'})` };
+  }
+
+  normalizeBotChipStack(bot);
+  const target = parseTargetKey(targetKey);
+  const lbl = getTargetLabel(target.targetKey);
+
+  if (rowContainsChip(bot.chipStack, target.targetKey, chipId)) {
+    return { ok: false, reason: 'duplicate_in_row', message: `${chipId} ist bereits in ${lbl}.` };
+  }
+
+  const rowEntries = getRowEntries(bot.chipStack, target.targetKey);
+  const rowCount = countRowChips(bot.chipStack, target.targetKey);
+
+  if (def.category === 'BEDINGUNG') {
+    if (!target.isAceReserve && rowCount >= MAX_CHIPS_PER_ROW) {
+      return { ok: false, reason: 'row_full', message: `${lbl} ist voll (max. ${MAX_CHIPS_PER_ROW} Chips).` };
+    }
+
+    let hostEntry = null;
+    if (preferredSlotIdx !== null && preferredSlotIdx !== undefined) {
+      const cand = rowEntries.find((e) => e.idx === preferredSlotIdx);
+      if (cand && ['AKTION', 'FUNK'].includes(CHIP_CATALOG[cand.slot.chipId]?.category)) {
+        hostEntry = cand;
+      }
+    }
+    if (!hostEntry) {
+      hostEntry = rowEntries.find((e) => ['AKTION', 'FUNK'].includes(CHIP_CATALOG[e.slot.chipId]?.category)) ?? null;
+    }
+    if (!hostEntry) {
+      hostEntry = rowEntries.find((e) => CHIP_CATALOG[e.slot.chipId]?.category === 'SENSOR') ?? null;
+    }
+
+    if (hostEntry) {
+      const hostSlot = hostEntry.slot;
+      hostSlot.conditions = hostSlot.conditions ?? [];
+      hostSlot.condParams = hostSlot.condParams ?? {};
+      hostSlot.conditions.push(chipId);
+      hostSlot.condParams[chipId] = params ? { ...params } : getDefaultParams(chipId);
+      const condIdx = hostSlot.conditions.length - 1;
+      normalizeBotChipStack(bot);
+      return {
+        ok: true,
+        targetKey: target.targetKey,
+        slotIdx: bot.chipStack.indexOf(hostSlot),
+        condIdx,
+        chipId,
+      };
+    }
+
+    const standaloneSlot = {
+      chipId,
+      prio: target.prio,
+      params: params ? { ...params } : getDefaultParams(chipId),
+      conditions: [],
+      condParams: {},
+      isAceReserve: target.isAceReserve,
+    };
+    bot.chipStack.push(standaloneSlot);
+    normalizeBotChipStack(bot);
+    return {
+      ok: true,
+      targetKey: target.targetKey,
+      slotIdx: bot.chipStack.indexOf(standaloneSlot),
+      condIdx: null,
+      chipId,
+    };
+  }
+
+  // SENSOR / AKTION / FUNK
+  if (target.isAceReserve) {
+    const mainAceCount = rowEntries.filter((e) => CHIP_CATALOG[e.slot.chipId]?.category !== 'BEDINGUNG').length;
+    if (mainAceCount >= 1) {
+      return { ok: false, reason: 'ace_full', message: 'Im [ACE-RESERVE-SLOT] ist maximal 1 Haupt-Chip erlaubt.' };
+    }
+  } else if (rowCount >= MAX_CHIPS_PER_ROW) {
+    return { ok: false, reason: 'row_full', message: `${lbl} ist voll (max. ${MAX_CHIPS_PER_ROW} Chips).` };
+  }
+
+  const newSlot = {
+    chipId,
+    prio: target.prio,
+    params: params ? { ...params } : getDefaultParams(chipId),
+    conditions: [],
+    condParams: {},
+    isAceReserve: target.isAceReserve,
+  };
+
+  if (def.category === 'AKTION' || def.category === 'FUNK') {
+    const toRemove = new Set();
+    for (const { slot } of rowEntries) {
+      const sCat = CHIP_CATALOG[slot.chipId]?.category;
+      if (sCat === 'BEDINGUNG') {
+        if (!newSlot.conditions.includes(slot.chipId)) {
+          newSlot.conditions.push(slot.chipId);
+          newSlot.condParams[slot.chipId] = slot.params ? { ...slot.params } : getDefaultParams(slot.chipId);
+        }
+        toRemove.add(slot);
+      } else if (sCat === 'SENSOR' && Array.isArray(slot.conditions) && slot.conditions.length > 0) {
+        for (const cid of slot.conditions) {
+          if (!newSlot.conditions.includes(cid)) {
+            newSlot.conditions.push(cid);
+            newSlot.condParams[cid] = slot.condParams?.[cid] ? { ...slot.condParams[cid] } : getDefaultParams(cid);
+          }
+        }
+        slot.conditions = [];
+        slot.condParams = {};
+      }
+    }
+    if (toRemove.size > 0) {
+      bot.chipStack = bot.chipStack.filter((s) => !toRemove.has(s));
+    }
+  }
+
+  bot.chipStack.push(newSlot);
+  normalizeBotChipStack(bot);
+  return {
+    ok: true,
+    targetKey: target.targetKey,
+    slotIdx: bot.chipStack.indexOf(newSlot),
+    condIdx: null,
+    chipId,
+  };
+}
+
+export function removeChipFromStack(bot, slotIdx, condIdx = null) {
+  if (!bot || !Array.isArray(bot.chipStack) || slotIdx < 0 || slotIdx >= bot.chipStack.length) {
+    return { ok: false, reason: 'invalid_slot' };
+  }
+  const slot = bot.chipStack[slotIdx];
+  if (condIdx !== null && condIdx !== undefined && Number.isInteger(condIdx)) {
+    if (!Array.isArray(slot.conditions) || condIdx < 0 || condIdx >= slot.conditions.length) {
+      return { ok: false, reason: 'invalid_cond' };
+    }
+    const [removedCid] = slot.conditions.splice(condIdx, 1);
+    if (slot.condParams && removedCid in slot.condParams) {
+      delete slot.condParams[removedCid];
+    }
+    normalizeBotChipStack(bot);
+    return { ok: true, removedChipId: removedCid, slotIdx };
+  }
+
+  const [removed] = bot.chipStack.splice(slotIdx, 1);
+  const targetKey = removed.isAceReserve ? 'ACE' : `PRIO_${removed.prio ?? 5}`;
+  const attached = Array.isArray(removed.conditions) ? removed.conditions : [];
+  if (attached.length > 0) {
+    const sameRowEntries = getRowEntries(bot.chipStack, targetKey);
+    const nextAction = sameRowEntries.find((e) => ['AKTION', 'FUNK'].includes(CHIP_CATALOG[e.slot.chipId]?.category));
+    if (nextAction) {
+      nextAction.slot.conditions = nextAction.slot.conditions ?? [];
+      nextAction.slot.condParams = nextAction.slot.condParams ?? {};
+      for (const cid of attached) {
+        if (!nextAction.slot.conditions.includes(cid)) {
+          nextAction.slot.conditions.push(cid);
+          nextAction.slot.condParams[cid] = removed.condParams?.[cid]
+            ? { ...removed.condParams[cid] }
+            : getDefaultParams(cid);
+        }
+      }
+    } else {
+      for (const cid of attached) {
+        bot.chipStack.push({
+          chipId: cid,
+          prio: removed.prio ?? 5,
+          params: removed.condParams?.[cid] ? { ...removed.condParams[cid] } : getDefaultParams(cid),
+          conditions: [],
+          condParams: {},
+          isAceReserve: Boolean(removed.isAceReserve),
+        });
+      }
+    }
+  }
+  normalizeBotChipStack(bot);
+  return { ok: true, removedChipId: removed.chipId };
+}
+
+export function clearPriorityRow(bot, targetKey = 'PRIO_5') {
+  if (!bot || !Array.isArray(bot.chipStack)) return { ok: false, removedCount: 0 };
+  const before = bot.chipStack.length;
+  bot.chipStack = bot.chipStack.filter((s) => !slotMatchesTarget(s, targetKey));
+  normalizeBotChipStack(bot);
+  return { ok: true, removedCount: before - bot.chipStack.length };
+}
+
+export function swapPriorityRows(bot, prioA, prioB) {
+  if (!bot || !Array.isArray(bot.chipStack)) return false;
+  const a = Number(prioA);
+  const b = Number(prioB);
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || a > 5 || b < 1 || b > 5 || a === b) return false;
+  normalizeBotChipStack(bot);
+  for (const slot of bot.chipStack) {
+    if (slot.isAceReserve) continue;
+    if (slot.prio === a) slot.prio = b;
+    else if (slot.prio === b) slot.prio = a;
+  }
+  normalizeBotChipStack(bot);
+  return true;
+}
+
+export function moveChipToPriorityRow(bot, fromSlotIdx, fromCondIdx, targetKey) {
+  if (!bot || !Array.isArray(bot.chipStack) || fromSlotIdx < 0 || fromSlotIdx >= bot.chipStack.length) {
+    return { ok: false, reason: 'invalid_slot', message: 'Ungültiger Slot.' };
+  }
+  normalizeBotChipStack(bot);
+  const srcSlot = bot.chipStack[fromSlotIdx];
+  if (!srcSlot) return { ok: false, reason: 'invalid_slot', message: 'Ungültiger Slot.' };
+
+  const target = parseTargetKey(targetKey);
+  const srcTargetKey = srcSlot.isAceReserve ? 'ACE' : `PRIO_${srcSlot.prio}`;
+  if (srcTargetKey === target.targetKey) {
+    return { ok: true, targetKey: target.targetKey, slotIdx: fromSlotIdx, condIdx: fromCondIdx ?? null, unchanged: true };
+  }
+
+  // Move single attached condition tag
+  if (fromCondIdx !== null && fromCondIdx !== undefined && Number.isInteger(fromCondIdx)) {
+    const cid = srcSlot.conditions?.[fromCondIdx];
+    if (!cid) return { ok: false, reason: 'invalid_cond', message: 'Bedingung nicht gefunden.' };
+    if (rowContainsChip(bot.chipStack, target.targetKey, cid)) {
+      return { ok: false, reason: 'duplicate_in_row', message: `${cid} ist bereits in ${getTargetLabel(target.targetKey)}.` };
+    }
+    if (!target.isAceReserve && countRowChips(bot.chipStack, target.targetKey) >= MAX_CHIPS_PER_ROW) {
+      return { ok: false, reason: 'row_full', message: `${getTargetLabel(target.targetKey)} ist voll (max. ${MAX_CHIPS_PER_ROW} Chips).` };
+    }
+    const savedParams = srcSlot.condParams?.[cid] ? { ...srcSlot.condParams[cid] } : getDefaultParams(cid);
+    removeChipFromStack(bot, fromSlotIdx, fromCondIdx);
+    return addChipToPriorityRow(bot, cid, target.targetKey, { params: savedParams });
+  }
+
+  // Move slot (preserving params, conditions, condParams)
+  const srcDef = CHIP_CATALOG[srcSlot.chipId];
+  if (rowContainsChip(bot.chipStack, target.targetKey, srcSlot.chipId)) {
+    return { ok: false, reason: 'duplicate_in_row', message: `${srcSlot.chipId} ist bereits in ${getTargetLabel(target.targetKey)}.` };
+  }
+
+  const attached = Array.isArray(srcSlot.conditions) ? [...srcSlot.conditions] : [];
+  const rowEntries = getRowEntries(bot.chipStack, target.targetKey);
+  if (target.isAceReserve && srcDef?.category !== 'BEDINGUNG') {
+    const mainAceCount = rowEntries.filter((e) => CHIP_CATALOG[e.slot.chipId]?.category !== 'BEDINGUNG').length;
+    if (mainAceCount >= 1) {
+      return { ok: false, reason: 'ace_full', message: 'Im [ACE-RESERVE-SLOT] ist maximal 1 Haupt-Chip erlaubt.' };
+    }
+  } else if (!target.isAceReserve) {
+    const newCount = countRowChips(bot.chipStack, target.targetKey) + 1 + attached.length;
+    if (newCount > MAX_CHIPS_PER_ROW) {
+      return { ok: false, reason: 'row_full', message: `${getTargetLabel(target.targetKey)} hat nicht genug Platz (max. ${MAX_CHIPS_PER_ROW} Chips).` };
+    }
+  }
+
+  // If moving a standalone BEDINGUNG chip, delegate cleanly so it attaches to any AKTION/FUNK in target row
+  if (srcDef?.category === 'BEDINGUNG') {
+    const savedParams = srcSlot.params ? { ...srcSlot.params } : getDefaultParams(srcSlot.chipId);
+    bot.chipStack.splice(fromSlotIdx, 1);
+    normalizeBotChipStack(bot);
+    return addChipToPriorityRow(bot, srcSlot.chipId, target.targetKey, { params: savedParams });
+  }
+
+  srcSlot.isAceReserve = target.isAceReserve;
+  srcSlot.prio = target.prio;
+
+  // If moving an AKTION/FUNK chip into a row with standalone BEDINGUNG chips, adopt them
+  if (srcDef?.category === 'AKTION' || srcDef?.category === 'FUNK') {
+    const toRemove = new Set();
+    for (const { slot } of rowEntries) {
+      if (CHIP_CATALOG[slot.chipId]?.category === 'BEDINGUNG') {
+        if (!srcSlot.conditions.includes(slot.chipId)) {
+          srcSlot.conditions.push(slot.chipId);
+          srcSlot.condParams[slot.chipId] = slot.params ? { ...slot.params } : getDefaultParams(slot.chipId);
+        }
+        toRemove.add(slot);
+      }
+    }
+    if (toRemove.size > 0) {
+      bot.chipStack = bot.chipStack.filter((s) => !toRemove.has(s));
+    }
+  }
+
+  normalizeBotChipStack(bot);
+  return {
+    ok: true,
+    targetKey: target.targetKey,
+    slotIdx: bot.chipStack.indexOf(srcSlot),
+    condIdx: null,
+    chipId: srcSlot.chipId,
+  };
+}
+
+// =============================================================================
+// 4B. 3-COLUMN CHIP EDITOR
 // =============================================================================
 
 export function createChipEditor() {
@@ -348,8 +740,12 @@ export function createChipEditor() {
   let unlockedChips = new Set(CHIP_IDS);
   let categoryFilter = 'ALL';
   let searchQuery = '';
-  let selectedSlotIdx = 0;
-  let dragSourceIdx = null;
+  let selectedTarget = 'PRIO_5';
+  let selectedSlotIdx = -1;
+  let selectedCondIdx = null;
+  let previewLibChipId = null;
+  let dragSlotIdx = null;
+  let dragCondRef = null; // { slotIdx, condIdx }
   let dragLibChipId = null;
   let onChange = null;
   let onSave = null;
@@ -371,8 +767,15 @@ export function createChipEditor() {
 
   function ensureBotDefaults(bot) {
     if (!bot) return;
-    if (!Array.isArray(bot.chipStack)) bot.chipStack = [];
-    if (!bot.envReflex) bot.envReflex = 'AUTO_TACTICAL';
+    normalizeBotChipStack(bot);
+    if (selectedSlotIdx >= bot.chipStack.length) {
+      selectedSlotIdx = bot.chipStack.length - 1;
+      selectedCondIdx = null;
+    }
+    if (selectedSlotIdx >= 0 && selectedCondIdx !== null) {
+      const conds = bot.chipStack[selectedSlotIdx]?.conditions ?? [];
+      if (selectedCondIdx >= conds.length) selectedCondIdx = null;
+    }
   }
 
   function getPointBudget(bot) {
@@ -423,7 +826,6 @@ export function createChipEditor() {
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#090f17';
     ctx.fillRect(0, 0, w, h);
-    // Subtle grid
     ctx.strokeStyle = 'rgba(0, 216, 255, 0.14)';
     ctx.lineWidth = 1;
     for (let x = 0; x < w; x += 20) {
@@ -432,7 +834,6 @@ export function createChipEditor() {
     for (let y = 0; y < h; y += 20) {
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
-    // Stylized wireframe bot silhouette
     ctx.strokeStyle = '#00D8FF';
     ctx.lineWidth = 2;
     const cx = w * 0.5;
@@ -498,13 +899,21 @@ export function createChipEditor() {
     }
   }
 
-  function renderParamControls(slot, def) {
+  function formatParamSummary(chipId, params = {}) {
+    const schema = getChipParamDefs(chipId);
+    if (schema.length === 0) return '';
+    return schema
+      .map((p) => `${params?.[p.key] ?? p.defaultVal}${p.unit ?? ''}`)
+      .join(' · ');
+  }
+
+  function renderParamControls(paramsObj, def) {
     const schema = getChipParamDefs(def.id);
     if (schema.length === 0) {
       return `<div class="tw-card-desc">${escapeHtml(def.params || 'Keine konfigurierbaren Parameter.')}</div>`;
     }
     return schema.map((p) => {
-      const current = slot.params?.[p.key] ?? p.defaultVal;
+      const current = paramsObj?.[p.key] ?? p.defaultVal;
       if (p.type === 'stepper') {
         return `
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
@@ -528,6 +937,85 @@ export function createChipEditor() {
     }).join('');
   }
 
+  function renderRowChips(entries, diagnostics, targetKey) {
+    if (entries.length === 0) {
+      return `<div class="tw-prio-empty">Leer — Zeile wählen &amp; links &quot;+&quot; klicken oder Chip hierher ziehen.</div>`;
+    }
+
+    const mainEntries = entries.filter((e) => CHIP_CATALOG[e.slot.chipId]?.category !== 'BEDINGUNG');
+    const standaloneConds = entries.filter((e) => CHIP_CATALOG[e.slot.chipId]?.category === 'BEDINGUNG');
+    const attachedConds = [];
+    for (const { slot, idx } of entries) {
+      const conds = Array.isArray(slot.conditions) ? slot.conditions : [];
+      for (let cIdx = 0; cIdx < conds.length; cIdx += 1) {
+        attachedConds.push({ cid: conds[cIdx], slotIdx: idx, cIdx, ownerId: slot.chipId, params: slot.condParams?.[conds[cIdx]] ?? {} });
+      }
+    }
+
+    const mainHtml = mainEntries.map(({ slot, idx }) => {
+      const def = CHIP_CATALOG[slot.chipId];
+      const color = CHIP_CATEGORY_COLORS[def?.category] ?? '#00D8FF';
+      const errs = diagnostics.get(idx) ?? [];
+      const isSelected = selectedSlotIdx === idx && selectedCondIdx === null;
+      const summary = formatParamSummary(slot.chipId, slot.params);
+      return `
+        <div class="tw-row-chip-pill${isSelected ? ' is-selected' : ''}"
+             draggable="${!combatLocked}" data-drag-slot="${idx}" data-select-chip="${idx}"
+             data-cat="${def?.category ?? 'SENSOR'}" style="border-left-color:${color};"
+             title="Klicken zum Bearbeiten oder in andere Zeile ziehen">
+          <span class="tw-chip-icon-box" style="width:20px;height:20px;color:${color};border-color:${color};background:${color}18;">
+            ${getChipIconSvg(slot.chipId, { size: 13 })}
+          </span>
+          <span class="tw-row-chip-label">
+            <strong>${slot.chipId}</strong>
+            <span class="tw-row-chip-meta">${def?.points ?? 0} PT${summary ? ` · ${escapeHtml(summary)}` : ''}</span>
+          </span>
+          ${errs.map((er) => `<span class="tw-err-badge ${er.cls}" title="${escapeHtml(er.label)}">${er.code}</span>`).join('')}
+          <button type="button" class="tw-row-chip-del" data-remove-slot="${idx}" title="Nur ${slot.chipId} entfernen" ${combatLocked ? 'disabled' : ''}>×</button>
+        </div>
+      `;
+    }).join('');
+
+    const condTagsHtml = [
+      ...attachedConds.map((c) => {
+        const isSelected = selectedSlotIdx === c.slotIdx && selectedCondIdx === c.cIdx;
+        const summary = formatParamSummary(c.cid, c.params);
+        return `
+          <div class="tw-chip-tag-cond tw-row-cond-pill${isSelected ? ' is-selected' : ''}"
+               draggable="${!combatLocked}" data-drag-cond="${c.slotIdx}:${c.cIdx}" data-select-cond="${c.slotIdx}:${c.cIdx}"
+               title="Bedingung für ${escapeHtml(c.ownerId)} — klicken für Parameter">
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              ${getChipIconSvg(c.cid, { size: 12 })}
+              <strong>IF ${c.cid}</strong>${summary ? ` <span class="tw-row-chip-meta">${escapeHtml(summary)}</span>` : ''}
+            </span>
+            <button type="button" class="tw-row-chip-del" data-remove-cond="${c.slotIdx}:${c.cIdx}" title="Nur ${c.cid} entfernen" ${combatLocked ? 'disabled' : ''}>×</button>
+          </div>
+        `;
+      }),
+      ...standaloneConds.map(({ slot, idx }) => {
+        const isSelected = selectedSlotIdx === idx && selectedCondIdx === null;
+        const summary = formatParamSummary(slot.chipId, slot.params);
+        return `
+          <div class="tw-chip-tag-cond tw-row-cond-pill${isSelected ? ' is-selected' : ''}"
+               draggable="${!combatLocked}" data-drag-slot="${idx}" data-select-chip="${idx}"
+               title="Bedingung vorgemerkt — wird beim Hinzufügen einer Aktion in ${getTargetLabel(targetKey)} automatisch verknüpft">
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              ${getChipIconSvg(slot.chipId, { size: 12 })}
+              <strong>IF ${slot.chipId}</strong>${summary ? ` <span class="tw-row-chip-meta">${escapeHtml(summary)}</span>` : ''}
+              <span class="tw-row-chip-meta">(wartet auf Aktion)</span>
+            </span>
+            <button type="button" class="tw-row-chip-del" data-remove-slot="${idx}" title="Nur ${slot.chipId} entfernen" ${combatLocked ? 'disabled' : ''}>×</button>
+          </div>
+        `;
+      }),
+    ].join('');
+
+    return `
+      ${mainHtml ? `<div class="tw-row-chips">${mainHtml}</div>` : ''}
+      ${condTagsHtml ? `<div class="tw-row-conds">${condTagsHtml}</div>` : ''}
+    `;
+  }
+
   function render() {
     if (!containerEl || !botRef) return;
     ensureBotDefaults(botRef);
@@ -548,19 +1036,32 @@ export function createChipEditor() {
       return id.toLowerCase().includes(q) || (c.shortDesc ?? '').toLowerCase().includes(q);
     });
 
-    const regularSlots = stack.map((slot, idx) => ({ slot, idx })).filter((x) => !x.slot.isAceReserve);
-    const aceSlots = stack.map((slot, idx) => ({ slot, idx })).filter((x) => x.slot.isAceReserve);
+    const activeTargetLabel = getTargetLabel(selectedTarget);
 
-    const selectedSlot = stack[selectedSlotIdx] ?? null;
-    const selectedDef = selectedSlot ? CHIP_CATALOG[selectedSlot.chipId] : null;
-    const selectedErrs = selectedSlot ? (diagnostics.get(selectedSlotIdx) ?? []) : [];
+    // Resolve inspector subject (installed condition, installed main chip, or library preview)
+    const selectedSlot = selectedSlotIdx >= 0 ? (stack[selectedSlotIdx] ?? null) : null;
+    const inspectingCond = selectedSlot && selectedCondIdx !== null
+      ? (selectedSlot.conditions?.[selectedCondIdx] ?? null)
+      : null;
+    const inspectedChipId = inspectingCond ?? selectedSlot?.chipId ?? previewLibChipId ?? null;
+    const inspectedDef = inspectedChipId ? CHIP_CATALOG[inspectedChipId] : null;
+    const inspectedParams = inspectingCond
+      ? (selectedSlot.condParams?.[inspectingCond] ?? getDefaultParams(inspectingCond))
+      : selectedSlot
+        ? (selectedSlot.params ?? getDefaultParams(selectedSlot.chipId))
+        : null;
+    const inspectedErrs = selectedSlot && !inspectingCond ? (diagnostics.get(selectedSlotIdx) ?? []) : [];
+    const selectedSlotRowKey = selectedSlot
+      ? (selectedSlot.isAceReserve ? 'ACE' : `PRIO_${selectedSlot.prio}`)
+      : null;
+
     const stats = CHASSIS_STATS[botRef.chassisId] ?? CHASSIS_STATS.hunter;
     const computedPower = powerScore || calculatePowerScore({
       chassisId: botRef.chassisId ?? 'hunter',
       weaponUpgradeLv: botRef.weaponLv ?? 1,
       chipCostTotal: used,
     });
-    const compat = CHIP_COMPAT_NOTES[selectedDef?.id] ?? ['Alle Chassis'];
+    const compat = CHIP_COMPAT_NOTES[inspectedDef?.id] ?? ['Alle Chassis'];
 
     const catTabs = [
       { id: 'ALL', label: 'ALLE', color: '#E6EDF3' },
@@ -569,6 +1070,12 @@ export function createChipEditor() {
       { id: 'BEDINGUNG', label: 'BEDINGUNG', color: CHIP_CATEGORY_COLORS.BEDINGUNG ?? '#FFC400' },
       { id: 'FUNK', label: 'FUNK', color: CHIP_CATEGORY_COLORS.FUNK ?? '#D500F9' },
     ];
+
+    const budgetWarn = used > max
+      ? `<div class="tw-badge is-warn" style="justify-content:center;">Achtung: Command-Budget überschritten (${used}/${max} PT)</div>`
+      : '';
+
+    const aceEntries = getRowEntries(stack, 'ACE');
 
     containerEl.innerHTML = `
       <div class="tw-panel tw-chip-header" style="margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
@@ -603,6 +1110,13 @@ export function createChipEditor() {
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <strong>CHIP-BIBLIOTHEK (${filteredLib.length}/${CHIP_IDS.length})</strong>
           </div>
+          <div class="tw-target-bar">
+            <span class="tw-target-label">Einfügen in:</span>
+            ${PRIORITY_ROWS.map((r) => `
+              <button type="button" class="tw-target-pill${selectedTarget === r.targetKey ? ' is-active' : ''}" data-select-target="${r.targetKey}" title="${escapeHtml(r.role)}">P${r.prio}</button>
+            `).join('')}
+            <button type="button" class="tw-target-pill is-ace${selectedTarget === 'ACE' ? ' is-active' : ''}" data-select-target="ACE" title="3-Sterne-Veteran Bonus-Slot">ACE</button>
+          </div>
           <input type="search" class="tw-input" id="tw-chip-search" placeholder="Chips durchsuchen..." value="${escapeHtml(searchQuery)}" />
           <div class="tw-tab-bar" style="padding-bottom:6px;gap:4px;">
             ${catTabs.map((t) => `
@@ -614,8 +1128,10 @@ export function createChipEditor() {
               const c = CHIP_CATALOG[id];
               const isUnlocked = unlockedChips.has(id);
               const color = CHIP_CATEGORY_COLORS[c.category] ?? '#00D8FF';
+              const inActiveRow = rowContainsChip(stack, selectedTarget, id);
               return `
-                <div class="tw-chip-item" draggable="${isUnlocked && !combatLocked}" data-lib-chip="${id}" data-cat="${c.category}" data-add-chip="${id}"
+                <div class="tw-chip-item${previewLibChipId === id && !selectedSlot ? ' is-selected' : ''}"
+                     draggable="${isUnlocked && !combatLocked}" data-lib-chip="${id}" data-cat="${c.category}" data-preview-chip="${id}"
                      data-tip-title="${c.id}" data-tip-cat="${c.category}" data-tip-desc="${escapeHtml(c.shortDesc)}"
                      data-tip-stats="${c.points} PT | Unlock: ${escapeHtml(c.unlock)}" data-tip-protip="${escapeHtml(c.proTip ?? '')}"
                      style="${isUnlocked ? '' : 'opacity:0.45;'}">
@@ -631,15 +1147,15 @@ export function createChipEditor() {
                       <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.shortDesc)}</div>
                     </div>
                   </div>
-                  <button type="button" class="tw-btn" data-add-chip="${id}" style="padding:3px 7px;" ${!isUnlocked || combatLocked ? 'disabled' : ''}>+</button>
+                  <button type="button" class="tw-btn" data-add-chip="${id}" title="In ${activeTargetLabel} einfügen" style="padding:3px 7px;" ${!isUnlocked || combatLocked || inActiveRow ? 'disabled' : ''}>${inActiveRow ? '✓' : '+'}</button>
                 </div>
               `;
             }).join('')}
           </div>
         </div>
 
-        <!-- Spalte 2: PRIORITÄTEN-STAPEL (PRIO 5 -> 1) -->
-        <div class="tw-panel tw-chip-col" data-stack-drop="true">
+        <!-- Spalte 2: 5 FESTE PRIORITÄTS-ZEILEN (PRIO 5 -> 1) -->
+        <div class="tw-panel tw-chip-col">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
             <strong>PRIORITÄTEN-STAPEL (PRIO 5 → 1)</strong>
             <label style="font-size:10px;display:flex;align-items:center;gap:5px;">
@@ -649,17 +1165,52 @@ export function createChipEditor() {
               </select>
             </label>
           </div>
-          ${regularSlots.length === 0 ? '<div class="tw-card-desc">Ziehe einen Chip aus der Bibliothek hierher oder klicke links auf "+".</div>' : ''}
-          ${regularSlots.map(({ slot, idx }, orderPos) => renderStackCard(slot, idx, Math.max(1, 5 - orderPos), diagnostics, stack.length)).join('')}
+          <div style="font-size:10px;color:var(--muted);">
+            Wähle eine Zeile (<strong>PRIO 5 → 1</strong>), füge links per <strong>&quot;+&quot;</strong> mehrere Chips hinzu oder ziehe Chips direkt in eine Zeile.
+          </div>
 
-          <div class="tw-ace-reserve-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span class="tw-badge is-mark">[ACE-RESERVE-SLOT]</span>
-              <span style="font-size:10px;color:var(--muted);">3-Sterne-Veteran Bonus (+1 PT)</span>
+          <div class="tw-prio-rows">
+            ${PRIORITY_ROWS.map((row) => {
+              const entries = getRowEntries(stack, row.targetKey);
+              const count = countRowChips(stack, row.targetKey);
+              const isActive = selectedTarget === row.targetKey;
+              return `
+                <div class="tw-prio-row${isActive ? ' is-active' : ''}" data-prio-row="${row.targetKey}">
+                  <div class="tw-prio-row-head">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                      <span class="tw-badge ${isActive ? 'is-info' : 'is-mark'}" style="font-weight:800;">${row.label}</span>
+                      <span class="tw-prio-role">${escapeHtml(row.role)}</span>
+                      <span class="tw-badge">${count}/${MAX_CHIPS_PER_ROW}</span>
+                      ${isActive ? '<span class="tw-badge is-ok" style="padding:1px 5px;font-size:9px;">AKTIV</span>' : ''}
+                    </div>
+                    <div style="display:flex;gap:3px;flex-shrink:0;">
+                      <button type="button" class="tw-btn" data-swap-prio="${row.prio}:${row.prio + 1}" title="Mit PRIO ${row.prio + 1} tauschen" style="padding:2px 6px;" ${row.prio >= 5 || combatLocked ? 'disabled' : ''}>↑</button>
+                      <button type="button" class="tw-btn" data-swap-prio="${row.prio}:${row.prio - 1}" title="Mit PRIO ${row.prio - 1} tauschen" style="padding:2px 6px;" ${row.prio <= 1 || combatLocked ? 'disabled' : ''}>↓</button>
+                      <button type="button" class="tw-btn tw-btn-danger" data-clear-row="${row.targetKey}" title="Alle Chips in ${row.label} leeren (Zeile bleibt erhalten)" style="padding:2px 6px;font-size:10px;" ${entries.length === 0 || combatLocked ? 'disabled' : ''}>Leeren</button>
+                    </div>
+                  </div>
+                  <div class="tw-prio-row-body">
+                    ${renderRowChips(entries, diagnostics, row.targetKey)}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="tw-ace-reserve-box tw-prio-row${selectedTarget === 'ACE' ? ' is-active' : ''}" data-prio-row="ACE">
+            <div class="tw-prio-row-head" style="margin-bottom:4px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="tw-badge is-mark">[ACE-RESERVE-SLOT]</span>
+                <span style="font-size:10px;color:var(--muted);">3-Sterne-Veteran Bonus (+1 PT)</span>
+                ${selectedTarget === 'ACE' ? '<span class="tw-badge is-ok" style="padding:1px 5px;font-size:9px;">AKTIV</span>' : ''}
+              </div>
+              <button type="button" class="tw-btn tw-btn-danger" data-clear-row="ACE" style="padding:2px 6px;font-size:10px;" ${aceEntries.length === 0 || combatLocked ? 'disabled' : ''}>Leeren</button>
             </div>
-            ${aceSlots.length === 0
-              ? '<div class="tw-card-desc" style="font-size:10px;">Kein Chip im Ace-Reserve-Slot. Rechts Checkbox aktivieren.</div>'
-              : aceSlots.map(({ slot, idx }) => renderStackCard(slot, idx, 'ACE', diagnostics, stack.length)).join('')}
+            <div class="tw-prio-row-body">
+              ${aceEntries.length === 0
+                ? '<div class="tw-prio-empty">Kein Chip im Ace-Reserve-Slot — ACE wählen oder Chip hierher ziehen.</div>'
+                : renderRowChips(aceEntries, diagnostics, 'ACE')}
+            </div>
           </div>
         </div>
 
@@ -676,39 +1227,56 @@ export function createChipEditor() {
             </div>
           </div>
 
-          ${!selectedDef ? '<div class="tw-card-desc">Wähle einen Chip im Stapel für Parameter &amp; Validierung.</div>' : `
+          ${!inspectedDef ? '<div class="tw-card-desc">Wähle einen Chip im Stapel oder links in der Bibliothek für Details &amp; Parameter.</div>' : `
             <div class="tw-card">
               <div style="display:flex;align-items:center;gap:8px;">
-                <span class="tw-chip-icon-box" style="color:${CHIP_CATEGORY_COLORS[selectedDef.category] ?? '#00D8FF'};border-color:${CHIP_CATEGORY_COLORS[selectedDef.category] ?? '#00D8FF'};">
-                  ${getChipIconSvg(selectedDef.id, { size: 18 })}
+                <span class="tw-chip-icon-box" style="color:${CHIP_CATEGORY_COLORS[inspectedDef.category] ?? '#00D8FF'};border-color:${CHIP_CATEGORY_COLORS[inspectedDef.category] ?? '#00D8FF'};">
+                  ${getChipIconSvg(inspectedDef.id, { size: 18 })}
                 </span>
                 <div>
-                  <div class="tw-card-title">${selectedDef.id}</div>
-                  <span class="tw-badge">${selectedDef.category} · ${selectedDef.points} PT</span>
+                  <div class="tw-card-title">${inspectedDef.id}${inspectingCond ? ' (BEDINGUNG)' : ''}</div>
+                  <span class="tw-badge">${inspectedDef.category} · ${inspectedDef.points} PT${selectedSlotRowKey ? ` · ${getTargetLabel(selectedSlotRowKey)}` : ''}</span>
                 </div>
               </div>
-              <div class="tw-card-desc">${escapeHtml(selectedDef.shortDesc)}</div>
-              <div style="font-size:10px;color:var(--mark);">PRO-TIPP: ${escapeHtml(selectedDef.proTip ?? '—')}</div>
+              <div class="tw-card-desc">${escapeHtml(inspectedDef.shortDesc)}</div>
+              <div style="font-size:10px;color:var(--mark);">PRO-TIPP: ${escapeHtml(inspectedDef.proTip ?? '—')}</div>
+              ${!selectedSlot ? `
+                <button type="button" class="tw-btn tw-btn-primary" data-add-chip="${inspectedDef.id}" ${!unlockedChips.has(inspectedDef.id) || combatLocked || rowContainsChip(stack, selectedTarget, inspectedDef.id) ? 'disabled' : ''}>
+                  [+ IN ${activeTargetLabel} EINFÜGEN]
+                </button>
+              ` : ''}
             </div>
 
-            <div class="tw-card">
-              <strong>Parameter (Stepper / Dropdown)</strong>
-              ${renderParamControls(selectedSlot, selectedDef)}
-              <label style="margin-top:8px;font-size:10px;display:flex;align-items:center;gap:6px;">
-                <input type="checkbox" id="tw-slot-ace-toggle" ${selectedSlot.isAceReserve ? 'checked' : ''} ${combatLocked ? 'disabled' : ''} />
-                [ACE-RESERVE-SLOT] (3-Sterne-Veteran)
-              </label>
-            </div>
+            ${selectedSlot ? `
+              <div class="tw-card">
+                <strong>Parameter (Stepper / Dropdown)</strong>
+                ${renderParamControls(inspectedParams, inspectedDef)}
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
+                  <span>Prioritäts-Zeile</span>
+                  <select class="tw-select" id="tw-slot-prio-select" ${combatLocked ? 'disabled' : ''}>
+                    ${PRIORITY_ROWS.map((r) => `<option value="${r.targetKey}" ${selectedSlotRowKey === r.targetKey ? 'selected' : ''}>${r.label}</option>`).join('')}
+                    <option value="ACE" ${selectedSlotRowKey === 'ACE' ? 'selected' : ''}>ACE-RESERVE</option>
+                  </select>
+                </div>
+                ${!inspectingCond ? `
+                  <label style="margin-top:6px;font-size:10px;display:flex;align-items:center;gap:6px;">
+                    <input type="checkbox" id="tw-slot-ace-toggle" ${selectedSlot.isAceReserve ? 'checked' : ''} ${combatLocked ? 'disabled' : ''} />
+                    [ACE-RESERVE-SLOT] (3-Sterne-Veteran)
+                  </label>
+                ` : ''}
+              </div>
+            ` : ''}
 
             <div class="tw-card">
               <strong>Kompatibilität</strong>
               <div style="display:flex;gap:4px;flex-wrap:wrap;">
                 ${compat.map((c) => `<span class="tw-badge is-info">${escapeHtml(c)}</span>`).join('')}
               </div>
-              ${selectedErrs.length > 0 ? `<div style="display:flex;flex-direction:column;gap:3px;margin-top:4px;">${selectedErrs.map((er) => `<span class="tw-badge is-danger">${er.code} — ${er.label}</span>`).join('')}</div>` : ''}
+              ${inspectedErrs.length > 0 ? `<div style="display:flex;flex-direction:column;gap:3px;margin-top:4px;">${inspectedErrs.map((er) => `<span class="tw-badge is-danger">${er.code} — ${er.label}</span>`).join('')}</div>` : ''}
             </div>
           `}
 
+          ${budgetWarn}
           <div class="tw-badge ${totalErrors === 0 ? 'is-ok' : 'is-danger'}" style="justify-content:center;padding:6px;font-weight:700;">
             ${totalErrors === 0 ? 'STACK VALIDATED - 0 ERRORS' : `${totalErrors} VALIDATION ERROR(S)`}
           </div>
@@ -721,82 +1289,40 @@ export function createChipEditor() {
     mountHologramPreview();
   }
 
-  function renderStackCard(slot, idx, prioLabel, diagnostics, stackLen) {
-    const def = CHIP_CATALOG[slot.chipId];
-    const errs = diagnostics.get(idx) ?? [];
-    const color = CHIP_CATEGORY_COLORS[def?.category] ?? '#00D8FF';
-    const conds = Array.isArray(slot.conditions) ? slot.conditions : [];
-    return `
-      <div class="tw-pcb-card${idx === selectedSlotIdx ? ' is-selected' : ''}"
-           draggable="${!combatLocked}" data-slot-idx="${idx}" data-cat="${def?.category ?? 'SENSOR'}"
-           style="border-left-color:${color};">
-        <div class="tw-pcb-pins" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-            <span class="tw-badge is-mark" style="font-weight:800;">${typeof prioLabel === 'number' ? `PRIO ${prioLabel}` : prioLabel}</span>
-            <span class="tw-chip-icon-box" style="width:24px;height:24px;color:${color};border-color:${color};">
-              ${getChipIconSvg(slot.chipId, { size: 15 })}
-            </span>
-            <strong style="font-size:11px;white-space:nowrap;">${slot.chipId}</strong>
-            ${errs.map((er) => `<span class="tw-err-badge ${er.cls}" title="${escapeHtml(er.label)}">${er.code}</span>`).join('')}
-          </div>
-          <div style="display:flex;gap:3px;">
-            <button type="button" class="tw-btn" data-move-up="${idx}" style="padding:2px 6px;" ${idx === 0 || combatLocked ? 'disabled' : ''}>↑</button>
-            <button type="button" class="tw-btn" data-move-down="${idx}" style="padding:2px 6px;" ${idx === stackLen - 1 || combatLocked ? 'disabled' : ''}>↓</button>
-            <button type="button" class="tw-btn tw-btn-danger" data-remove-slot="${idx}" style="padding:2px 6px;" ${combatLocked ? 'disabled' : ''}>×</button>
-          </div>
-        </div>
-        ${conds.map((cid, cIdx) => `
-          <div class="tw-chip-tag-cond" style="margin-top:4px;margin-left:10px;">
-            <span style="display:inline-flex;align-items:center;gap:4px;">
-              ${getChipIconSvg(cid, { size: 13 })}
-              IF [${cid}] → ${slot.chipId}
-            </span>
-            <button type="button" class="tw-btn" data-remove-cond="${idx}:${cIdx}" style="padding:1px 5px;" ${combatLocked ? 'disabled' : ''}>×</button>
-          </div>
-        `).join('')}
-        <div class="tw-pcb-pins is-bottom" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-      </div>
-    `;
-  }
-
-  function addChipToBot(chipId, targetIdx = selectedSlotIdx, insertIdx = null) {
+  function handleAddChip(chipId, targetKey = selectedTarget) {
     if (!botRef || combatLocked) return;
-    const def = CHIP_CATALOG[chipId];
-    if (!def) return;
-    if (!unlockedChips.has(chipId)) {
-      saveFlashMsg = `Chip gesperrt (${def.unlock ?? 'Shop'})`;
+    const preferred = selectedSlotIdx >= 0 ? selectedSlotIdx : null;
+    const res = addChipToPriorityRow(botRef, chipId, targetKey, {
+      unlockedChips,
+      preferredSlotIdx: preferred,
+    });
+    if (!res.ok) {
+      saveFlashMsg = res.message ?? 'Chip konnte nicht hinzugefügt werden.';
       render();
       return;
     }
-    if (def.category === 'BEDINGUNG') {
-      const target = botRef.chipStack[targetIdx] ?? botRef.chipStack[botRef.chipStack.length - 1];
-      if (!target) {
-        saveFlashMsg = 'Erst einen Sensor-/Aktion-/Funk-Chip hinzufügen!';
-        render();
-        return;
-      }
-      target.conditions = target.conditions ?? [];
-      if (!target.conditions.includes(chipId)) target.conditions.push(chipId);
-      saveFlashMsg = '';
-    } else {
-      const newSlot = {
-        chipId,
-        params: getDefaultParams(chipId),
-        conditions: [],
-        isAceReserve: false,
-      };
-      if (Number.isInteger(insertIdx) && insertIdx >= 0 && insertIdx <= botRef.chipStack.length) {
-        botRef.chipStack.splice(insertIdx, 0, newSlot);
-        selectedSlotIdx = insertIdx;
-      } else {
-        botRef.chipStack.push(newSlot);
-        selectedSlotIdx = botRef.chipStack.length - 1;
-      }
-      saveFlashMsg = '';
-    }
+    selectedTarget = res.targetKey;
+    selectedSlotIdx = res.slotIdx;
+    selectedCondIdx = res.condIdx ?? null;
+    previewLibChipId = null;
+    saveFlashMsg = '';
     onChange?.(botRef);
     render();
+  }
+
+  function getActiveInspectorTarget() {
+    if (!botRef || selectedSlotIdx < 0) return null;
+    const slot = botRef.chipStack[selectedSlotIdx];
+    if (!slot) return null;
+    if (selectedCondIdx !== null) {
+      const cid = slot.conditions?.[selectedCondIdx];
+      if (!cid) return null;
+      slot.condParams = slot.condParams ?? {};
+      slot.condParams[cid] = slot.condParams[cid] ?? getDefaultParams(cid);
+      return { chipId: cid, params: slot.condParams[cid] };
+    }
+    slot.params = slot.params ?? getDefaultParams(slot.chipId);
+    return { chipId: slot.chipId, params: slot.params };
   }
 
   function bindEvents(el) {
@@ -804,13 +1330,20 @@ export function createChipEditor() {
     el.__twChipBound = true;
 
     el.addEventListener('click', async (e) => {
-      if (e.target.id === 'tw-chip-back') {
+      if (e.target.closest?.('#tw-chip-back')) {
         onBack?.();
         return;
       }
-      if (e.target.id === 'tw-chip-save') {
+      if (e.target.closest?.('#tw-chip-save')) {
         await (onSave?.(botRef) ?? onChange?.(botRef));
         saveFlashMsg = 'Gespeichert';
+        render();
+        return;
+      }
+      const targetBtn = e.target.closest?.('[data-select-target]');
+      if (targetBtn) {
+        selectedTarget = targetBtn.getAttribute('data-select-target');
+        saveFlashMsg = '';
         render();
         return;
       }
@@ -822,48 +1355,64 @@ export function createChipEditor() {
       }
       const addBtn = e.target.closest?.('[data-add-chip]');
       if (addBtn && !combatLocked && botRef) {
-        addChipToBot(addBtn.getAttribute('data-add-chip'));
+        e.stopPropagation();
+        handleAddChip(addBtn.getAttribute('data-add-chip'), selectedTarget);
         return;
       }
-      const moveUp = e.target.closest?.('[data-move-up]');
-      if (moveUp && !combatLocked) {
-        const idx = parseInt(moveUp.getAttribute('data-move-up'), 10);
-        if (idx > 0) {
-          const tmp = botRef.chipStack[idx - 1];
-          botRef.chipStack[idx - 1] = botRef.chipStack[idx];
-          botRef.chipStack[idx] = tmp;
-          selectedSlotIdx = idx - 1;
-          onChange?.(botRef);
-          render();
-        }
-        return;
-      }
-      const moveDown = e.target.closest?.('[data-move-down]');
-      if (moveDown && !combatLocked) {
-        const idx = parseInt(moveDown.getAttribute('data-move-down'), 10);
-        if (idx < botRef.chipStack.length - 1) {
-          const tmp = botRef.chipStack[idx + 1];
-          botRef.chipStack[idx + 1] = botRef.chipStack[idx];
-          botRef.chipStack[idx] = tmp;
-          selectedSlotIdx = idx + 1;
-          onChange?.(botRef);
-          render();
-        }
-        return;
-      }
-      const remSlot = e.target.closest?.('[data-remove-slot]');
-      if (remSlot && !combatLocked) {
-        const idx = parseInt(remSlot.getAttribute('data-remove-slot'), 10);
-        botRef.chipStack.splice(idx, 1);
-        selectedSlotIdx = Math.max(0, Math.min(selectedSlotIdx, botRef.chipStack.length - 1));
-        onChange?.(botRef);
+      const previewItem = e.target.closest?.('[data-preview-chip]');
+      if (previewItem) {
+        previewLibChipId = previewItem.getAttribute('data-preview-chip');
+        selectedSlotIdx = -1;
+        selectedCondIdx = null;
+        saveFlashMsg = '';
         render();
         return;
       }
       const remCond = e.target.closest?.('[data-remove-cond]');
-      if (remCond && !combatLocked) {
+      if (remCond && !combatLocked && botRef) {
+        e.stopPropagation();
         const [sIdx, cIdx] = remCond.getAttribute('data-remove-cond').split(':').map(Number);
-        botRef.chipStack[sIdx]?.conditions?.splice(cIdx, 1);
+        removeChipFromStack(botRef, sIdx, cIdx);
+        if (selectedSlotIdx === sIdx && selectedCondIdx === cIdx) selectedCondIdx = null;
+        saveFlashMsg = '';
+        onChange?.(botRef);
+        render();
+        return;
+      }
+      const remSlot = e.target.closest?.('[data-remove-slot]');
+      if (remSlot && !combatLocked && botRef) {
+        e.stopPropagation();
+        const idx = parseInt(remSlot.getAttribute('data-remove-slot'), 10);
+        removeChipFromStack(botRef, idx, null);
+        selectedCondIdx = null;
+        selectedSlotIdx = botRef.chipStack.length > 0 ? Math.min(idx, botRef.chipStack.length - 1) : -1;
+        saveFlashMsg = '';
+        onChange?.(botRef);
+        render();
+        return;
+      }
+      const swapBtn = e.target.closest?.('[data-swap-prio]');
+      if (swapBtn && !combatLocked && botRef) {
+        e.stopPropagation();
+        const [a, b] = swapBtn.getAttribute('data-swap-prio').split(':').map(Number);
+        if (swapPriorityRows(botRef, a, b)) {
+          selectedTarget = `PRIO_${b}`;
+          selectedSlotIdx = -1;
+          selectedCondIdx = null;
+          saveFlashMsg = `PRIO ${a} ↔ PRIO ${b} getauscht`;
+          onChange?.(botRef);
+          render();
+        }
+        return;
+      }
+      const clearBtn = e.target.closest?.('[data-clear-row]');
+      if (clearBtn && !combatLocked && botRef) {
+        e.stopPropagation();
+        const rk = clearBtn.getAttribute('data-clear-row');
+        clearPriorityRow(botRef, rk);
+        selectedSlotIdx = -1;
+        selectedCondIdx = null;
+        saveFlashMsg = `${getTargetLabel(rk)} geleert`;
         onChange?.(botRef);
         render();
         return;
@@ -871,25 +1420,56 @@ export function createChipEditor() {
       const stepBtn = e.target.closest?.('[data-step]');
       if (stepBtn && !combatLocked) {
         const [key, deltaStr, minStr, maxStr] = stepBtn.getAttribute('data-step').split(':');
-        const slot = botRef.chipStack[selectedSlotIdx];
-        const def = CHIP_CATALOG[slot?.chipId];
-        if (slot && def) {
-          slot.params = slot.params ?? getDefaultParams(def.id);
-          const cur = Number(slot.params[key] ?? getDefaultParams(def.id)[key] ?? 0);
+        const active = getActiveInspectorTarget();
+        if (active) {
+          const cur = Number(active.params[key] ?? getDefaultParams(active.chipId)[key] ?? 0);
           const next = Math.round((cur + parseFloat(deltaStr)) * 100) / 100;
           const minV = minStr !== undefined ? parseFloat(minStr) : -Infinity;
           const maxV = maxStr !== undefined ? parseFloat(maxStr) : Infinity;
-          slot.params[key] = Math.max(minV, Math.min(maxV, next));
+          active.params[key] = Math.max(minV, Math.min(maxV, next));
           onChange?.(botRef);
           render();
         }
         return;
       }
-      const slotRow = e.target.closest?.('[data-slot-idx]');
-      if (slotRow) {
-        selectedSlotIdx = parseInt(slotRow.getAttribute('data-slot-idx'), 10);
+      const condPill = e.target.closest?.('[data-select-cond]');
+      if (condPill && botRef) {
+        e.stopPropagation();
+        const [sIdx, cIdx] = condPill.getAttribute('data-select-cond').split(':').map(Number);
+        selectedSlotIdx = sIdx;
+        selectedCondIdx = cIdx;
+        previewLibChipId = null;
+        const sl = botRef.chipStack[sIdx];
+        if (sl) selectedTarget = sl.isAceReserve ? 'ACE' : `PRIO_${sl.prio}`;
         saveFlashMsg = '';
         render();
+        return;
+      }
+      const chipPill = e.target.closest?.('[data-select-chip]');
+      if (chipPill && botRef) {
+        e.stopPropagation();
+        const sIdx = parseInt(chipPill.getAttribute('data-select-chip'), 10);
+        selectedSlotIdx = sIdx;
+        selectedCondIdx = null;
+        previewLibChipId = null;
+        const sl = botRef.chipStack[sIdx];
+        if (sl) selectedTarget = sl.isAceReserve ? 'ACE' : `PRIO_${sl.prio}`;
+        saveFlashMsg = '';
+        render();
+        return;
+      }
+      const prioRow = e.target.closest?.('[data-prio-row]');
+      if (prioRow) {
+        selectedTarget = prioRow.getAttribute('data-prio-row');
+        saveFlashMsg = '';
+        render();
+      }
+    });
+
+    el.addEventListener('dblclick', (e) => {
+      const previewItem = e.target.closest?.('[data-preview-chip]');
+      if (previewItem && !combatLocked && botRef) {
+        handleAddChip(previewItem.getAttribute('data-preview-chip'), selectedTarget);
       }
     });
 
@@ -911,19 +1491,42 @@ export function createChipEditor() {
         botRef.envReflex = e.target.value;
         onChange?.(botRef);
       }
-      if (e.target.id === 'tw-slot-ace-toggle' && botRef && !combatLocked) {
-        const slot = botRef.chipStack[selectedSlotIdx];
-        if (slot) slot.isAceReserve = e.target.checked;
-        onChange?.(botRef);
+      if (e.target.id === 'tw-slot-ace-toggle' && botRef && !combatLocked && selectedSlotIdx >= 0) {
+        const nextKey = e.target.checked ? 'ACE' : (selectedTarget === 'ACE' ? 'PRIO_5' : selectedTarget);
+        const res = moveChipToPriorityRow(botRef, selectedSlotIdx, null, nextKey);
+        if (!res.ok) {
+          saveFlashMsg = res.message ?? 'Konnte Slot nicht verschieben.';
+        } else {
+          selectedTarget = res.targetKey;
+          selectedSlotIdx = res.slotIdx;
+          selectedCondIdx = null;
+          saveFlashMsg = '';
+          onChange?.(botRef);
+        }
         render();
+        return;
+      }
+      if (e.target.id === 'tw-slot-prio-select' && botRef && !combatLocked && selectedSlotIdx >= 0) {
+        const res = moveChipToPriorityRow(botRef, selectedSlotIdx, selectedCondIdx, e.target.value);
+        if (!res.ok) {
+          saveFlashMsg = res.message ?? 'Konnte Chip nicht verschieben.';
+        } else {
+          selectedTarget = res.targetKey;
+          selectedSlotIdx = res.slotIdx;
+          selectedCondIdx = res.condIdx ?? null;
+          saveFlashMsg = '';
+          onChange?.(botRef);
+        }
+        render();
+        return;
       }
       const pSel = e.target.getAttribute?.('data-param-select');
       if (pSel && botRef && !combatLocked) {
-        const slot = botRef.chipStack[selectedSlotIdx];
-        if (slot) {
-          slot.params = slot.params ?? {};
-          slot.params[pSel] = e.target.value;
+        const active = getActiveInspectorTarget();
+        if (active) {
+          active.params[pSel] = e.target.value;
           onChange?.(botRef);
+          render();
         }
       }
     });
@@ -932,40 +1535,87 @@ export function createChipEditor() {
       const lib = e.target.closest?.('[data-lib-chip]');
       if (lib) {
         dragLibChipId = lib.getAttribute('data-lib-chip');
-        dragSourceIdx = null;
+        dragSlotIdx = null;
+        dragCondRef = null;
         return;
       }
-      const row = e.target.closest?.('[data-slot-idx]');
-      if (row) {
-        dragSourceIdx = parseInt(row.getAttribute('data-slot-idx'), 10);
+      const condEl = e.target.closest?.('[data-drag-cond]');
+      if (condEl) {
+        const [sIdx, cIdx] = condEl.getAttribute('data-drag-cond').split(':').map(Number);
+        dragCondRef = { slotIdx: sIdx, condIdx: cIdx };
+        dragSlotIdx = null;
+        dragLibChipId = null;
+        return;
+      }
+      const slotEl = e.target.closest?.('[data-drag-slot]');
+      if (slotEl) {
+        dragSlotIdx = parseInt(slotEl.getAttribute('data-drag-slot'), 10);
+        dragCondRef = null;
         dragLibChipId = null;
       }
     });
     el.addEventListener('dragover', (e) => {
-      if (dragSourceIdx !== null || dragLibChipId !== null) e.preventDefault();
+      if (dragSlotIdx !== null || dragCondRef !== null || dragLibChipId !== null) {
+        const row = e.target.closest?.('[data-prio-row]');
+        if (row) {
+          e.preventDefault();
+          el.querySelectorAll('.tw-prio-row.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
+          row.classList.add('is-drag-over');
+        }
+      }
+    });
+    el.addEventListener('dragleave', (e) => {
+      const row = e.target.closest?.('[data-prio-row]');
+      if (row && !row.contains(e.relatedTarget)) {
+        row.classList.remove('is-drag-over');
+      }
+    });
+    el.addEventListener('dragend', () => {
+      el.querySelectorAll('.tw-prio-row.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
+      dragLibChipId = null;
+      dragSlotIdx = null;
+      dragCondRef = null;
     });
     el.addEventListener('drop', (e) => {
+      el.querySelectorAll('.tw-prio-row.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
       if (combatLocked || !botRef) return;
-      const row = e.target.closest?.('[data-slot-idx]');
+      const row = e.target.closest?.('[data-prio-row]');
+      if (!row) return;
+      const targetKey = row.getAttribute('data-prio-row');
+      e.preventDefault();
+
       if (dragLibChipId) {
-        e.preventDefault();
-        const rowIdx = row ? parseInt(row.getAttribute('data-slot-idx'), 10) : null;
-        addChipToBot(dragLibChipId, rowIdx ?? selectedSlotIdx, rowIdx);
+        handleAddChip(dragLibChipId, targetKey);
         dragLibChipId = null;
         return;
       }
-      if (row && dragSourceIdx !== null) {
-        e.preventDefault();
-        const targetIdx = parseInt(row.getAttribute('data-slot-idx'), 10);
-        if (targetIdx !== dragSourceIdx) {
-          const [moved] = botRef.chipStack.splice(dragSourceIdx, 1);
-          botRef.chipStack.splice(targetIdx, 0, moved);
-          selectedSlotIdx = targetIdx;
+      if (dragCondRef) {
+        const res = moveChipToPriorityRow(botRef, dragCondRef.slotIdx, dragCondRef.condIdx, targetKey);
+        dragCondRef = null;
+        if (!res.ok) saveFlashMsg = res.message ?? 'Konnte Bedingung nicht verschieben.';
+        else {
+          selectedTarget = res.targetKey;
+          selectedSlotIdx = res.slotIdx;
+          selectedCondIdx = res.condIdx ?? null;
+          saveFlashMsg = '';
           onChange?.(botRef);
-          render();
         }
+        render();
+        return;
       }
-      dragSourceIdx = null;
+      if (dragSlotIdx !== null) {
+        const res = moveChipToPriorityRow(botRef, dragSlotIdx, null, targetKey);
+        dragSlotIdx = null;
+        if (!res.ok) saveFlashMsg = res.message ?? 'Konnte Chip nicht verschieben.';
+        else {
+          selectedTarget = res.targetKey;
+          selectedSlotIdx = res.slotIdx;
+          selectedCondIdx = null;
+          saveFlashMsg = '';
+          onChange?.(botRef);
+        }
+        render();
+      }
     });
   }
 
@@ -981,6 +1631,11 @@ export function createChipEditor() {
       scrapAmount = ctx.scrap ?? 0;
       powerScore = ctx.powerScore ?? 0;
       saveFlashMsg = '';
+      if (botRef) {
+        normalizeBotChipStack(botRef);
+        selectedSlotIdx = botRef.chipStack.length > 0 ? 0 : -1;
+        selectedCondIdx = null;
+      }
       if (containerEl) {
         bindEvents(containerEl);
         render();
@@ -990,7 +1645,14 @@ export function createChipEditor() {
     setBot(bot, unlockedList) {
       botRef = bot;
       if (Array.isArray(unlockedList)) unlockedChips = new Set(unlockedList);
-      selectedSlotIdx = 0;
+      if (botRef) {
+        normalizeBotChipStack(botRef);
+        selectedSlotIdx = botRef.chipStack.length > 0 ? 0 : -1;
+      } else {
+        selectedSlotIdx = -1;
+      }
+      selectedCondIdx = null;
+      previewLibChipId = null;
       saveFlashMsg = '';
       render();
     },
@@ -1003,7 +1665,9 @@ export function createChipEditor() {
     exportState() {
       return {
         initialized,
+        selectedTarget,
         selectedSlotIdx,
+        selectedCondIdx,
         categoryFilter,
         searchQuery,
         combatLocked,
@@ -1012,7 +1676,11 @@ export function createChipEditor() {
     },
     importState(snapshot) {
       if (!snapshot || typeof snapshot !== 'object') return;
+      if (typeof snapshot.selectedTarget === 'string') selectedTarget = snapshot.selectedTarget;
       if (typeof snapshot.selectedSlotIdx === 'number') selectedSlotIdx = snapshot.selectedSlotIdx;
+      if (snapshot.selectedCondIdx === null || typeof snapshot.selectedCondIdx === 'number') {
+        selectedCondIdx = snapshot.selectedCondIdx;
+      }
       if (snapshot.categoryFilter) categoryFilter = snapshot.categoryFilter;
       if (typeof snapshot.searchQuery === 'string') searchQuery = snapshot.searchQuery;
     },
