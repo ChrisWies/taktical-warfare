@@ -1,0 +1,782 @@
+/**
+ * TACTICAL WARFARE (v1.4-final) — Procedural Texture Atlas & Palette Manager
+ * Source: docs/specs/02_SPEC_ARENA_WORLD_RENDERER.md §1 & §3
+ * Generates 4x4 tile atlases (128px-512px cells), season palettes, optional high/ultra
+ * normal/roughness maps, camo tints, battle scars, squad emblem baking, dynamic scorch
+ * decals, and live colorblind palette lookups. Works in Browser & headless Node.js.
+ */
+
+import * as THREE from 'three';
+import {
+  CAMO_SKINS_CATALOG,
+  COLORBLIND_PALETTES,
+  GRAPHICS_PRESETS,
+  SEASONS_CONFIG,
+  SQUAD_EMBLEM_CATALOG,
+  USER_SETTINGS_DEFAULTS,
+} from '../config/balanceConfig.js';
+
+export const ATLAS_GRID = 4;
+
+export const ATLAS_SLOTS = Object.freeze({
+  FLOOR: 0,
+  WALL: 1,
+  CEILING: 2,
+  LOW_WALL: 3,
+  SILL: 4,
+  WINDOW: 5,
+  CRATE: 6,
+  START_ZONE: 7,
+  EXTRACTION: 8,
+  COLUMN_SPAWN: 9,
+  PEDESTAL: 10,
+  RESUPPLY: 11,
+  HEX_SHIELD: 12,
+  DECAL_BULLET: 13,
+  DECAL_SCORCH: 14,
+  ICE_MUD: 15,
+});
+
+export const SEASON_PALETTES = Object.freeze({
+  INDUSTRIAL: Object.freeze({
+    floor: '#252b34',
+    floorLine: '#343d4a',
+    wall: '#3c4552',
+    wallTrim: '#232933',
+    wallStripe: '#ffd600',
+    ceiling: '#1f252e',
+    lowWall: '#4a5565',
+    lowWallTop: '#6c7a8e',
+    sill: '#596575',
+    crate: '#7a5a32',
+    crateTrim: '#4c361d',
+    column: '#3c5261',
+    pedestal: '#26323c',
+    fog: '#0f1620',
+    skyTop: '#243448',
+    skyBottom: '#141922',
+  }),
+  SUMMER: Object.freeze({
+    floor: '#6b6352',
+    floorLine: '#575041',
+    wall: '#8c7e65',
+    wallTrim: '#5c5240',
+    wallStripe: '#ff9100',
+    ceiling: '#4c453a',
+    lowWall: '#998b70',
+    lowWallTop: '#b8aa8d',
+    sill: '#786d59',
+    crate: '#8b6239',
+    crateTrim: '#54391f',
+    column: '#6f6b5a',
+    pedestal: '#3a3830',
+    fog: '#2f2c24',
+    skyTop: '#6c8ab0',
+    skyBottom: '#8c7a60',
+  }),
+  AUTUMN: Object.freeze({
+    floor: '#4e4842',
+    floorLine: '#3b3530',
+    wall: '#6e5a4f',
+    wallTrim: '#3d302a',
+    wallStripe: '#e07a2c',
+    ceiling: '#332c28',
+    lowWall: '#7d685c',
+    lowWallTop: '#9c8373',
+    sill: '#635349',
+    crate: '#7f4d28',
+    crateTrim: '#4c2c16',
+    column: '#5e5650',
+    pedestal: '#302b28',
+    fog: '#282320',
+    skyTop: '#566170',
+    skyBottom: '#6a5244',
+  }),
+  WINTER: Object.freeze({
+    floor: '#8ea0b2',
+    floorLine: '#6e8194',
+    wall: '#58697a',
+    wallTrim: '#33414f',
+    wallStripe: '#00e5ff',
+    ceiling: '#3e4d5c',
+    lowWall: '#6f8496',
+    lowWallTop: '#b9cad9',
+    sill: '#7d92a3',
+    crate: '#6e5640',
+    crateTrim: '#453528',
+    column: '#4e6c7c',
+    pedestal: '#263440',
+    fog: '#283647',
+    skyTop: '#7a9ab8',
+    skyBottom: '#9fb4c7',
+  }),
+});
+
+export const CAMO_TINTS = Object.freeze({
+  DEFAULT: '#7f8c9a',
+  DESERT_CAMO: '#c2a673',
+  ARCTIC_WHITE: '#cfd8dc',
+  NIGHT_CARBON: '#2f3640',
+  GOLD_ACE: '#d4af37',
+  OBSIDIAN_COMMAND: '#1c232d',
+  BASTION_CAMO: '#546e5a',
+});
+
+export const BATTLE_SCARS = Object.freeze({
+  0: Object.freeze({ rank: 0, stars: 0, sootAlpha: 0, stripe: false, visorGlow: 1.0 }),
+  1: Object.freeze({ rank: 1, stars: 1, sootAlpha: 0.16, stripe: false, visorGlow: 1.15 }),
+  2: Object.freeze({ rank: 2, stars: 2, sootAlpha: 0.28, stripe: false, visorGlow: 1.35 }),
+  3: Object.freeze({ rank: 3, stars: 3, sootAlpha: 0.36, stripe: true, visorGlow: 1.6 }),
+});
+
+function hasCanvas2D() {
+  return typeof document !== 'undefined' && typeof document.createElement === 'function';
+}
+
+function hexToRgb(hex) {
+  const clean = String(hex || '#808080').replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function hash2d(x, y, seed = 7) {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+export function getTileUV(slot, texSize = 128, flipY = true) {
+  const col = slot % ATLAS_GRID;
+  const row = Math.floor(slot / ATLAS_GRID);
+  const atlasSize = texSize * ATLAS_GRID;
+  const inset = 0.5 / atlasSize;
+  const step = 1 / ATLAS_GRID;
+  const u0 = col * step + inset;
+  const u1 = (col + 1) * step - inset;
+  const v0 = flipY ? 1 - (row + 1) * step + inset : row * step + inset;
+  const v1 = flipY ? 1 - row * step - inset : (row + 1) * step - inset;
+  return { u0, v0, u1, v1 };
+}
+
+function drawNoiseOverlay(ctx, x0, y0, cell, alpha = 0.08, seed = 1) {
+  const step = Math.max(2, Math.floor(cell / 32));
+  for (let y = 0; y < cell; y += step) {
+    for (let x = 0; x < cell; x += step) {
+      const r = hash2d(x, y, seed);
+      const shade = r > 0.5 ? 255 : 0;
+      ctx.fillStyle = `rgba(${shade},${shade},${shade},${(r * alpha).toFixed(3)})`;
+      ctx.fillRect(x0 + x, y0 + y, step, step);
+    }
+  }
+}
+
+function drawCell(ctx, slot, cell, pal) {
+  const col = slot % ATLAS_GRID;
+  const row = Math.floor(slot / ATLAS_GRID);
+  const x0 = col * cell;
+  const y0 = row * cell;
+  const p = (f) => Math.round(cell * f);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, cell, cell);
+  ctx.clip();
+
+  switch (slot) {
+    case ATLAS_SLOTS.FLOOR: {
+      ctx.fillStyle = pal.floor;
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.07, 1);
+      ctx.strokeStyle = pal.floorLine;
+      ctx.lineWidth = Math.max(1, p(0.025));
+      ctx.strokeRect(x0 + 1, y0 + 1, cell - 2, cell - 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0 + cell / 2);
+      ctx.lineTo(x0 + cell, y0 + cell / 2);
+      ctx.moveTo(x0 + cell / 2, y0);
+      ctx.lineTo(x0 + cell / 2, y0 + cell);
+      ctx.stroke();
+      // corner rivets
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      const r = Math.max(1, p(0.025));
+      for (const [rx, ry] of [[0.08, 0.08], [0.92, 0.08], [0.08, 0.92], [0.92, 0.92]]) {
+        ctx.fillRect(x0 + p(rx) - r, y0 + p(ry) - r, r * 2, r * 2);
+      }
+      break;
+    }
+    case ATLAS_SLOTS.WALL: {
+      ctx.fillStyle = pal.wall;
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.09, 2);
+      // structural base plinth & cap
+      ctx.fillStyle = pal.wallTrim;
+      ctx.fillRect(x0, y0 + p(0.84), cell, p(0.16));
+      ctx.fillRect(x0, y0, cell, p(0.09));
+      // recessed armor panels
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+      ctx.lineWidth = Math.max(1, p(0.02));
+      ctx.strokeRect(x0 + p(0.08), y0 + p(0.14), p(0.84), p(0.64));
+      ctx.beginPath();
+      ctx.moveTo(x0 + p(0.5), y0 + p(0.14));
+      ctx.lineTo(x0 + p(0.5), y0 + p(0.78));
+      ctx.stroke();
+      // tactical accent stripe
+      ctx.fillStyle = pal.wallStripe;
+      ctx.fillRect(x0 + p(0.08), y0 + p(0.79), p(0.84), Math.max(2, p(0.03)));
+      break;
+    }
+    case ATLAS_SLOTS.CEILING: {
+      ctx.fillStyle = pal.ceiling;
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = Math.max(1, p(0.02));
+      for (let i = 0; i < 4; i += 1) {
+        const y = y0 + p(i * 0.25);
+        ctx.strokeRect(x0 + 1, y, cell - 2, p(0.25));
+      }
+      break;
+    }
+    case ATLAS_SLOTS.LOW_WALL: {
+      ctx.fillStyle = pal.lowWall;
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.08, 4);
+      ctx.fillStyle = pal.lowWallTop;
+      ctx.fillRect(x0, y0, cell, p(0.18));
+      // diagonal hazard strip
+      ctx.fillStyle = pal.wallStripe;
+      ctx.fillRect(x0, y0 + p(0.76), cell, p(0.12));
+      ctx.fillStyle = '#181c22';
+      for (let i = -cell; i < cell * 2; i += p(0.22)) {
+        ctx.beginPath();
+        ctx.moveTo(x0 + i, y0 + p(0.76));
+        ctx.lineTo(x0 + i + p(0.11), y0 + p(0.76));
+        ctx.lineTo(x0 + i + p(0.03), y0 + p(0.88));
+        ctx.lineTo(x0 + i - p(0.08), y0 + p(0.88));
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
+    case ATLAS_SLOTS.SILL: {
+      ctx.fillStyle = pal.sill;
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.07, 5);
+      ctx.fillStyle = pal.lowWallTop;
+      ctx.fillRect(x0, y0, cell, p(0.14));
+      // small jagged broken glass teeth along sill rim
+      ctx.fillStyle = 'rgba(130, 225, 255, 0.65)';
+      ctx.beginPath();
+      ctx.moveTo(x0 + p(0.1), y0 + p(0.14));
+      ctx.lineTo(x0 + p(0.22), y0 + p(0.03));
+      ctx.lineTo(x0 + p(0.32), y0 + p(0.14));
+      ctx.lineTo(x0 + p(0.68), y0 + p(0.14));
+      ctx.lineTo(x0 + p(0.78), y0 + p(0.04));
+      ctx.lineTo(x0 + p(0.9), y0 + p(0.14));
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case ATLAS_SLOTS.WINDOW: {
+      ctx.fillStyle = 'rgba(90, 195, 240, 0.34)';
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.strokeStyle = '#384654';
+      ctx.lineWidth = Math.max(3, p(0.09));
+      ctx.strokeRect(x0 + p(0.04), y0 + p(0.04), cell - p(0.08), cell - p(0.08));
+      // diagonal specular glint
+      ctx.strokeStyle = 'rgba(220, 248, 255, 0.55)';
+      ctx.lineWidth = Math.max(2, p(0.05));
+      ctx.beginPath();
+      ctx.moveTo(x0 + p(0.18), y0 + p(0.76));
+      ctx.lineTo(x0 + p(0.72), y0 + p(0.2));
+      ctx.stroke();
+      break;
+    }
+    case ATLAS_SLOTS.CRATE: {
+      ctx.fillStyle = pal.crate;
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.09, 7);
+      ctx.strokeStyle = pal.crateTrim;
+      ctx.lineWidth = Math.max(3, p(0.09));
+      ctx.strokeRect(x0 + p(0.05), y0 + p(0.05), cell - p(0.1), cell - p(0.1));
+      ctx.beginPath();
+      ctx.moveTo(x0 + p(0.1), y0 + p(0.1));
+      ctx.lineTo(x0 + p(0.9), y0 + p(0.9));
+      ctx.moveTo(x0 + p(0.9), y0 + p(0.1));
+      ctx.lineTo(x0 + p(0.1), y0 + p(0.9));
+      ctx.stroke();
+      ctx.fillStyle = '#ffd600';
+      ctx.fillRect(x0 + p(0.38), y0 + p(0.42), p(0.24), p(0.16));
+      break;
+    }
+    case ATLAS_SLOTS.START_ZONE: {
+      ctx.fillStyle = '#14263b';
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.strokeStyle = '#2979ff';
+      ctx.lineWidth = Math.max(2, p(0.06));
+      ctx.strokeRect(x0 + p(0.05), y0 + p(0.05), cell - p(0.1), cell - p(0.1));
+      ctx.fillStyle = 'rgba(41, 121, 255, 0.25)';
+      ctx.fillRect(x0 + p(0.2), y0 + p(0.2), p(0.6), p(0.6));
+      // chevron pointing north (-Z)
+      ctx.strokeStyle = '#6ec6ff';
+      ctx.lineWidth = Math.max(2, p(0.05));
+      ctx.beginPath();
+      ctx.moveTo(x0 + p(0.28), y0 + p(0.6));
+      ctx.lineTo(x0 + p(0.5), y0 + p(0.32));
+      ctx.lineTo(x0 + p(0.72), y0 + p(0.6));
+      ctx.stroke();
+      break;
+    }
+    case ATLAS_SLOTS.EXTRACTION: {
+      ctx.fillStyle = '#112a21';
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.strokeStyle = '#00e676';
+      ctx.lineWidth = Math.max(2, p(0.06));
+      ctx.strokeRect(x0 + p(0.05), y0 + p(0.05), cell - p(0.1), cell - p(0.1));
+      ctx.beginPath();
+      ctx.arc(x0 + cell / 2, y0 + cell / 2, p(0.28), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(0, 230, 118, 0.3)';
+      ctx.fill();
+      break;
+    }
+    case ATLAS_SLOTS.COLUMN_SPAWN: {
+      ctx.fillStyle = pal.column;
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.08, 10);
+      ctx.fillStyle = '#00d8ff';
+      ctx.fillRect(x0 + p(0.1), y0 + p(0.22), p(0.8), p(0.08));
+      ctx.fillRect(x0 + p(0.1), y0 + p(0.7), p(0.8), p(0.08));
+      ctx.strokeStyle = '#18242c';
+      ctx.lineWidth = Math.max(2, p(0.04));
+      ctx.strokeRect(x0 + 2, y0 + 2, cell - 4, cell - 4);
+      break;
+    }
+    case ATLAS_SLOTS.PEDESTAL: {
+      ctx.fillStyle = pal.pedestal;
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.fillStyle = '#ffd600';
+      ctx.fillRect(x0 + p(0.18), y0 + p(0.18), p(0.64), p(0.36));
+      ctx.fillStyle = '#0d1117';
+      ctx.fillRect(x0 + p(0.24), y0 + p(0.24), p(0.52), p(0.24));
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillRect(x0 + p(0.28), y0 + p(0.31), p(0.3), p(0.08));
+      break;
+    }
+    case ATLAS_SLOTS.RESUPPLY: {
+      ctx.fillStyle = '#162b26';
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = Math.max(2, p(0.05));
+      ctx.strokeRect(x0 + p(0.06), y0 + p(0.06), cell - p(0.12), cell - p(0.12));
+      ctx.fillStyle = '#00e676';
+      ctx.fillRect(x0 + p(0.42), y0 + p(0.2), p(0.16), p(0.6));
+      ctx.fillRect(x0 + p(0.2), y0 + p(0.42), p(0.6), p(0.16));
+      break;
+    }
+    case ATLAS_SLOTS.HEX_SHIELD: {
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.14)';
+      ctx.fillRect(x0, y0, cell, cell);
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.65)';
+      ctx.lineWidth = Math.max(1, p(0.03));
+      const r = p(0.2);
+      for (const [cx, cy] of [[0.25, 0.25], [0.75, 0.25], [0.5, 0.65]]) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i += 1) {
+          const a = (Math.PI / 3) * i;
+          const px = x0 + p(cx) + Math.cos(a) * r;
+          const py = y0 + p(cy) + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      break;
+    }
+    case ATLAS_SLOTS.DECAL_BULLET: {
+      ctx.fillStyle = 'rgba(0,0,0,0)';
+      ctx.fillRect(x0, y0, cell, cell);
+      const grad = ctx.createRadialGradient(
+        x0 + cell / 2, y0 + cell / 2, p(0.05),
+        x0 + cell / 2, y0 + cell / 2, p(0.4),
+      );
+      grad.addColorStop(0, 'rgba(10,10,10,0.95)');
+      grad.addColorStop(0.4, 'rgba(35,35,35,0.65)');
+      grad.addColorStop(1, 'rgba(35,35,35,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x0, y0, cell, cell);
+      break;
+    }
+    case ATLAS_SLOTS.DECAL_SCORCH: {
+      const grad = ctx.createRadialGradient(
+        x0 + cell / 2, y0 + cell / 2, p(0.08),
+        x0 + cell / 2, y0 + cell / 2, p(0.46),
+      );
+      grad.addColorStop(0, 'rgba(8,8,8,0.92)');
+      grad.addColorStop(0.6, 'rgba(40,28,20,0.55)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x0, y0, cell, cell);
+      break;
+    }
+    default: {
+      ctx.fillStyle = '#536270';
+      ctx.fillRect(x0, y0, cell, cell);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.1, 16);
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+function createHeadlessDataTexture(texSize) {
+  const full = texSize * ATLAS_GRID;
+  const data = new Uint8Array(full * full * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 96;
+    data[i + 1] = 108;
+    data[i + 2] = 122;
+    data[i + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, full, full, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function bakeSquadEmblemCanvas(emblem = SQUAD_EMBLEM_CATALOG.defaultEmblem, size = 64) {
+  if (!hasCanvas2D()) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const primary = emblem.primaryColor ?? SQUAD_EMBLEM_CATALOG.defaultEmblem.primaryColor;
+  const accent = emblem.accentColor ?? SQUAD_EMBLEM_CATALOG.defaultEmblem.accentColor;
+  const shapeId = (emblem.shapeId ?? 0) % SQUAD_EMBLEM_CATALOG.shieldShapeCount;
+  const iconIdx = (emblem.iconId ?? 0) % SQUAD_EMBLEM_CATALOG.icons.length;
+  const iconName = SQUAD_EMBLEM_CATALOG.icons[iconIdx];
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = primary;
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = Math.max(2, size * 0.06);
+
+  const c = size / 2;
+  ctx.beginPath();
+  if (shapeId % 3 === 0) {
+    ctx.moveTo(c, size * 0.08);
+    ctx.lineTo(size * 0.88, size * 0.28);
+    ctx.lineTo(size * 0.78, size * 0.74);
+    ctx.lineTo(c, size * 0.92);
+    ctx.lineTo(size * 0.22, size * 0.74);
+    ctx.lineTo(size * 0.12, size * 0.28);
+  } else if (shapeId % 3 === 1) {
+    ctx.arc(c, c, size * 0.4, 0, Math.PI * 2);
+  } else {
+    ctx.moveTo(c, size * 0.08);
+    ctx.lineTo(size * 0.92, c);
+    ctx.lineTo(c, size * 0.92);
+    ctx.lineTo(size * 0.08, c);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Simplified tactical emblem glyph
+  ctx.fillStyle = accent;
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = Math.max(2, size * 0.05);
+  if (iconName === 'blitz') {
+    ctx.beginPath();
+    ctx.moveTo(size * 0.56, size * 0.22);
+    ctx.lineTo(size * 0.36, size * 0.52);
+    ctx.lineTo(size * 0.5, size * 0.52);
+    ctx.lineTo(size * 0.44, size * 0.78);
+    ctx.lineTo(size * 0.64, size * 0.46);
+    ctx.lineTo(size * 0.5, size * 0.46);
+    ctx.closePath();
+    ctx.fill();
+  } else if (iconName === 'stern') {
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (iconName === 'fadenkreuz') {
+    ctx.beginPath();
+    ctx.arc(c, c, size * 0.18, 0, Math.PI * 2);
+    ctx.moveTo(c, size * 0.2);
+    ctx.lineTo(c, size * 0.8);
+    ctx.moveTo(size * 0.2, c);
+    ctx.lineTo(size * 0.8, c);
+    ctx.stroke();
+  } else {
+    ctx.fillRect(size * 0.34, size * 0.34, size * 0.32, size * 0.32);
+  }
+
+  return canvas;
+}
+
+export function createTextureAtlas() {
+  let presetId = USER_SETTINGS_DEFAULTS.graphics.preset;
+  let seasonId = 'INDUSTRIAL';
+  let colorblindId = USER_SETTINGS_DEFAULTS.graphics.colorblind;
+  let texSize = GRAPHICS_PRESETS[presetId].textureSize;
+  let albedoTexture = null;
+  let normalTexture = null;
+  let roughnessTexture = null;
+  let scorchCanvas = null;
+  let scorchTexture = null;
+  let scorchRecords = [];
+  const paletteListeners = new Set();
+
+  function disposeTextures() {
+    albedoTexture?.dispose?.();
+    normalTexture?.dispose?.();
+    roughnessTexture?.dispose?.();
+    scorchTexture?.dispose?.();
+    albedoTexture = null;
+    normalTexture = null;
+    roughnessTexture = null;
+    scorchTexture = null;
+    scorchCanvas = null;
+  }
+
+  function buildMaps() {
+    disposeTextures();
+    const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
+    texSize = preset.textureSize;
+    const pal = SEASON_PALETTES[seasonId] ?? SEASON_PALETTES.INDUSTRIAL;
+
+    if (!hasCanvas2D()) {
+      albedoTexture = createHeadlessDataTexture(texSize);
+      return;
+    }
+
+    const full = texSize * ATLAS_GRID;
+    const canvas = document.createElement('canvas');
+    canvas.width = full;
+    canvas.height = full;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, full, full);
+      for (let slot = 0; slot < ATLAS_GRID * ATLAS_GRID; slot += 1) {
+        drawCell(ctx, slot, texSize, pal);
+      }
+    }
+
+    albedoTexture = new THREE.CanvasTexture(canvas);
+    albedoTexture.colorSpace = THREE.SRGBColorSpace;
+    albedoTexture.anisotropy = preset.anisotropy ?? 1;
+    albedoTexture.magFilter = THREE.LinearFilter;
+    albedoTexture.minFilter = THREE.LinearMipmapLinearFilter;
+    albedoTexture.flipY = true;
+    albedoTexture.needsUpdate = true;
+
+    // Optional procedural normal & roughness maps only for high/ultra
+    if (preset.material === 'MeshStandardMaterial') {
+      const rCanvas = document.createElement('canvas');
+      rCanvas.width = 128;
+      rCanvas.height = 128;
+      const rCtx = rCanvas.getContext('2d');
+      if (rCtx) {
+        rCtx.fillStyle = '#a8a8a8';
+        rCtx.fillRect(0, 0, 128, 128);
+        drawNoiseOverlay(rCtx, 0, 0, 128, 0.25, 44);
+      }
+      roughnessTexture = new THREE.CanvasTexture(rCanvas);
+      roughnessTexture.wrapS = THREE.RepeatWrapping;
+      roughnessTexture.wrapT = THREE.RepeatWrapping;
+      roughnessTexture.needsUpdate = true;
+
+      const nCanvas = document.createElement('canvas');
+      nCanvas.width = 128;
+      nCanvas.height = 128;
+      const nCtx = nCanvas.getContext('2d');
+      if (nCtx) {
+        nCtx.fillStyle = 'rgb(128,128,255)';
+        nCtx.fillRect(0, 0, 128, 128);
+        nCtx.strokeStyle = 'rgb(160,160,240)';
+        nCtx.lineWidth = 2;
+        nCtx.strokeRect(4, 4, 120, 120);
+      }
+      normalTexture = new THREE.CanvasTexture(nCanvas);
+      normalTexture.wrapS = THREE.RepeatWrapping;
+      normalTexture.wrapT = THREE.RepeatWrapping;
+      normalTexture.needsUpdate = true;
+    }
+
+    // Dynamic scorch overlay canvas (512x512 max)
+    scorchCanvas = document.createElement('canvas');
+    scorchCanvas.width = 256;
+    scorchCanvas.height = 256;
+    scorchTexture = new THREE.CanvasTexture(scorchCanvas);
+    scorchTexture.colorSpace = THREE.SRGBColorSpace;
+    scorchTexture.needsUpdate = true;
+  }
+
+  function applyColorblindPalette(nextPaletteId) {
+    if (!(nextPaletteId in COLORBLIND_PALETTES)) return COLORBLIND_PALETTES[colorblindId];
+    colorblindId = nextPaletteId;
+    const palette = COLORBLIND_PALETTES[colorblindId];
+    for (const fn of Array.from(paletteListeners)) fn(palette, colorblindId);
+    return palette;
+  }
+
+  function onPaletteChange(listener) {
+    if (typeof listener !== 'function') return () => {};
+    paletteListeners.add(listener);
+    return () => paletteListeners.delete(listener);
+  }
+
+  function getActivePalette() {
+    return COLORBLIND_PALETTES[colorblindId] ?? COLORBLIND_PALETTES.STANDARD;
+  }
+
+  function getSeasonPalette() {
+    return SEASON_PALETTES[seasonId] ?? SEASON_PALETTES.INDUSTRIAL;
+  }
+
+  function getCamoColor(camoId) {
+    if (camoId && camoId in CAMO_TINTS) return CAMO_TINTS[camoId];
+    if (camoId && camoId in CAMO_SKINS_CATALOG) return CAMO_TINTS[camoId] ?? CAMO_TINTS.DEFAULT;
+    return CAMO_TINTS.DEFAULT;
+  }
+
+  function getBattleScarInfo(rank = 0) {
+    const clamped = Math.max(0, Math.min(3, Math.floor(rank)));
+    return BATTLE_SCARS[clamped];
+  }
+
+  function stampScorchDecal(normX, normZ, radiusNorm = 0.04, { isIce = false } = {}) {
+    const rec = {
+      x: Math.max(0, Math.min(1, normX)),
+      z: Math.max(0, Math.min(1, normZ)),
+      r: Math.max(0.01, Math.min(0.2, radiusNorm)),
+      isIce: Boolean(isIce || seasonId === 'WINTER'),
+    };
+    scorchRecords.push(rec);
+    if (scorchRecords.length > 128) scorchRecords.shift();
+
+    if (scorchCanvas && scorchTexture) {
+      const ctx = scorchCanvas.getContext('2d');
+      if (ctx) {
+        const px = rec.x * scorchCanvas.width;
+        const pz = rec.z * scorchCanvas.height;
+        const pr = rec.r * scorchCanvas.width;
+        const grad = ctx.createRadialGradient(px, pz, pr * 0.1, px, pz, pr);
+        if (rec.isIce) {
+          grad.addColorStop(0, 'rgba(18, 38, 56, 0.72)');
+          grad.addColorStop(1, 'rgba(18, 38, 56, 0)');
+        } else {
+          grad.addColorStop(0, 'rgba(10, 8, 6, 0.85)');
+          grad.addColorStop(1, 'rgba(10, 8, 6, 0)');
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(px, pz, pr, 0, Math.PI * 2);
+        ctx.fill();
+        scorchTexture.needsUpdate = true;
+      }
+    }
+    return rec;
+  }
+
+  function rebuild({ preset = presetId, season = seasonId } = {}) {
+    if (preset in GRAPHICS_PRESETS) presetId = preset;
+    if (season in SEASONS_CONFIG) seasonId = season;
+    buildMaps();
+    return {
+      presetId,
+      seasonId,
+      texSize,
+      albedoTexture,
+      normalTexture,
+      roughnessTexture,
+      scorchTexture,
+    };
+  }
+
+  function init(ctx = {}) {
+    if (ctx.preset && ctx.preset in GRAPHICS_PRESETS) presetId = ctx.preset;
+    if (ctx.season && ctx.season in SEASONS_CONFIG) seasonId = ctx.season;
+    if (ctx.colorblind && ctx.colorblind in COLORBLIND_PALETTES) colorblindId = ctx.colorblind;
+    buildMaps();
+    return api;
+  }
+
+  function update() {
+    // Textures are baked on load/rebuild for 0 runtime overhead.
+  }
+
+  function exportState() {
+    return {
+      presetId,
+      seasonId,
+      colorblindId,
+      texSize,
+      scorchCount: scorchRecords.length,
+      scorchRecords: scorchRecords.slice(),
+    };
+  }
+
+  function importState(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.presetId && saved.presetId in GRAPHICS_PRESETS) presetId = saved.presetId;
+    if (saved.seasonId && saved.seasonId in SEASONS_CONFIG) seasonId = saved.seasonId;
+    if (saved.colorblindId && saved.colorblindId in COLORBLIND_PALETTES) {
+      colorblindId = saved.colorblindId;
+    }
+    scorchRecords = Array.isArray(saved.scorchRecords) ? saved.scorchRecords.slice() : [];
+    buildMaps();
+  }
+
+  function dispose() {
+    disposeTextures();
+    paletteListeners.clear();
+    scorchRecords = [];
+  }
+
+  const api = {
+    init,
+    update,
+    exportState,
+    importState,
+    dispose,
+    rebuild,
+    getTileUV: (slot) => getTileUV(slot, texSize, albedoTexture ? albedoTexture.flipY : true),
+    getAlbedoTexture: () => albedoTexture,
+    getNormalTexture: () => normalTexture,
+    getRoughnessTexture: () => roughnessTexture,
+    getScorchTexture: () => scorchTexture,
+    getSeasonPalette,
+    getActivePalette,
+    getPresetId: () => presetId,
+    getSeasonId: () => seasonId,
+    getColorblindId: () => colorblindId,
+    getTextureSize: () => texSize,
+    getCamoColor,
+    getBattleScarInfo,
+    bakeSquadEmblemCanvas,
+    stampScorchDecal,
+    applyColorblindPalette,
+    onPaletteChange,
+    hexToRgb,
+    ATLAS_SLOTS,
+  };
+  return api;
+}
+
+export const textureAtlas = createTextureAtlas();
+
+export const init = (ctx) => textureAtlas.init(ctx);
+export const update = (dt, ctx) => textureAtlas.update(dt, ctx);
+export const exportState = () => textureAtlas.exportState();
+export const importState = (s) => textureAtlas.importState(s);
+export const dispose = () => textureAtlas.dispose();
+
+export default textureAtlas;

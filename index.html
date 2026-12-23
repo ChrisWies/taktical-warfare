@@ -3,11 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230d1117'/%3E%3Cpath d='M16 4l10 6v12l-10 6-10-6V10z' fill='%232979ff' stroke='%23ffd600' stroke-width='2'/%3E%3C/svg%3E" />
     <title>TACTICAL WARFARE // Tactical Robotics &amp; Command</title>
     <style>
       :root {
         --bg: #0d1117;
-        --panel: #161b22;
+        --panel: rgba(22, 27, 34, 0.88);
+        --panel-solid: #161b22;
         --border: #30363d;
         --mark: #ffd600;
         --neutral: #ff9100;
@@ -20,191 +22,485 @@
         --font-sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       }
 
-      * {
-        box-sizing: border-box;
-      }
+      * { box-sizing: border-box; }
 
       html,
       body {
         margin: 0;
         padding: 0;
-        min-height: 100%;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
         background: var(--bg);
         color: var(--text);
         font-family: var(--font-sans);
       }
 
-      .tw-shell {
-        max-width: 960px;
-        margin: 0 auto;
-        padding: 32px 20px;
+      #tw-viewport {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        cursor: crosshair;
       }
 
-      .tw-header {
+      #tw-hud-root {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 10;
+        font-family: var(--font-mono);
+      }
+
+      .tw-hit-vignette {
+        position: fixed;
+        inset: 0;
+        background: radial-gradient(circle, transparent 42%, rgba(255, 23, 68, 0.72) 100%);
+        opacity: 0;
+        transition: opacity 60ms linear;
+        pointer-events: none;
+      }
+
+      /* Top compact tactical toolbar */
+      .tw-toolbar {
+        position: fixed;
+        top: 10px;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
         background: var(--panel);
         border: 1px solid var(--border);
         border-left: 3px solid var(--mark);
-        padding: 20px 24px;
-        margin-bottom: 16px;
+        pointer-events: auto;
       }
 
-      .tw-logo {
-        margin: 0;
-        font-size: 28px;
-        letter-spacing: 0.14em;
+      .tw-brand {
+        font-size: 12px;
         font-weight: 800;
+        letter-spacing: 0.12em;
         color: var(--text);
       }
 
-      .tw-subline {
-        margin: 6px 0 0;
-        font-family: var(--font-mono);
-        font-size: 12px;
-        letter-spacing: 0.12em;
+      .tw-brand span {
         color: var(--mark);
+        margin-left: 6px;
+        font-weight: 600;
       }
 
-      .tw-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 12px;
-        margin-bottom: 16px;
-      }
-
-      .tw-card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        padding: 14px 16px;
-      }
-
-      .tw-card-label {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        color: var(--muted);
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-      }
-
-      .tw-card-value {
-        margin-top: 6px;
-        font-family: var(--font-mono);
-        font-size: 14px;
-        color: var(--info);
-      }
-
-      .tw-actions {
+      .tw-toolbar-controls {
         display: flex;
         flex-wrap: wrap;
-        gap: 10px;
-        background: var(--panel);
-        border: 1px solid var(--border);
-        padding: 14px 16px;
+        align-items: center;
+        gap: 6px;
       }
 
-      .tw-btn {
+      .tw-btn,
+      .tw-select {
         background: #0d1117;
         color: var(--text);
         border: 1px solid var(--border);
-        padding: 8px 14px;
+        padding: 4px 8px;
         font-family: var(--font-mono);
-        font-size: 12px;
+        font-size: 11px;
         cursor: pointer;
       }
 
-      .tw-btn:hover {
+      .tw-btn:hover,
+      .tw-select:hover {
         border-color: var(--mark);
         color: var(--mark);
       }
 
-      .tw-log {
-        margin-top: 16px;
+      /* Dynamic Crosshair & Hit Marker */
+      .tw-crosshair {
+        --spread: 8px;
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: 0;
+        height: 0;
+      }
+
+      .tw-crosshair i {
+        position: absolute;
+        background: rgba(255, 214, 0, 0.9);
+      }
+      .tw-crosshair .ch-t { width: 2px; height: 7px; left: -1px; bottom: var(--spread); }
+      .tw-crosshair .ch-b { width: 2px; height: 7px; left: -1px; top: var(--spread); }
+      .tw-crosshair .ch-l { height: 2px; width: 7px; top: -1px; right: var(--spread); }
+      .tw-crosshair .ch-r { height: 2px; width: 7px; top: -1px; left: var(--spread); }
+
+      .tw-hit-marker {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: 18px;
+        height: 18px;
+        transform: translate(-50%, -50%) rotate(45deg);
+        border: 2px solid var(--danger);
+        opacity: 0;
+      }
+
+      .tw-pointer-hint {
+        position: fixed;
+        top: 58%;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 5px 10px;
         background: var(--panel);
         border: 1px solid var(--border);
-        padding: 12px 16px;
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--muted);
-        white-space: pre-wrap;
+        font-size: 11px;
+        color: var(--mark);
       }
 
-      .tw-dev-panel {
+      /* Center overlays */
+      .tw-center-stack {
         position: fixed;
-        right: 16px;
-        bottom: 16px;
-        width: 360px;
-        max-width: calc(100vw - 32px);
-        max-height: 75vh;
-        overflow-y: auto;
+        top: 14%;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .tw-center-banner {
+        padding: 8px 16px;
+        background: rgba(255, 23, 68, 0.9);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+      }
+
+      .tw-alert-prompt {
+        padding: 6px 12px;
+        background: var(--panel);
+        border: 1px solid var(--neutral);
+        color: var(--neutral);
+        font-size: 11px;
+      }
+
+      .tw-toast {
+        padding: 5px 12px;
         background: var(--panel);
         border: 1px solid var(--mark);
-        padding: 12px;
-        font-family: var(--font-mono);
-        font-size: 11px;
-        color: var(--text);
-        z-index: 1000;
-      }
-
-      .tw-dev-panel[hidden] {
-        display: none;
-      }
-
-      .tw-dev-section {
-        border-top: 1px solid var(--border);
-        margin-top: 8px;
-        padding-top: 8px;
-      }
-
-      .tw-dev-section summary {
-        cursor: pointer;
         color: var(--mark);
+        font-size: 11px;
+      }
+
+      .tw-progress-wrap {
+        width: 240px;
+        padding: 6px 8px;
+        background: var(--panel);
+        border: 1px solid var(--info);
+      }
+
+      .tw-progress-label {
+        font-size: 11px;
+        color: var(--info);
+        margin-bottom: 4px;
+      }
+
+      .tw-progress-bar {
+        height: 6px;
+        background: #0d1117;
+        overflow: hidden;
+      }
+
+      .tw-progress-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--info);
+      }
+
+      /* Re-Boot Grey Flicker Overlay */
+      .tw-reboot-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(18, 22, 28, 0.84);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        pointer-events: auto;
+        z-index: 20;
+      }
+
+      .tw-reboot-overlay[hidden] { display: none; }
+
+      .tw-reboot-title {
+        font-size: 20px;
+        font-weight: 800;
+        color: var(--mark);
+      }
+
+      .tw-reboot-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      /* Bottom Left: Active Unit & Squad Strip */
+      .tw-hud-bl {
+        position: fixed;
+        left: 12px;
+        bottom: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        width: 340px;
+        max-width: calc(50vw - 18px);
+      }
+
+      .tw-unit-box {
+        padding: 8px 10px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--info);
+      }
+
+      .tw-unit-row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        margin-bottom: 4px;
+      }
+
+      .tw-hp-bar {
+        height: 8px;
+        background: #0d1117;
+        border: 1px solid var(--border);
+      }
+
+      .tw-hp-fill {
+        height: 100%;
+        width: 100%;
+        background: var(--ok);
+      }
+
+      .tw-squad-strip {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+      }
+
+      .tw-sq-card {
+        padding: 4px 6px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        font-size: 10px;
+        color: var(--muted);
+      }
+
+      .tw-sq-card.is-active {
+        border-color: var(--mark);
+        color: var(--text);
+      }
+
+      .tw-sq-title { font-weight: 700; }
+
+      /* Bottom Right: Weapon & Items */
+      .tw-hud-br {
+        position: fixed;
+        right: 12px;
+        bottom: 12px;
+        width: 240px;
+        padding: 8px 10px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-right: 3px solid var(--mark);
+        text-align: right;
+      }
+
+      .tw-wpn-name {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--mark);
+      }
+
+      .tw-wpn-ammo {
+        font-size: 20px;
+        font-weight: 800;
+        color: var(--text);
+        margin: 2px 0;
+      }
+
+      .tw-wpn-fallback {
+        font-size: 10px;
+        color: var(--danger);
         font-weight: 700;
       }
 
-      .tw-dev-kv {
-        margin: 6px 0 0;
+      .tw-wpn-meta {
+        font-size: 10px;
         color: var(--muted);
-        line-height: 1.5;
+        margin-top: 4px;
       }
+
+      /* Stats-Console (F3 / Backquote) */
+      .tw-stats-console {
+        position: fixed;
+        top: 56px;
+        left: 12px;
+        width: 520px;
+        max-width: calc(100vw - 24px);
+        max-height: 70vh;
+        overflow-y: auto;
+        background: var(--panel-solid);
+        border: 1px solid var(--info);
+        padding: 10px 12px;
+        font-size: 11px;
+        pointer-events: auto;
+        z-index: 30;
+      }
+
+      .tw-stats-console[hidden] { display: none; }
+
+      .tw-sc-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+
+      .tw-sc-grid > div {
+        padding: 4px 6px;
+        border: 1px solid var(--border);
+        background: #0d1117;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .tw-sc-grid span { font-size: 10px; color: var(--muted); }
+      .tw-sc-grid strong { color: var(--info); }
+
+      .tw-sc-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 10px;
+      }
+
+      .tw-sc-table th,
+      .tw-sc-table td {
+        padding: 3px 5px;
+        border: 1px solid var(--border);
+        text-align: left;
+      }
+
+      .tw-sc-table th { color: var(--mark); background: #0d1117; }
+
+      /* DevMode Panel (preserved from P0) */
+      .tw-dev-panel {
+        position: fixed;
+        right: 12px;
+        top: 56px;
+        width: 340px;
+        max-width: calc(100vw - 24px);
+        max-height: 72vh;
+        overflow-y: auto;
+        background: var(--panel-solid);
+        border: 1px solid var(--mark);
+        padding: 10px 12px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text);
+        pointer-events: auto;
+        z-index: 40;
+      }
+
+      .tw-dev-panel[hidden] { display: none; }
+      .tw-dev-section { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+      .tw-dev-section summary { cursor: pointer; color: var(--mark); font-weight: 700; }
+      .tw-dev-kv { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
     </style>
   </head>
   <body>
-    <main class="tw-shell">
-      <header class="tw-header">
-        <h1 class="tw-logo">TACTICAL WARFARE</h1>
-        <p class="tw-subline">v1.4 // TACTICAL ROBOTICS &amp; COMMAND — PHASE P0 FUNDAMENT</p>
+    <canvas id="tw-viewport" aria-label="TACTICAL WARFARE 3D Arena"></canvas>
+
+    <div id="tw-hud-root">
+      <div class="tw-hit-vignette" id="tw-hit-vignette"></div>
+
+      <header class="tw-toolbar">
+        <div class="tw-brand">TACTICAL WARFARE <span>P1 // 3D COMBAT</span></div>
+        <div class="tw-toolbar-controls">
+          <select class="tw-select" id="tw-arena-select" aria-label="Arena wählen">
+            <option value="bunker_courtyard">Bunker-Hof (40x40)</option>
+            <option value="semi_default">Semi-Generator (50x50)</option>
+            <option value="firing_range">Firing Range (30x30)</option>
+          </select>
+          <select class="tw-select" id="tw-weapon-select" aria-label="Waffe testen"></select>
+          <button class="tw-btn" id="tw-btn-eject-mode" type="button">Eject: 0.8s</button>
+          <button class="tw-btn" id="tw-btn-topdown" type="button">[T] Top-Down</button>
+          <button class="tw-btn" id="tw-btn-stats" type="button">[F3] Stats</button>
+          <button class="tw-btn" id="tw-btn-devmode" type="button">[F2] DevMode</button>
+          <button class="tw-btn" id="tw-btn-backup" type="button">.bak</button>
+        </div>
       </header>
 
-      <section class="tw-grid" aria-label="P0 Systemstatus">
-        <article class="tw-card">
-          <div class="tw-card-label">Config SOT</div>
-          <div class="tw-card-value" id="status-config">Lade...</div>
-        </article>
-        <article class="tw-card">
-          <div class="tw-card-label">IndexedDB / Schema</div>
-          <div class="tw-card-value" id="status-storage">Lade...</div>
-        </article>
-        <article class="tw-card">
-          <div class="tw-card-label">Audio Engine</div>
-          <div class="tw-card-value" id="status-audio">Lade...</div>
-        </article>
-        <article class="tw-card">
-          <div class="tw-card-label">InputRouter CommandFrame</div>
-          <div class="tw-card-value" id="status-input">Lade...</div>
-        </article>
-        <article class="tw-card">
-          <div class="tw-card-label">Keybinds</div>
-          <div class="tw-card-value" id="status-keybinds">Lade...</div>
-        </article>
+      <div class="tw-crosshair" id="tw-crosshair">
+        <i class="ch-t"></i><i class="ch-b"></i><i class="ch-l"></i><i class="ch-r"></i>
+      </div>
+      <div class="tw-hit-marker" id="tw-hit-marker"></div>
+      <div class="tw-pointer-hint" id="tw-pointer-hint">Klick auf 3D-Szene für PointerLock · WASD · F Uplink · Q/X/H/J+1-2/G Befehle</div>
+
+      <div class="tw-center-stack">
+        <div class="tw-center-banner" id="tw-center-banner" hidden></div>
+        <div class="tw-alert-prompt" id="tw-alert-prompt" hidden></div>
+        <div class="tw-toast" id="tw-toast" hidden></div>
+        <div class="tw-progress-wrap" id="tw-uplink-wrap" hidden>
+          <div class="tw-progress-label" id="tw-uplink-label">UPLINK...</div>
+          <div class="tw-progress-bar"><div class="tw-progress-fill" id="tw-uplink-fill"></div></div>
+        </div>
+        <div class="tw-progress-wrap" id="tw-interact-wrap" hidden>
+          <div class="tw-progress-label">[E] PEDESTAL INTERAKTION (2.0s)</div>
+          <div class="tw-progress-bar"><div class="tw-progress-fill" id="tw-interact-fill" style="background:#ffd600;"></div></div>
+        </div>
+      </div>
+
+      <div class="tw-reboot-overlay" id="tw-reboot-overlay" hidden>
+        <div class="tw-reboot-title">Re-Boot ... Bot 1/4</div>
+        <div class="tw-reboot-list" id="tw-reboot-list"></div>
+      </div>
+
+      <section class="tw-hud-bl" aria-label="Squad Status">
+        <div class="tw-unit-box">
+          <div class="tw-unit-row">
+            <strong id="tw-active-name">Standard-Scout [SCOUT]</strong>
+            <span id="tw-active-shield">SCHILD: —</span>
+          </div>
+          <div class="tw-hp-bar"><div class="tw-hp-fill" id="tw-active-hp-fill"></div></div>
+          <div class="tw-unit-row" style="margin-top:4px;margin-bottom:0;color:#8b949e;">
+            <span id="tw-active-hp">60 / 60 HP</span>
+            <span id="tw-cheat-badges" style="color:#ff9100;"></span>
+          </div>
+        </div>
+        <div class="tw-squad-strip" id="tw-squad-strip"></div>
       </section>
 
-      <section class="tw-actions" aria-label="P0 Aktionen">
-        <button class="tw-btn" id="btn-reload-sounds" type="button">Reload sounds</button>
-        <button class="tw-btn" id="btn-export-backup" type="button">.twarfare.bak Export</button>
-        <button class="tw-btn" id="btn-toggle-devmode" type="button">F2 DevMode</button>
+      <section class="tw-hud-br" aria-label="Waffen Status">
+        <div class="tw-wpn-name" id="tw-weapon-name">Maschinenpistole</div>
+        <div class="tw-wpn-ammo" id="tw-weapon-ammo">30 / 180</div>
+        <div class="tw-wpn-fallback" id="tw-weapon-fallback" hidden>NOTFALL-PISTOLE (5 DMG / 2s CD)</div>
+        <div class="tw-wpn-meta">
+          <span id="tw-frag-count">FRAG [4]: 1</span> · <span>[R] Nachladen</span> · <span>[E] Pedestal</span>
+        </div>
       </section>
 
-      <div class="tw-log" id="tw-boot-log">Initialisiere Phase P0 Module...</div>
-    </main>
+      <aside class="tw-stats-console" id="tw-stats-console" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="color:#00d8ff;">STATS-CONSOLE [F3 / ^]</strong>
+          <span style="color:#8b949e;font-size:10px;">Preset: standard (128px, cullDist=70m)</span>
+        </div>
+        <div id="tw-stats-body"></div>
+      </aside>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

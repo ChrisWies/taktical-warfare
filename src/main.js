@@ -1,20 +1,14 @@
 /**
- * TACTICAL WARFARE (v1.4-final) — Phase P0 Bootstrap
- * No 3D scene, editors, or multiplayer in P0. Wires core, input, storage, audio, and devMode.
+ * TACTICAL WARFARE (v1.4-final) — Phase P1 Bootstrap
+ * Wires P0 Core/Storage/Audio/DevMode with P1 3D World, TextureAtlas, ArenaRegistry,
+ * MazeGenerator, Voxel-DDA Weapons, Items, 6-Slot PossessionController, PlayerController & HUD.
  */
 
 import {
-  AUDIO_KEYS,
-  BLACK_MARKET_MOD_IDS,
   BRANDING,
-  CHASSIS_IDS,
-  CHIP_IDS,
-  COLORBLIND_PALETTES,
-  COMMANDER_RANKS_TABLE,
+  CHASSIS_STATS,
   PERF_CONFIG,
-  STORAGE_KEYS,
-  TROPHY_CABINET_MILESTONES,
-  WEAPON_IDS,
+  STARTER_BOTS,
 } from './config/balanceConfig.js';
 import { adaptiveSynthScore } from './audio/adaptiveSynthScore.js';
 import { audioEngine } from './audio/audioEngine.js';
@@ -23,22 +17,17 @@ import { eventBus } from './core/eventBus.js';
 import { keybindManager } from './core/keybindManager.js';
 import { state } from './core/state.js';
 import { inputRouter } from './gameplay/inputRouter.js';
+import { itemsSystem } from './gameplay/items.js';
+import { playerController } from './gameplay/playerController.js';
+import { possessionController } from './gameplay/possession.js';
+import { weaponsSystem } from './gameplay/weapons.js';
 import { backupVault } from './storage/backupVault.js';
 import { saveManager } from './storage/saveManager.js';
 import { devMode } from './tools/devMode.js';
-
-function setText(id, value) {
-  if (typeof document === 'undefined') return;
-  const el = document.getElementById(id);
-  if (el) el.textContent = value;
-}
-
-function appendLog(line) {
-  if (typeof document === 'undefined') return;
-  const el = document.getElementById('tw-boot-log');
-  if (!el) return;
-  el.textContent = `${el.textContent}\n${line}`;
-}
+import { combatHud } from './ui/combatHud.js';
+import { arenaRegistry } from './world/arenaRegistry.js';
+import { textureAtlas } from './world/textureAtlas.js';
+import { worldRenderer } from './world/worldRenderer.js';
 
 function downloadBytes(filename, bytes) {
   if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') return;
@@ -53,6 +42,93 @@ function downloadBytes(filename, bytes) {
   URL.revokeObjectURL(url);
 }
 
+function createBotEntity({ id, name, chassisId, weaponId, team, ownerSlot, x, z, yaw }) {
+  const stats = CHASSIS_STATS[chassisId] ?? CHASSIS_STATS.hunter;
+  const bot = {
+    id,
+    name,
+    chassisId,
+    team,
+    ownerSlot,
+    x,
+    y: 0,
+    z,
+    yaw,
+    pitch: 0,
+    radius: stats.radius,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    shieldHits: 0,
+    maxShieldHits: 0,
+    fragCount: team === 'TEAM_BLUE' ? 1 : 0,
+    aegisShieldActive: chassisId === 'aegis',
+    isMoving: false,
+    walkPhase: 0,
+    hitFlashTimer: 0,
+    markedTimer: 0,
+    uplinkBoosterTimer: 0,
+    directCommand: null,
+    simTime: 0,
+    lastHitAt: -10,
+    godMode: false,
+    infAmmo: false,
+  };
+  weaponsSystem.initBotWeapons(bot, weaponId ? [weaponId, ...stats.defaultWeapons.filter((w) => w !== weaponId)] : null);
+  return bot;
+}
+
+function spawnMatchEntities(arena) {
+  const bots = [];
+  const wrecks = [];
+  const domes = [];
+  const botMap = new Map();
+
+  // Friendly TEAM_BLUE starter squad (ownerSlot: 0)
+  for (let i = 0; i < STARTER_BOTS.length; i += 1) {
+    const template = STARTER_BOTS[i];
+    const sp = arena.friendlySpawns?.[i] ?? {
+      x: arena.startZone.cx - 3 + i * 2.0,
+      z: arena.startZone.cz,
+      yaw: 0,
+    };
+    const bot = createBotEntity({
+      id: `blue_${template.chassisId}_${i}`,
+      name: template.name,
+      chassisId: template.chassisId,
+      weaponId: template.weaponId,
+      team: 'TEAM_BLUE',
+      ownerSlot: 0,
+      x: sp.x,
+      z: sp.z,
+      yaw: sp.yaw,
+    });
+    bots.push(bot);
+    botMap.set(bot.id, bot);
+  }
+
+  // Opponent TEAM_RED test bots (ownerSlot: 2)
+  const enemyList = arena.enemySpawns ?? [];
+  for (let i = 0; i < enemyList.length; i += 1) {
+    const sp = enemyList[i];
+    const bot = createBotEntity({
+      id: `red_${sp.chassisId}_${i}`,
+      name: sp.name ?? `Rot-${sp.chassisId} ${i + 1}`,
+      chassisId: sp.chassisId,
+      weaponId: sp.weaponId,
+      team: 'TEAM_RED',
+      ownerSlot: 2,
+      x: sp.x,
+      z: sp.z,
+      yaw: sp.yaw ?? Math.PI,
+    });
+    bots.push(bot);
+    botMap.set(bot.id, bot);
+  }
+
+  state.updateSlice('entities', (prev) => ({ ...prev, bots: botMap }), 'p1_spawn');
+  return { bots, botMap, wrecks, domes };
+}
+
 async function bootstrap() {
   if (typeof document !== 'undefined') {
     document.title = BRANDING.DOCUMENT_TITLE;
@@ -63,7 +139,7 @@ async function bootstrap() {
   const profile = await saveManager.loadProfile();
 
   state.init({ eventBus, meta: profile });
-  state.updateSlice('app', { screen: 'P0_READY', phaseLabel: 'P0' }, 'bootstrap');
+  state.updateSlice('app', { screen: 'P1_COMBAT', phaseLabel: 'P1' }, 'bootstrap');
 
   keybindManager.init({ state, eventBus });
   assetLoader.init();
@@ -75,50 +151,102 @@ async function bootstrap() {
     muted: profile.userSettings.audio.muted,
   });
 
-  audioEngine.init({
-    assetLoader,
-    eventBus,
-    state,
-    adaptiveSynthScore,
-  });
-
+  audioEngine.init({ assetLoader, eventBus, state, adaptiveSynthScore });
   inputRouter.init({ eventBus, keybindManager, netMode: 'OFFLINE', localSlot: 0 });
   backupVault.init({ saveManager, state, eventBus });
   devMode.init({ state, audioEngine, backupVault, eventBus });
 
-  const paletteCount = Object.keys(COLORBLIND_PALETTES).length;
-  setText(
-    'status-config',
-    `${CHASSIS_IDS.length}U / ${WEAPON_IDS.length}W / ${CHIP_IDS.length}C / ${BLACK_MARKET_MOD_IDS.length}M / ${COMMANDER_RANKS_TABLE.length}R / ${TROPHY_CABINET_MILESTONES.length}T / ${paletteCount}P`,
-  );
-  setText('status-storage', `${STORAGE_KEYS.INDEXEDDB_NAME} (${profile.schemaVersion})`);
-  setText('status-audio', `${AUDIO_KEYS.length} Keys + 3-Stufen Synth-Score`);
-  setText('status-input', `CommandFrame (${inputRouter.getNetMode()})`);
-  setText('status-keybinds', `Preset: ${keybindManager.getPreset()} | Ping: ${keybindManager.getLabel('SMART_PING')}`);
-  appendLog(`[OK] Phase P0 initialisiert — ${BRANDING.GAME_TITLE} (${STORAGE_KEYS.SCHEMA_VERSION}).`);
+  const canvas = typeof document !== 'undefined' ? document.getElementById('tw-viewport') : null;
+  const preset = profile.userSettings?.graphics?.preset ?? 'standard';
+  const colorblind = profile.userSettings?.graphics?.colorblind ?? 'STANDARD';
 
-  if (typeof document !== 'undefined') {
-    document.getElementById('btn-reload-sounds')?.addEventListener('click', async () => {
-      const res = await audioEngine.reloadSounds();
-      appendLog(`[Audio] Reload sounds abgeschlossen (${res.count} Drop-In Dateien).`);
-    });
+  arenaRegistry.init();
+  textureAtlas.init({ preset, season: 'INDUSTRIAL', colorblind });
 
-    document.getElementById('btn-export-backup')?.addEventListener('click', async () => {
-      const result = await backupVault.createBackup({ compress: true });
-      downloadBytes(result.filename, result.bytes);
-      appendLog(`[Backup] Export erstellt: ${result.filename} (${result.bytes.byteLength} Bytes).`);
-    });
+  let currentArena = arenaRegistry.getArena('bunker_courtyard');
+  worldRenderer.init({ canvas, atlas: textureAtlas, assetLoader, arena: currentArena, preset });
+  itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
+  weaponsSystem.init({ eventBus, worldRenderer, itemsSystem, arena: currentArena });
 
-    document.getElementById('btn-toggle-devmode')?.addEventListener('click', () => {
-      devMode.toggle();
-    });
+  let { bots, botMap, wrecks, domes } = spawnMatchEntities(currentArena);
+  let emergencyEject = Boolean(profile.userSettings?.gameplay?.emergencyEject ?? true);
+
+  possessionController.init({
+    eventBus,
+    weaponsSystem,
+    worldRenderer,
+    arena: currentArena,
+    bots: botMap,
+    emergencyEject,
+    killcamEnabled: Boolean(profile.userSettings?.gameplay?.killcamEnabled ?? true),
+  });
+  possessionController.switchTo(bots[0].id, 0, { instant: true });
+
+  playerController.init({
+    eventBus,
+    inputRouter,
+    keybindManager,
+    canvas,
+    arena: currentArena,
+    worldRenderer,
+    weaponsSystem,
+    itemsSystem,
+    possessionController,
+    localSlot: 0,
+  });
+
+  function loadArenaById(arenaId) {
+    currentArena = arenaRegistry.getArena(arenaId, { seed: 1337 });
+    worldRenderer.loadArena(currentArena);
+    itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
+    weaponsSystem.setArena(currentArena);
+    weaponsSystem.resetStats();
+    ({ bots, botMap, wrecks, domes } = spawnMatchEntities(currentArena));
+    possessionController.setArena(currentArena);
+    possessionController.setBots(botMap);
+    possessionController.switchTo(bots[0].id, 0, { instant: true });
+    playerController.setArena(currentArena);
+    playerController.setLookAngles(bots[0].yaw ?? 0, 0);
   }
 
+  combatHud.init({
+    statsOpen: false,
+    onAction: async (action, payload) => {
+      if (action === 'changeArena') loadArenaById(payload);
+      if (action === 'changeWeapon') playerController.selectWeaponById(payload);
+      if (action === 'toggleDevMode') devMode.toggle();
+      if (action === 'toggleTopDown') playerController.setTopDownActive(!playerController.isTopDownActive());
+      if (action === 'toggleEjectMode') {
+        emergencyEject = !emergencyEject;
+        possessionController.setEmergencyEject(emergencyEject);
+      }
+      if (action === 'selectReboot') possessionController.selectRebootTarget(payload, 0);
+      if (action === 'exportBackup') {
+        const result = await backupVault.createBackup({ compress: true });
+        downloadBytes(result.filename, result.bytes);
+      }
+    },
+  });
+
+  // Expose lightweight debug hook for automated smoke inspection
   if (typeof window !== 'undefined') {
+    window.__TW_DEBUG__ = {
+      loadArena: loadArenaById,
+      toggleStats: (flag) => combatHud.toggleStatsConsole(flag),
+      toggleDevMode: () => devMode.toggle(),
+      selectWeapon: (wId) => playerController.selectWeaponById(wId),
+      getStats: () => ({
+        arenaId: currentArena.id,
+        botCount: bots.length,
+        render: worldRenderer.getRenderStats(),
+        weapons: weaponsSystem.getStats(),
+        prefilterSavingsPct: weaponsSystem.getPrefilterSavingsPct(),
+      }),
+    };
+
     window.addEventListener('keydown', (evt) => {
       if (evt.code === 'KeyN' && !evt.ctrlKey && !evt.metaKey && !evt.altKey) {
-        const isMuted = audioEngine.toggleMute();
-        appendLog(`[Audio] Mute: ${isMuted ? 'AN' : 'AUS'}`);
+        audioEngine.toggleMute();
       }
     });
 
@@ -126,12 +254,64 @@ async function bootstrap() {
     const tick = (now) => {
       const dt = Math.min(PERF_CONFIG.maxFrameDtSec, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
+
       inputRouter.update(dt);
+      possessionController.update(dt, { arena: currentArena, bots: botMap });
+      playerController.update(dt, { arena: currentArena, bots, domes });
+      weaponsSystem.update(dt, {
+        arena: currentArena,
+        bots,
+        domes,
+        onDeath: (dead, killer) => possessionController.onBotDeath(dead, killer),
+      });
+      itemsSystem.update(dt, {
+        arena: currentArena,
+        bots,
+        onDamage: (bot, dmg, ownerId, pos, source) => {
+          const owner = bots.find((b) => b.id === ownerId) ?? null;
+          weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, (dead, killer) => {
+            possessionController.onBotDeath(dead, killer);
+          });
+          if (bot.id === possessionController.getActive(0)?.id) {
+            playerController.notifyDamaged(dmg);
+          }
+        },
+      });
+
+      const activeBot = possessionController.getActive(0);
+      worldRenderer.setSceneEntities({
+        bots,
+        drops: itemsSystem.getDrops(),
+        wrecks,
+        domes,
+        localBotId: activeBot?.id ?? '',
+        localTeam: 'TEAM_BLUE',
+      });
+      worldRenderer.update(dt);
+
+      const weaponInfo = activeBot ? weaponsSystem.resolveActiveWeaponDef(activeBot) : null;
+      const weaponStats = weaponsSystem.getStats();
+      combatHud.update(dt, {
+        activeBot,
+        slotState: possessionController.getSlotState(0),
+        ownBots: possessionController.getOwnLivingBots(0),
+        allBots: bots,
+        feedback: playerController.getHudFeedback(),
+        activeWeaponDef: weaponInfo?.def ?? null,
+        activeWeaponState: weaponInfo?.state ?? null,
+        renderStats: worldRenderer.getRenderStats(),
+        weaponStats,
+        prefilterSavingsPct: weaponsSystem.getPrefilterSavingsPct(),
+        cheats: playerController.getCheats(),
+        emergencyEject,
+      });
+
       audioEngine.update(dt);
       devMode.update(dt, {
-        raycastCount: 0,
-        botCount: state.getSlice('entities').bots.size,
+        raycastCount: weaponStats.raycastCount,
+        botCount: bots.filter((b) => b.hp > 0).length,
       });
+
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

@@ -1,0 +1,366 @@
+/**
+ * TACTICAL WARFARE (v1.4-final) — Minimal Combat HUD & Stats-Console (P1)
+ * Source: docs/specs/03_SPEC_GAMEPLAY_POSSESSION.md §1, §3 & §4
+ * Throttled DOM refreshes (~8 Hz) with zero per-rAF layout thrashing.
+ * Includes crosshair, 0.52s hit-flash, squad strip, ammo/emergency pistol alert,
+ * uplink/eject/reboot overlays, alarm jump, command refusal toast, compact toolbar,
+ * and toggleable Stats-Console (F3 / Backquote).
+ */
+
+import { getWeapon } from '../config/weaponsRegistry.js';
+import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
+
+export function createCombatHud() {
+  let rootEl = null;
+  let statsOpen = false;
+  let refreshAccum = 0;
+  let fpsSamples = 0;
+  let fpsTime = 0;
+  let fps = 0;
+  let lastFrameMs = 0;
+  let onAction = null;
+  let keyListener = null;
+
+  // Cached element references
+  const els = {};
+
+  function bindUi() {
+    if (typeof document === 'undefined' || rootEl) return;
+    rootEl = document.getElementById('tw-hud-root');
+    if (!rootEl) return;
+
+    const q = (id) => document.getElementById(id);
+    els.vignette = q('tw-hit-vignette');
+    els.crosshair = q('tw-crosshair');
+    els.hitMarker = q('tw-hit-marker');
+    els.centerBanner = q('tw-center-banner');
+    els.uplinkWrap = q('tw-uplink-wrap');
+    els.uplinkLabel = q('tw-uplink-label');
+    els.uplinkFill = q('tw-uplink-fill');
+    els.rebootOverlay = q('tw-reboot-overlay');
+    els.rebootList = q('tw-reboot-list');
+    els.alertPrompt = q('tw-alert-prompt');
+    els.toast = q('tw-toast');
+    els.interactWrap = q('tw-interact-wrap');
+    els.interactFill = q('tw-interact-fill');
+    els.squadStrip = q('tw-squad-strip');
+    els.activeHpText = q('tw-active-hp');
+    els.activeHpFill = q('tw-active-hp-fill');
+    els.activeShield = q('tw-active-shield');
+    els.activeName = q('tw-active-name');
+    els.weaponName = q('tw-weapon-name');
+    els.weaponAmmo = q('tw-weapon-ammo');
+    els.weaponFallback = q('tw-weapon-fallback');
+    els.fragCount = q('tw-frag-count');
+    els.cheatBadges = q('tw-cheat-badges');
+    els.statsPanel = q('tw-stats-console');
+    els.statsBody = q('tw-stats-body');
+    els.pointerHint = q('tw-pointer-hint');
+    els.arenaSelect = q('tw-arena-select');
+    els.weaponSelect = q('tw-weapon-select');
+    els.btnEjectToggle = q('tw-btn-eject-mode');
+
+    if (els.weaponSelect && els.weaponSelect.options.length === 0) {
+      for (const wId of P1_AVAILABLE_WEAPONS) {
+        const opt = document.createElement('option');
+        opt.value = wId;
+        opt.textContent = getWeapon(wId)?.name ?? wId;
+        els.weaponSelect.appendChild(opt);
+      }
+    }
+
+    els.arenaSelect?.addEventListener('change', (e) => onAction?.('changeArena', e.target.value));
+    els.weaponSelect?.addEventListener('change', (e) => onAction?.('changeWeapon', e.target.value));
+    q('tw-btn-stats')?.addEventListener('click', () => toggleStatsConsole());
+    q('tw-btn-devmode')?.addEventListener('click', () => onAction?.('toggleDevMode'));
+    q('tw-btn-topdown')?.addEventListener('click', () => onAction?.('toggleTopDown'));
+    q('tw-btn-backup')?.addEventListener('click', () => onAction?.('exportBackup'));
+    els.btnEjectToggle?.addEventListener('click', () => onAction?.('toggleEjectMode'));
+
+    // Direct Reboot button click delegation
+    els.rebootList?.addEventListener('click', (e) => {
+      const idxAttr = e.target?.getAttribute?.('data-reboot-idx');
+      if (idxAttr !== null && idxAttr !== undefined) {
+        onAction?.('selectReboot', parseInt(idxAttr, 10));
+      }
+    });
+
+    keyListener = (evt) => {
+      if (evt.code === 'F3' || evt.code === 'Backquote') {
+        evt.preventDefault();
+        toggleStatsConsole();
+      }
+    };
+    window.addEventListener('keydown', keyListener);
+  }
+
+  function toggleStatsConsole(forceState) {
+    statsOpen = typeof forceState === 'boolean' ? forceState : !statsOpen;
+    if (els.statsPanel) els.statsPanel.hidden = !statsOpen;
+    return statsOpen;
+  }
+
+  function renderHud(ctx) {
+    if (!rootEl) return;
+    const activeBot = ctx.activeBot ?? null;
+    const slotState = ctx.slotState ?? null;
+    const ownBots = ctx.ownBots ?? [];
+    const allBots = ctx.allBots ?? [];
+    const feedback = ctx.feedback ?? {};
+    const weaponDef = ctx.activeWeaponDef ?? null;
+    const weaponState = ctx.activeWeaponState ?? null;
+    const renderStats = ctx.renderStats ?? {};
+    const weaponStats = ctx.weaponStats ?? {};
+    const prefilterSavingsPct = ctx.prefilterSavingsPct ?? 0;
+    const cheats = ctx.cheats ?? {};
+
+    // Hit-Flash vignette (0.52s)
+    if (els.vignette) {
+      const ratio = feedback.hitFlashRatio ?? 0;
+      els.vignette.style.opacity = ratio > 0.01 ? (ratio * 0.58).toFixed(2) : '0';
+    }
+
+    // Dynamic crosshair spread & hit marker
+    if (els.crosshair) {
+      const bloom = Math.round((activeBot?.spreadBloom ?? 0) * 180 + 6);
+      els.crosshair.style.setProperty('--spread', `${bloom}px`);
+    }
+    if (els.hitMarker) {
+      els.hitMarker.style.opacity = feedback.hitMarkerActive ? '1' : '0';
+    }
+
+    if (els.pointerHint) {
+      els.pointerHint.hidden = Boolean(feedback.pointerLocked);
+    }
+
+    // Active bot HP / Shield
+    if (activeBot) {
+      const pct = activeBot.maxHp > 0 ? Math.max(0, Math.min(100, (activeBot.hp / activeBot.maxHp) * 100)) : 0;
+      if (els.activeName) els.activeName.textContent = `${activeBot.name} [${activeBot.chassisId.toUpperCase()}]`;
+      if (els.activeHpText) els.activeHpText.textContent = `${Math.round(activeBot.hp)} / ${activeBot.maxHp} HP`;
+      if (els.activeHpFill) {
+        els.activeHpFill.style.width = `${pct.toFixed(1)}%`;
+        els.activeHpFill.style.background = pct < 30 ? '#ff1744' : pct < 60 ? '#ffd600' : '#00e676';
+      }
+      if (els.activeShield) {
+        const sHits = activeBot.shieldHits ?? 0;
+        els.activeShield.textContent = sHits > 0 ? `SCHILD: ${'■'.repeat(sHits)}` : 'SCHILD: —';
+      }
+      if (els.fragCount) els.fragCount.textContent = `FRAG [4]: ${activeBot.fragCount ?? 0}`;
+      if (els.weaponSelect && activeBot.activeWeaponId && els.weaponSelect.value !== activeBot.activeWeaponId) {
+        els.weaponSelect.value = activeBot.activeWeaponId;
+      }
+    }
+
+    // Weapon / Ammo / Emergency Pistol fallback
+    if (els.weaponName) els.weaponName.textContent = weaponDef?.name ?? '—';
+    if (els.weaponAmmo) {
+      if (weaponDef?.infiniteAmmo || !Number.isFinite(weaponDef?.magSize)) {
+        els.weaponAmmo.textContent = '∞';
+      } else if (weaponState?.reloadTimer > 0) {
+        els.weaponAmmo.textContent = `NACHLADEN ${weaponState.reloadTimer.toFixed(1)}s`;
+      } else {
+        els.weaponAmmo.textContent = `${weaponState?.mag ?? 0} / ${weaponState?.reserve ?? 0}`;
+      }
+    }
+    if (els.weaponFallback) {
+      els.weaponFallback.hidden = !activeBot?.usingEmergencyPistol;
+    }
+
+    // Cheat badges
+    if (els.cheatBadges) {
+      const badges = [];
+      if (cheats.godMode) badges.push('GOD');
+      if (cheats.infAmmo) badges.push('INF_AMMO');
+      if (cheats.noclip) badges.push('NOCLIP');
+      els.cheatBadges.textContent = badges.length > 0 ? badges.join(' · ') : '';
+    }
+
+    // Squad strip
+    if (els.squadStrip) {
+      els.squadStrip.innerHTML = ownBots.map((b, idx) => {
+        const isAct = b.id === activeBot?.id;
+        const pct = b.maxHp > 0 ? Math.round((b.hp / b.maxHp) * 100) : 0;
+        const cmd = b.directCommand?.type ?? 'AUTO';
+        return `<div class="tw-sq-card${isAct ? ' is-active' : ''}">
+          <div class="tw-sq-title">${idx + 1}. ${b.name}</div>
+          <div class="tw-sq-meta">${b.chassisId.toUpperCase()} · ${pct}% · ${isAct ? 'EGO' : cmd}</div>
+        </div>`;
+      }).join('');
+    }
+
+    // Uplink progress bar (1.5s / 2.5s under fire)
+    if (els.uplinkWrap) {
+      if (slotState?.phase === 'UPLINKING' && slotState.uplinkDuration > 0) {
+        els.uplinkWrap.hidden = false;
+        const p = 1 - Math.max(0, slotState.uplinkTimer / slotState.uplinkDuration);
+        if (els.uplinkFill) els.uplinkFill.style.width = `${Math.round(p * 100)}%`;
+        if (els.uplinkLabel) {
+          els.uplinkLabel.textContent = slotState.uplinkUnderFire
+            ? `UPLINK (${slotState.uplinkTimer.toFixed(1)}s) — UNTER FEUER!`
+            : `UPLINK (${slotState.uplinkTimer.toFixed(1)}s)...`;
+        }
+      } else {
+        els.uplinkWrap.hidden = true;
+      }
+    }
+
+    // Center Eject / Defeat banner
+    if (els.centerBanner) {
+      if (slotState?.phase === 'EJECTING') {
+        els.centerBanner.hidden = false;
+        els.centerBanner.textContent = `EMERGENCY EJECT — ${slotState.ejectTimer.toFixed(2)}s`;
+      } else if (slotState?.phase === 'DEFEATED') {
+        els.centerBanner.hidden = false;
+        els.centerBanner.textContent = 'NIEDERLAGE — Keine eigene Einheit übrig';
+      } else {
+        els.centerBanner.hidden = true;
+      }
+    }
+
+    // Re-Boot grey flicker overlay
+    if (els.rebootOverlay) {
+      if (slotState?.phase === 'REBOOTING') {
+        els.rebootOverlay.hidden = false;
+        const hdr = els.rebootOverlay.querySelector('.tw-reboot-title');
+        if (hdr) {
+          hdr.textContent = `Re-Boot ... Bot 1/${ownBots.length} (${slotState.rebootTimer.toFixed(1)}s)`;
+        }
+        if (els.rebootList) {
+          els.rebootList.innerHTML = ownBots.map((b, i) =>
+            `<button type="button" class="tw-btn" data-reboot-idx="${i}">[${i + 1}] ${b.name} (${Math.round(b.hp)} HP)</button>`,
+          ).join('');
+        }
+      } else {
+        els.rebootOverlay.hidden = true;
+      }
+    }
+
+    // Alarm-Jump prompt
+    if (els.alertPrompt) {
+      if (slotState?.alertOffer) {
+        els.alertPrompt.hidden = false;
+        els.alertPrompt.textContent = `[LEERTASTE] Alarm-Uplink -> ${slotState.alertOffer.botName} (${slotState.alertOffer.reason})`;
+      } else {
+        els.alertPrompt.hidden = true;
+      }
+    }
+
+    // Pedestal interact bar
+    if (els.interactWrap) {
+      if (feedback.interacting) {
+        els.interactWrap.hidden = false;
+        if (els.interactFill) els.interactFill.style.width = `${Math.round((feedback.interactProgress ?? 0) * 100)}%`;
+      } else {
+        els.interactWrap.hidden = true;
+      }
+    }
+
+    // Toast (command ack / Prio-5 emergency refusal / hit-cancel)
+    if (els.toast) {
+      if (slotState?.commandToast?.text) {
+        els.toast.hidden = false;
+        els.toast.textContent = slotState.commandToast.text;
+      } else {
+        els.toast.hidden = true;
+      }
+    }
+
+    // Eject mode button text
+    if (els.btnEjectToggle && typeof ctx.emergencyEject === 'boolean') {
+      els.btnEjectToggle.textContent = ctx.emergencyEject ? 'Eject: 0.8s' : 'Re-Boot: 1.0s';
+    }
+
+    // Stats-Console table
+    if (statsOpen && els.statsBody) {
+      const fired = weaponStats.shotsFired ?? 0;
+      const hit = weaponStats.shotsHit ?? 0;
+      const acc = fired > 0 ? ((hit / fired) * 100).toFixed(1) : '0.0';
+      const rows = allBots.map((b) =>
+        `<tr><td>${b.name}</td><td>${b.team.replace('TEAM_', '')}</td><td>${b.chassisId}</td><td>${Math.round(b.hp)}/${b.maxHp}</td><td>${b.activeWeaponId ?? '-'}</td><td>${b.directCommand?.type ?? 'AUTO'}</td></tr>`,
+      ).join('');
+      els.statsBody.innerHTML = `
+        <div class="tw-sc-grid">
+          <div><span>FPS / Frame</span><strong>${fps.toFixed(1)} (${lastFrameMs.toFixed(1)} ms)</strong></div>
+          <div><span>Draw Calls / Tris</span><strong>${renderStats.drawCalls ?? 0} / ${renderStats.triangles ?? 0}</strong></div>
+          <div><span>Chunks (16x16)</span><strong>${renderStats.visibleChunks ?? 0} / ${renderStats.totalChunks ?? 0}</strong></div>
+          <div><span>Decals / Debris</span><strong>${renderStats.activeDecals ?? 0} / ${renderStats.activeDebris ?? 0}</strong></div>
+          <div><span>Voxel-DDA / Prefilter</span><strong>${weaponStats.raycastCount ?? 0} (${prefilterSavingsPct}% gespart)</strong></div>
+          <div><span>Treffer / Genauigkeit</span><strong>${hit}/${fired} (${acc}%)</strong></div>
+          <div><span>DMG / Kills / Ricochet</span><strong>${weaponStats.damageDealt ?? 0} / ${weaponStats.kills ?? 0} / ${weaponStats.ricochetHits ?? 0}</strong></div>
+          <div><span>Fenster / Kisten / Säulen</span><strong>${weaponStats.windowsShattered ?? 0} / ${weaponStats.cratesBroken ?? 0} / ${weaponStats.columnsConverted ?? 0}</strong></div>
+          <div><span>Uplinks / Cancels / Ejects</span><strong>${slotState?.uplinkCount ?? 0} / ${slotState?.cancelCount ?? 0} / ${slotState?.ejectCount ?? 0}</strong></div>
+          <div><span>WebGL2</span><strong>${renderStats.hasWebGL ? 'AKTIV' : 'FALLBACK'}</strong></div>
+        </div>
+        <table class="tw-sc-table">
+          <thead><tr><th>Einheit</th><th>Team</th><th>Chassis</th><th>HP</th><th>Waffe</th><th>Befehl</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+  }
+
+  function init(ctx = {}) {
+    if (typeof ctx.onAction === 'function') onAction = ctx.onAction;
+    if (typeof ctx.statsOpen === 'boolean') statsOpen = ctx.statsOpen;
+    bindUi();
+    if (els.statsPanel) els.statsPanel.hidden = !statsOpen;
+    return api;
+  }
+
+  function update(dt = 0, ctx = {}) {
+    if (dt > 0) {
+      fpsSamples += 1;
+      fpsTime += dt;
+      lastFrameMs = dt * 1000;
+      refreshAccum += dt;
+    }
+    if (refreshAccum >= 0.12) {
+      fps = fpsTime > 0 ? fpsSamples / fpsTime : 0;
+      fpsSamples = 0;
+      fpsTime = 0;
+      refreshAccum = 0;
+      renderHud(ctx);
+    }
+  }
+
+  function exportState() {
+    return { statsOpen, fps, lastFrameMs };
+  }
+
+  function importState(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    if (typeof saved.statsOpen === 'boolean') toggleStatsConsole(saved.statsOpen);
+  }
+
+  function dispose() {
+    if (typeof window !== 'undefined' && keyListener) {
+      window.removeEventListener('keydown', keyListener);
+      keyListener = null;
+    }
+    rootEl = null;
+    onAction = null;
+  }
+
+  const api = {
+    init,
+    update,
+    exportState,
+    importState,
+    dispose,
+    toggleStatsConsole,
+    isStatsOpen: () => statsOpen,
+    renderNow: (ctx) => renderHud(ctx),
+  };
+  return api;
+}
+
+export const combatHud = createCombatHud();
+
+export const init = (ctx) => combatHud.init(ctx);
+export const update = (dt, ctx) => combatHud.update(dt, ctx);
+export const exportState = () => combatHud.exportState();
+export const importState = (s) => combatHud.importState(s);
+export const dispose = () => combatHud.dispose();
+
+export default combatHud;

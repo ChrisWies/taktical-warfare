@@ -1,0 +1,909 @@
+/**
+ * TACTICAL WARFARE (v1.4-final) — Voxel-DDA Ballistics, Prefilter, Ricochet & Weapons (P1)
+ * Source: docs/specs/02_SPEC_ARENA_WORLD_RENDERER.md §7 & 03_SPEC_GAMEPLAY_POSSESSION.md §1–§2
+ * Implements 7 Basis-Waffen (CLUB..RAILGUN) + SHOTGUN + EMERGENCY_PISTOL fallback,
+ * Distance+Cone Prefilter, Amanatides & Woo Voxel-DDA, 3x Ricochet + Preview + Self-Hit,
+ * analytical DOME_SHIELD ray-sphere cut (0 mesh raycasts), Aegis 110° cone deflection,
+ * WINDOW -> SILL shatter, CRATE break + loot, COLUMN_SPAWN -> RESUPPLY.
+ */
+
+import { CHASSIS_STATS, PERF_CONFIG } from '../config/balanceConfig.js';
+import { getWeapon } from '../config/weaponsRegistry.js';
+import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
+
+export const P1_BASIS_WEAPONS = Object.freeze([
+  'CLUB',
+  'PISTOL',
+  'SMG',
+  'BURST_RIFLE',
+  'MG',
+  'LASER',
+  'RAILGUN',
+]);
+
+export const P1_AVAILABLE_WEAPONS = Object.freeze([
+  ...P1_BASIS_WEAPONS,
+  'SHOTGUN',
+]);
+
+const AEGIS_CONE_COS = Math.cos((110 * 0.5 * Math.PI) / 180); // cos(55°)
+const BOT_HEIGHT = 1.75;
+const CEILING_Y = 3.0;
+const RELOAD_SEC = 1.4;
+
+export function aimDirFromYawPitch(yaw = 0, pitch = 0) {
+  const cp = Math.cos(pitch);
+  return {
+    x: -Math.sin(yaw) * cp,
+    y: Math.sin(pitch),
+    z: -Math.cos(yaw) * cp,
+  };
+}
+
+export function intersectRaySphere(origin, dir, center, radius, maxDist = Infinity) {
+  const ox = origin.x - center.x;
+  const oy = origin.y - center.y;
+  const oz = origin.z - center.z;
+  const b = ox * dir.x + oy * dir.y + oz * dir.z;
+  const c = ox * ox + oy * oy + oz * oz - radius * radius;
+  const disc = b * b - c;
+  if (disc < 0) return null;
+  const sqrtD = Math.sqrt(disc);
+  const t0 = -b - sqrtD;
+  const t1 = -b + sqrtD;
+  let t = null;
+  if (t0 >= 0.01 && t0 <= maxDist) t = t0;
+  else if (t1 >= 0.01 && t1 <= maxDist && c > 0) t = t1;
+  if (t === null) return null;
+  const hx = origin.x + dir.x * t;
+  const hy = origin.y + dir.y * t;
+  const hz = origin.z + dir.z * t;
+  const invR = 1 / radius;
+  return {
+    t,
+    point: { x: hx, y: hy, z: hz },
+    normal: { x: (hx - center.x) * invR, y: (hy - center.y) * invR, z: (hz - center.z) * invR },
+  };
+}
+
+export function intersectRayCylinder(origin, dir, bot, maxDist = Infinity) {
+  const radius = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
+  const cx = bot.x;
+  const cz = bot.z;
+  const baseY = bot.y ?? 0;
+  const topY = baseY + BOT_HEIGHT;
+  const ox = origin.x - cx;
+  const oz = origin.z - cz;
+  const a = dir.x * dir.x + dir.z * dir.z;
+  if (a < 1e-8) {
+    // Near-vertical ray
+    if (ox * ox + oz * oz <= radius * radius) {
+      if (dir.y < 0 && origin.y >= topY) {
+        const t = (topY - origin.y) / dir.y;
+        if (t >= 0 && t <= maxDist) {
+          return { t, point: { x: origin.x + dir.x * t, y: topY, z: origin.z + dir.z * t }, normal: { x: 0, y: 1, z: 0 } };
+        }
+      }
+    }
+    return null;
+  }
+  const b = 2 * (ox * dir.x + oz * dir.z);
+  const c = ox * ox + oz * oz - radius * radius;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const sqrtD = Math.sqrt(disc);
+  const t = (-b - sqrtD) / (2 * a);
+  if (t < 0.01 || t > maxDist) return null;
+  const hy = origin.y + dir.y * t;
+  if (hy < baseY || hy > topY) return null;
+  const hx = origin.x + dir.x * t;
+  const hz = origin.z + dir.z * t;
+  const nx = (hx - cx) / radius;
+  const nz = (hz - cz) / radius;
+  return { t, point: { x: hx, y: hy, z: hz }, normal: { x: nx, y: 0, z: nz } };
+}
+
+export function createWeaponState(weaponId) {
+  const def = getWeapon(weaponId) ?? getWeapon('PISTOL');
+  return {
+    id: def.id,
+    mag: Number.isFinite(def.magSize) ? def.magSize : Infinity,
+    reserve: Number.isFinite(def.maxReserve) ? def.maxReserve : Infinity,
+    cooldown: 0,
+    reloadTimer: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
+  };
+}
+
+export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
+  let activeBus = bus;
+  let arena = null;
+  let worldRenderer = null;
+  let itemsSystem = null;
+  let tileHpMap = new Map();
+  let stats = {
+    raycastCount: 0,
+    prefilterTested: 0,
+    prefilterPassed: 0,
+    prefilterCulled: 0,
+    shotsFired: 0,
+    shotsHit: 0,
+    damageDealt: 0,
+    kills: 0,
+    ricochetHits: 0,
+    windowsShattered: 0,
+    cratesBroken: 0,
+    columnsConverted: 0,
+    aegisDeflections: 0,
+    domeBlocks: 0,
+    domePenetrations: 0,
+  };
+
+  function tileKey(gx, gz) {
+    return `${gx}_${gz}`;
+  }
+
+  function resetStats() {
+    for (const k of Object.keys(stats)) stats[k] = 0;
+  }
+
+  function initBotWeapons(bot, weaponIds = null) {
+    const ids = weaponIds ?? CHASSIS_STATS[bot.chassisId]?.defaultWeapons ?? ['PISTOL'];
+    const states = {};
+    for (const id of ids) {
+      if (getWeapon(id)) states[id] = createWeaponState(id);
+    }
+    if (!states.CLUB) states.CLUB = createWeaponState('CLUB');
+    bot.weaponStates = states;
+    bot.weaponLoadout = [...new Set([...ids, 'CLUB'])];
+    bot.activeWeaponId = ids[0] ?? 'PISTOL';
+    bot.usingEmergencyPistol = false;
+    bot.emergencyCooldown = 0;
+    bot.spreadBloom = 0;
+    bot.recoilOffset = 0;
+    return bot;
+  }
+
+  function ensureBotWeapon(bot, weaponId) {
+    if (!getWeapon(weaponId)) return false;
+    if (!bot.weaponStates) bot.weaponStates = {};
+    if (!bot.weaponStates[weaponId]) {
+      bot.weaponStates[weaponId] = createWeaponState(weaponId);
+      if (!Array.isArray(bot.weaponLoadout)) bot.weaponLoadout = [];
+      if (!bot.weaponLoadout.includes(weaponId)) bot.weaponLoadout.push(weaponId);
+    }
+    bot.activeWeaponId = weaponId;
+    bot.usingEmergencyPistol = false;
+    return true;
+  }
+
+  function prefilterTargets(origin, dir, candidates, maxRange, halfConeCos = 0.5) {
+    const out = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      const c = candidates[i];
+      if (!c || c.hp <= 0) continue;
+      stats.prefilterTested += 1;
+      const dx = c.x - origin.x;
+      const dz = c.z - origin.z;
+      const dy = (c.y ?? 0) + 0.9 - origin.y;
+      const radius = c.radius ?? CHASSIS_STATS[c.chassisId]?.radius ?? 0.5;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > maxRange + radius) {
+        stats.prefilterCulled += 1;
+        continue;
+      }
+      if (dist > 0.001) {
+        const dot = (dx * dir.x + dy * dir.y + dz * dir.z) / dist;
+        const margin = Math.min(1, radius / Math.max(radius, dist));
+        if (dot < halfConeCos - margin) {
+          stats.prefilterCulled += 1;
+          continue;
+        }
+      }
+      stats.prefilterPassed += 1;
+      out.push(c);
+    }
+    return out;
+  }
+
+  function castVoxelDDA(origin, dir, maxDist = 60, {
+    mode = 'projectile',
+    grid = arena?.grid,
+    ignoreFloorCeiling = false,
+  } = {}) {
+    stats.raycastCount += 1;
+    if (!grid) return { hit: false, t: maxDist, point: { x: origin.x + dir.x * maxDist, y: origin.y + dir.y * maxDist, z: origin.z + dir.z * maxDist } };
+
+    const height = grid.length;
+    const width = grid[0].length;
+    const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+    const dx = dir.x / len;
+    const dy = dir.y / len;
+    const dz = dir.z / len;
+
+    // Limit by floor / ceiling intersection first
+    let planeLimit = maxDist;
+    let planeNormal = null;
+    if (!ignoreFloorCeiling) {
+      if (dy < -1e-6) {
+        const tFloor = (0 - origin.y) / dy;
+        if (tFloor >= 0 && tFloor < planeLimit) {
+          planeLimit = tFloor;
+          planeNormal = { x: 0, y: 1, z: 0 };
+        }
+      } else if (dy > 1e-6) {
+        const tCeil = (CEILING_Y - origin.y) / dy;
+        if (tCeil >= 0 && tCeil < planeLimit) {
+          planeLimit = tCeil;
+          planeNormal = { x: 0, y: -1, z: 0 };
+        }
+      }
+    }
+
+    let gx = Math.floor(origin.x);
+    let gz = Math.floor(origin.z);
+    const stepX = dx >= 0 ? 1 : -1;
+    const stepZ = dz >= 0 ? 1 : -1;
+    const tDeltaX = Math.abs(dx) < 1e-8 ? Infinity : Math.abs(1 / dx);
+    const tDeltaZ = Math.abs(dz) < 1e-8 ? Infinity : Math.abs(1 / dz);
+    let tMaxX = dx > 0 ? (gx + 1 - origin.x) * tDeltaX : dx < 0 ? (origin.x - gx) * tDeltaX : Infinity;
+    let tMaxZ = dz > 0 ? (gz + 1 - origin.z) * tDeltaZ : dz < 0 ? (origin.z - gz) * tDeltaZ : Infinity;
+
+    let t = 0;
+    let normal = { x: -stepX, y: 0, z: 0 };
+    const maxSteps = Math.ceil(planeLimit * 2) + 8;
+
+    for (let step = 0; step < maxSteps; step += 1) {
+      if (gx < 0 || gz < 0 || gx >= width || gz >= height) {
+        return {
+          hit: true,
+          tile: TILE.WALL,
+          gx,
+          gz,
+          t,
+          point: { x: origin.x + dx * t, y: origin.y + dy * t, z: origin.z + dz * t },
+          normal,
+          outOfBounds: true,
+        };
+      }
+
+      const tile = grid[gz][gx];
+      const props = TILE_PROPERTIES[tile] ?? TILE_PROPERTIES[TILE.FLOOR];
+      const hy = origin.y + dy * t;
+
+      // Skip starting cell for self-origin wall/low-wall edge cases only when t === 0
+      if (step > 0) {
+        if (mode === 'los') {
+          if (tile === TILE.SILL) {
+            if (hy < props.height) {
+              return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+            }
+          } else if (props.blocksLos) {
+            return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+          }
+        } else {
+          // Projectile mode
+          if (tile === TILE.COLUMN_SPAWN) {
+            const pHit = intersectRayCylinder(
+              origin,
+              { x: dx, y: dy, z: dz },
+              { x: gx + 0.5, y: 0, z: gz + 0.5, radius: props.directHitRadius ?? 0.4 },
+              planeLimit,
+            );
+            if (pHit) {
+              return { hit: true, tile, gx, gz, t: pHit.t, point: pHit.point, normal: pHit.normal };
+            }
+          } else if (tile === TILE.LOW_WALL) {
+            if (origin.y < 2.5 && hy <= props.height + 0.1) {
+              return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+            }
+          } else if (tile === TILE.CRATE) {
+            if (hy <= props.height + 0.08) {
+              return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+            }
+          } else if (props.blocksProjectile) {
+            return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+          }
+        }
+      }
+
+      if (tMaxX < tMaxZ) {
+        if (tMaxX > planeLimit) break;
+        t = tMaxX;
+        tMaxX += tDeltaX;
+        gx += stepX;
+        normal = { x: -stepX, y: 0, z: 0 };
+      } else {
+        if (tMaxZ > planeLimit) break;
+        t = tMaxZ;
+        tMaxZ += tDeltaZ;
+        gz += stepZ;
+        normal = { x: 0, y: 0, z: -stepZ };
+      }
+    }
+
+    if (planeNormal && planeLimit < maxDist) {
+      return {
+        hit: true,
+        tile: TILE.FLOOR,
+        gx: Math.floor(origin.x + dx * planeLimit),
+        gz: Math.floor(origin.z + dz * planeLimit),
+        t: planeLimit,
+        point: { x: origin.x + dx * planeLimit, y: origin.y + dy * planeLimit, z: origin.z + dz * planeLimit },
+        normal: planeNormal,
+        isPlane: true,
+      };
+    }
+
+    return {
+      hit: false,
+      t: maxDist,
+      point: { x: origin.x + dx * maxDist, y: origin.y + dy * maxDist, z: origin.z + dz * maxDist },
+    };
+  }
+
+  function checkLineOfSight(from, to, opts = {}) {
+    const dx = to.x - from.x;
+    const dy = (to.y ?? 1.4) - (from.y ?? 1.4);
+    const dz = to.z - from.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.05) return true;
+    const origin = { x: from.x, y: from.y ?? 1.4, z: from.z };
+    const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
+
+    // Optional Dome Shield LOS/blocking check (0 mesh raycasts)
+    if (Array.isArray(opts.domes)) {
+      for (const d of opts.domes) {
+        if (d?.active === false) continue;
+        if (intersectRaySphere(origin, dir, { x: d.x, y: d.y ?? 0, z: d.z }, d.radius ?? 4.0, dist)) {
+          if (opts.domeBlocksLos) return false;
+        }
+      }
+    }
+
+    const res = castVoxelDDA(origin, dir, dist - 0.1, {
+      mode: 'los',
+      grid: opts.grid ?? arena?.grid,
+      ignoreFloorCeiling: true,
+    });
+    return !res.hit;
+  }
+
+  function computeRicochetPath(origin, dir, maxRange = 32, maxBounces = 3, grid = arena?.grid) {
+    const points = [{ x: origin.x, y: origin.y, z: origin.z }];
+    let curOrigin = { ...origin };
+    const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+    let curDir = { x: dir.x / len, y: dir.y / len, z: dir.z / len };
+    let remaining = maxRange;
+    const segments = [];
+
+    for (let bounce = 0; bounce <= maxBounces && remaining > 0.1; bounce += 1) {
+      const hit = castVoxelDDA(curOrigin, curDir, remaining, { mode: 'projectile', grid });
+      segments.push({ from: { ...curOrigin }, to: { ...hit.point }, hit, bounce });
+      points.push({ ...hit.point });
+      if (!hit.hit) break;
+      const canReflect = hit.isPlane || Boolean(TILE_PROPERTIES[hit.tile]?.reflectsRicochet);
+      if (!canReflect || bounce >= maxBounces) break;
+
+      remaining -= hit.t;
+      const dot = curDir.x * hit.normal.x + curDir.y * hit.normal.y + curDir.z * hit.normal.z;
+      curDir = {
+        x: curDir.x - 2 * dot * hit.normal.x,
+        y: curDir.y - 2 * dot * hit.normal.y,
+        z: curDir.z - 2 * dot * hit.normal.z,
+      };
+      curOrigin = {
+        x: hit.point.x + hit.normal.x * 0.03,
+        y: hit.point.y + hit.normal.y * 0.03,
+        z: hit.point.z + hit.normal.z * 0.03,
+      };
+    }
+
+    return { points, segments };
+  }
+
+  function checkAegisDeflection(bot, rayDir) {
+    if (bot.chassisId !== 'aegis' || bot.aegisShieldActive === false) return false;
+    const fwdX = -Math.sin(bot.yaw ?? 0);
+    const fwdZ = -Math.cos(bot.yaw ?? 0);
+    const rx = -rayDir.x;
+    const rz = -rayDir.z;
+    const rLen = Math.hypot(rx, rz);
+    if (rLen < 1e-6) return false;
+    const dot = (rx * fwdX + rz * fwdZ) / rLen;
+    return dot >= AEGIS_CONE_COS;
+  }
+
+  function applyDamageToBot(target, rawDmg, shooter, hitPoint, weaponId, isRicochet = false, onDeath = null) {
+    if (!target || target.hp <= 0) return { hit: false, killed: false, damage: 0 };
+    if (target.godMode) return { hit: true, killed: false, damage: 0, godBlocked: true };
+
+    if ((target.shieldHits ?? 0) > 0) {
+      target.shieldHits -= 1;
+      target.hitFlashTimer = 0.25;
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'shield_hit' });
+      activeBus?.emit(CORE_EVENTS.COMBAT_HIT, {
+        targetId: target.id,
+        shooterId: shooter?.id ?? null,
+        damage: 0,
+        shieldAbsorbed: true,
+        weaponId,
+      });
+      return { hit: true, killed: false, damage: 0, shieldAbsorbed: true };
+    }
+
+    const dmg = Math.max(1, Math.round(rawDmg));
+    target.hp = Math.max(0, target.hp - dmg);
+    target.hitFlashTimer = 0.52;
+    target.lastHitAt = target.simTime ?? 0;
+    target.lastAttackerId = shooter?.id ?? null;
+    target.lastAttackerPos = shooter ? { x: shooter.x, y: (shooter.y ?? 0) + 1.4, z: shooter.z } : hitPoint;
+
+    stats.damageDealt += dmg;
+    if (isRicochet) stats.ricochetHits += 1;
+
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_hit' });
+    activeBus?.emit(CORE_EVENTS.COMBAT_HIT, {
+      targetId: target.id,
+      shooterId: shooter?.id ?? null,
+      damage: dmg,
+      weaponId,
+      isRicochet,
+      point: hitPoint,
+    });
+
+    let killed = false;
+    if (target.hp === 0) {
+      killed = true;
+      stats.kills += 1;
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_destroy' });
+      activeBus?.emit(CORE_EVENTS.COMBAT_KILL, {
+        targetId: target.id,
+        shooterId: shooter?.id ?? null,
+        weaponId,
+      });
+      onDeath?.(target, shooter);
+    }
+    return { hit: true, killed, damage: dmg };
+  }
+
+  function mutateTile(gx, gz, nextTile, onTileChanged = null) {
+    if (!arena?.grid) return;
+    arena.grid[gz][gx] = nextTile;
+    tileHpMap.delete(tileKey(gx, gz));
+    worldRenderer?.updateTile?.(gx, gz, nextTile);
+    onTileChanged?.(gx, gz, nextTile);
+  }
+
+  function resolveTileHit(hit, weaponDef, shooter, onTileChanged = null) {
+    if (!hit?.hit || hit.outOfBounds || hit.isPlane || !arena?.grid) return;
+    const { gx, gz, tile } = hit;
+    const key = tileKey(gx, gz);
+
+    if (tile === TILE.WINDOW) {
+      mutateTile(gx, gz, TILE.SILL, onTileChanged);
+      const shards = worldRenderer?.spawnWindowShatter?.(gx, gz) ?? 20;
+      stats.windowsShattered += 1;
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'window_break' });
+      return { shattered: true, shards, newTile: TILE.SILL };
+    }
+
+    if (tile === TILE.LOW_WALL && weaponDef.specialEffects?.includes('destroysLowWall')) {
+      mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
+      worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 0.6, z: gz + 0.5, count: 12, color: '#788496', speed: 4.0 });
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+      return { destroyedLowWall: true, newTile: TILE.FLOOR };
+    }
+
+    if (tile === TILE.CRATE) {
+      const breaksInstantly = weaponDef.specialEffects?.includes('breaksCrate');
+      const curHp = tileHpMap.has(key) ? tileHpMap.get(key) : TILE_PROPERTIES[TILE.CRATE].hp;
+      const nextHp = breaksInstantly ? 0 : curHp - weaponDef.damage;
+      if (nextHp <= 0) {
+        mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
+        stats.cratesBroken += 1;
+        itemsSystem?.spawnCrateLoot?.(gx + 0.5, gz + 0.5, shooter);
+        worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 0.6, z: gz + 0.5, count: 10, color: '#9c723e', speed: 3.8 });
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'crate_break' });
+        return { brokenCrate: true, newTile: TILE.FLOOR };
+      }
+      tileHpMap.set(key, nextHp);
+      return { damagedCrate: true, hp: nextHp };
+    }
+
+    if (tile === TILE.COLUMN_SPAWN) {
+      const curHp = tileHpMap.has(key) ? tileHpMap.get(key) : TILE_PROPERTIES[TILE.COLUMN_SPAWN].hp;
+      const nextHp = curHp - weaponDef.damage;
+      if (nextHp <= 0) {
+        mutateTile(gx, gz, TILE.RESUPPLY, onTileChanged);
+        stats.columnsConverted += 1;
+        worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 1.2, z: gz + 0.5, count: 14, color: '#00d8ff', speed: 4.5 });
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'resupply' });
+        return { convertedColumn: true, newTile: TILE.RESUPPLY };
+      }
+      tileHpMap.set(key, nextHp);
+      return { damagedColumn: true, hp: nextHp };
+    }
+
+    // Bullet hole decal on wall/solid surface
+    worldRenderer?.spawnDecal?.({
+      x: hit.point.x,
+      y: hit.point.y,
+      z: hit.point.z,
+      nx: hit.normal.x,
+      ny: hit.normal.y,
+      nz: hit.normal.z,
+      color: weaponDef.bounces > 0 ? '#004d5a' : '#141414',
+      scale: weaponDef.id === 'RAILGUN' ? 1.5 : 0.9,
+    });
+    return null;
+  }
+
+  function resolveActiveWeaponDef(bot) {
+    const baseId = bot.activeWeaponId ?? 'PISTOL';
+    const wState = bot.weaponStates?.[baseId];
+    const baseDef = getWeapon(baseId);
+    if (baseDef && wState && !baseDef.infiniteAmmo && Number.isFinite(baseDef.magSize)) {
+      if ((wState.mag ?? 0) <= 0 && (wState.reserve ?? 0) <= 0 && !bot.infAmmo) {
+        bot.usingEmergencyPistol = true;
+        return { def: getWeapon('EMERGENCY_PISTOL'), state: null, isFallback: true };
+      }
+    }
+    bot.usingEmergencyPistol = false;
+    return { def: baseDef ?? getWeapon('PISTOL'), state: wState, isFallback: false };
+  }
+
+  function startReload(bot) {
+    if (!bot?.activeWeaponId) return false;
+    const { def, state, isFallback } = resolveActiveWeaponDef(bot);
+    if (isFallback || !state || !Number.isFinite(def.magSize)) return false;
+    if (state.reloadTimer > 0 || state.mag >= def.magSize || state.reserve <= 0) return false;
+    state.reloadTimer = RELOAD_SEC;
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_switch' });
+    return true;
+  }
+
+  function fireRayShot(shooter, origin, baseDir, weaponDef, {
+    bots = [],
+    domes = [],
+    onDeath = null,
+    onTileChanged = null,
+    onBotDamaged = null,
+    spreadOverride = null,
+    damageMult = 1.0,
+    ignoreBounceSelf = false,
+  } = {}) {
+    const maxRange = weaponDef.optimalRange * 1.4;
+    const spread = spreadOverride !== null ? spreadOverride : weaponDef.spread;
+    const jx = (Math.random() - 0.5) * spread;
+    const jy = (Math.random() - 0.5) * spread * 0.65;
+    const jz = (Math.random() - 0.5) * spread;
+    const rawLen = Math.hypot(baseDir.x + jx, baseDir.y + jy, baseDir.z + jz) || 1;
+    let curDir = {
+      x: (baseDir.x + jx) / rawLen,
+      y: (baseDir.y + jy) / rawLen,
+      z: (baseDir.z + jz) / rawLen,
+    };
+    let curOrigin = { ...origin };
+    let remaining = maxRange;
+    let curDamage = weaponDef.damage * damageMult;
+    const maxBounces = weaponDef.bounces ?? 0;
+    const hitResults = [];
+    const piercedIds = new Set();
+
+    for (let bounce = 0; bounce <= maxBounces && remaining > 0.1; bounce += 1) {
+      // 1. Voxel-DDA against world grid
+      const worldHit = castVoxelDDA(curOrigin, curDir, remaining, { mode: 'projectile' });
+      let segmentLimit = worldHit.hit ? worldHit.t : remaining;
+      let domeHit = null;
+      let domeBlockedStop = false;
+
+      // 2. Analytical DOME_SHIELD ray-sphere cut (0 mesh raycasts)
+      for (let dIdx = 0; dIdx < domes.length; dIdx += 1) {
+        const dome = domes[dIdx];
+        if (!dome || dome.active === false) continue;
+        const hitDome = intersectRaySphere(curOrigin, curDir, { x: dome.x, y: dome.y ?? 0, z: dome.z }, dome.radius ?? 4.0, segmentLimit);
+        if (!hitDome) continue;
+        if (weaponDef.piercing && typeof weaponDef.domePenetration === 'number') {
+          // RAILGUN penetrates dome with 50% damage
+          curDamage *= weaponDef.domePenetration;
+          stats.domePenetrations += 1;
+          worldRenderer?.spawnDebrisBurst?.({ x: hitDome.point.x, y: hitDome.point.y, z: hitDome.point.z, count: 6, color: '#00e5ff', speed: 3.0, size: 0.7 });
+        } else {
+          segmentLimit = hitDome.t;
+          domeHit = { dome, ...hitDome };
+          domeBlockedStop = true;
+          stats.domeBlocks += 1;
+          break;
+        }
+      }
+
+      // 3. Distance + Cone prefilter for candidate entities
+      const halfConeCos = Math.cos(Math.min(0.6, Math.max(0.2, 0.35 + spread)));
+      const eligible = bots.filter((b) => {
+        if (!b || b.hp <= 0) return false;
+        if (bounce === 0 && b.id === shooter.id && !ignoreBounceSelf) return false;
+        if (piercedIds.has(b.id)) return false;
+        return true;
+      });
+      const prefiltered = prefilterTargets(curOrigin, curDir, eligible, segmentLimit, halfConeCos);
+
+      // 4. Ray-cylinder hits sorted by t
+      const entityHits = [];
+      for (const candidate of prefiltered) {
+        const hitCyl = intersectRayCylinder(curOrigin, curDir, candidate, segmentLimit);
+        if (hitCyl) entityHits.push({ bot: candidate, ...hitCyl });
+      }
+      entityHits.sort((a, b) => a.t - b.t);
+
+      let stoppedOnEntity = false;
+      let segmentEnd = worldHit.hit ? worldHit.point : {
+        x: curOrigin.x + curDir.x * segmentLimit,
+        y: curOrigin.y + curDir.y * segmentLimit,
+        z: curOrigin.z + curDir.z * segmentLimit,
+      };
+      if (domeBlockedStop && domeHit) {
+        segmentEnd = domeHit.point;
+      }
+
+      for (const eh of entityHits) {
+        if (eh.t > segmentLimit) break;
+        const deflected = checkAegisDeflection(eh.bot, curDir);
+        if (deflected) {
+          stats.aegisDeflections += 1;
+          worldRenderer?.spawnDebrisBurst?.({ x: eh.point.x, y: eh.point.y, z: eh.point.z, count: 6, color: '#00e5ff', speed: 4.5, size: 0.65 });
+          activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'aegis_deflect' });
+          hitResults.push({ type: 'aegis_deflect', botId: eh.bot.id, bounce, point: eh.point });
+          segmentEnd = eh.point;
+          stoppedOnEntity = true;
+          break;
+        }
+        const dmgRes = applyDamageToBot(
+          eh.bot,
+          curDamage,
+          shooter,
+          eh.point,
+          weaponDef.id,
+          bounce >= 1,
+          onDeath,
+        );
+        if (dmgRes.damage > 0) onBotDamaged?.(eh.bot, dmgRes.damage);
+        stats.shotsHit += 1;
+        hitResults.push({
+          type: 'bot',
+          botId: eh.bot.id,
+          selfHit: bounce >= 1 && eh.bot.id === shooter.id,
+          bounce,
+          ...dmgRes,
+        });
+        piercedIds.add(eh.bot.id);
+        if (!weaponDef.piercing) {
+          segmentEnd = eh.point;
+          stoppedOnEntity = true;
+          break;
+        }
+      }
+
+      worldRenderer?.spawnTracer?.(
+        curOrigin,
+        segmentEnd,
+        weaponDef.tracerColor ?? '#ffd600',
+        weaponDef.id === 'RAILGUN' ? 0.22 : 0.08,
+        weaponDef.id === 'RAILGUN' ? 0.9 : 0.45,
+      );
+
+      if (stoppedOnEntity || domeBlockedStop) break;
+      if (!worldHit.hit) break;
+
+      // 5. World tile effect
+      const tileEffect = resolveTileHit(worldHit, weaponDef, shooter, onTileChanged);
+      hitResults.push({ type: 'tile', tile: worldHit.tile, gx: worldHit.gx, gz: worldHit.gz, bounce, ...tileEffect });
+
+      // Ricochet reflection (max 3x bounces for LASER)
+      const canReflect = worldHit.isPlane || Boolean(TILE_PROPERTIES[worldHit.tile]?.reflectsRicochet);
+      if (bounce < maxBounces && canReflect && !tileEffect?.destroyedLowWall && !tileEffect?.shattered) {
+        remaining -= worldHit.t;
+        const dot = curDir.x * worldHit.normal.x + curDir.y * worldHit.normal.y + curDir.z * worldHit.normal.z;
+        curDir = {
+          x: curDir.x - 2 * dot * worldHit.normal.x,
+          y: curDir.y - 2 * dot * worldHit.normal.y,
+          z: curDir.z - 2 * dot * worldHit.normal.z,
+        };
+        curOrigin = {
+          x: worldHit.point.x + worldHit.normal.x * 0.03,
+          y: worldHit.point.y + worldHit.normal.y * 0.03,
+          z: worldHit.point.z + worldHit.normal.z * 0.03,
+        };
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'ricochet' });
+        activeBus?.emit(CORE_EVENTS.COMBAT_RICOCHET, { point: worldHit.point, bounce: bounce + 1, weaponId: weaponDef.id });
+      } else {
+        break;
+      }
+    }
+
+    return hitResults;
+  }
+
+  function fireWeapon(shooter, origin, dir, ctx = {}) {
+    if (!shooter || shooter.hp <= 0) return { fired: false, reason: 'dead' };
+    const { def, state, isFallback } = resolveActiveWeaponDef(shooter);
+    if (!def) return { fired: false, reason: 'no_weapon' };
+
+    if (isFallback) {
+      if ((shooter.emergencyCooldown ?? 0) > 0) return { fired: false, reason: 'cooldown' };
+      shooter.emergencyCooldown = def.cooldownSec ?? PERF_CONFIG.lowAmmoPistolCd;
+    } else if (state) {
+      if (state.reloadTimer > 0) return { fired: false, reason: 'reloading' };
+      if (state.cooldown > 0) return { fired: false, reason: 'cooldown' };
+      if (Number.isFinite(def.magSize) && !shooter.infAmmo) {
+        if (state.mag <= 0) {
+          if (state.reserve > 0) {
+            startReload(shooter);
+            return { fired: false, reason: 'auto_reload' };
+          }
+          shooter.usingEmergencyPistol = true;
+          return { fired: false, reason: 'empty_switched_fallback' };
+        }
+        state.mag = Math.max(0, state.mag - 1);
+      }
+      state.cooldown = 1 / Math.max(0.1, def.fireRate);
+      if (def.burstCount && def.burstCount > 1) {
+        state.burstRemaining = def.burstCount - 1;
+        state.burstTimer = 0.075;
+      }
+    }
+
+    shooter.recoilOffset = def.id === 'RAILGUN' ? 0.18 : 0.09;
+    shooter.spreadBloom = Math.min(0.08, (shooter.spreadBloom ?? 0) + (def.spread ?? 0.02) * 0.45);
+    stats.shotsFired += 1;
+
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: def.audioKey ?? 'pistol' });
+    activeBus?.emit(CORE_EVENTS.COMBAT_SHOT, { shooterId: shooter.id, weaponId: def.id, origin, dir });
+
+    const spreadScale = (ctx.isAds ? 0.4 : 1.0) * (ctx.isCrouching ? 0.72 : 1.0);
+    const effectiveSpread = (def.spread + (shooter.spreadBloom ?? 0)) * spreadScale;
+    const pellets = def.pellets ?? 1;
+    const hits = [];
+
+    for (let p = 0; p < pellets; p += 1) {
+      const res = fireRayShot(shooter, origin, dir, def, {
+        ...ctx,
+        spreadOverride: ctx.spreadOverride ?? effectiveSpread,
+      });
+      hits.push(...res);
+    }
+
+    return { fired: true, weaponId: def.id, isFallback, hits };
+  }
+
+  function updateBotWeapons(bot, dt, ctx = {}) {
+    if (!bot) return;
+    if ((bot.emergencyCooldown ?? 0) > 0) bot.emergencyCooldown = Math.max(0, bot.emergencyCooldown - dt);
+    if ((bot.recoilOffset ?? 0) > 0) bot.recoilOffset = Math.max(0, bot.recoilOffset - dt * 1.1);
+    if ((bot.spreadBloom ?? 0) > 0) bot.spreadBloom = Math.max(0, bot.spreadBloom - dt * 0.18);
+    if ((bot.hitFlashTimer ?? 0) > 0) bot.hitFlashTimer = Math.max(0, bot.hitFlashTimer - dt);
+
+    if (!bot.weaponStates) return;
+    for (const [wId, st] of Object.entries(bot.weaponStates)) {
+      if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
+      if (st.reloadTimer > 0) {
+        st.reloadTimer = Math.max(0, st.reloadTimer - dt);
+        if (st.reloadTimer === 0) {
+          const def = getWeapon(wId);
+          if (def && Number.isFinite(def.magSize)) {
+            const need = def.magSize - st.mag;
+            const take = Math.min(need, st.reserve);
+            st.mag += take;
+            st.reserve -= take;
+          }
+        }
+      }
+      if (st.burstRemaining > 0 && wId === bot.activeWeaponId) {
+        st.burstTimer -= dt;
+        if (st.burstTimer <= 0) {
+          st.burstRemaining -= 1;
+          st.burstTimer = 0.075;
+          const def = getWeapon(wId);
+          if (def && (bot.infAmmo || st.mag > 0)) {
+            if (!bot.infAmmo) st.mag = Math.max(0, st.mag - 1);
+            const origin = ctx.getOrigin ? ctx.getOrigin(bot) : { x: bot.x, y: (bot.y ?? 0) + 1.4, z: bot.z };
+            const dir = aimDirFromYawPitch(bot.yaw ?? 0, bot.pitch ?? 0);
+            stats.shotsFired += 1;
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: def.audioKey ?? 'burst_rifle' });
+            fireRayShot(bot, origin, dir, def, ctx);
+          } else {
+            st.burstRemaining = 0;
+          }
+        }
+      }
+    }
+  }
+
+  function init(ctx = {}) {
+    if (ctx.eventBus) activeBus = ctx.eventBus;
+    if (ctx.arena) arena = ctx.arena;
+    if (ctx.worldRenderer) worldRenderer = ctx.worldRenderer;
+    if (ctx.itemsSystem) itemsSystem = ctx.itemsSystem;
+    tileHpMap.clear();
+    resetStats();
+    return api;
+  }
+
+  function update(dt = 0, ctx = {}) {
+    if (ctx.arena) arena = ctx.arena;
+    const bots = ctx.bots ?? [];
+    for (let i = 0; i < bots.length; i += 1) {
+      updateBotWeapons(bots[i], dt, ctx);
+    }
+  }
+
+  function exportState() {
+    return {
+      stats: { ...stats },
+      tileHpEntries: Array.from(tileHpMap.entries()),
+    };
+  }
+
+  function importState(saved) {
+    if (!saved || typeof saved !== 'object') return;
+    if (saved.stats && typeof saved.stats === 'object') {
+      stats = { ...stats, ...saved.stats };
+    }
+    tileHpMap = new Map(Array.isArray(saved.tileHpEntries) ? saved.tileHpEntries : []);
+  }
+
+  function dispose() {
+    tileHpMap.clear();
+    resetStats();
+    arena = null;
+    worldRenderer = null;
+    itemsSystem = null;
+  }
+
+  const api = {
+    init,
+    update,
+    exportState,
+    importState,
+    dispose,
+    initBotWeapons,
+    ensureBotWeapon,
+    resolveActiveWeaponDef,
+    startReload,
+    prefilterTargets,
+    castVoxelDDA,
+    checkLineOfSight,
+    computeRicochetPath,
+    checkAegisDeflection,
+    intersectRaySphere,
+    intersectRayCylinder,
+    applyDamageToBot,
+    fireRayShot,
+    fireWeapon,
+    resetStats,
+    getStats: () => ({ ...stats }),
+    getPrefilterSavingsPct: () => {
+      if (stats.prefilterTested === 0) return 0;
+      return Math.round((stats.prefilterCulled / stats.prefilterTested) * 1000) / 10;
+    },
+    setArena: (nextArena) => {
+      arena = nextArena;
+      tileHpMap.clear();
+    },
+    P1_BASIS_WEAPONS,
+    P1_AVAILABLE_WEAPONS,
+  };
+  return api;
+}
+
+export const weaponsSystem = createWeaponsSystem();
+
+export const init = (ctx) => weaponsSystem.init(ctx);
+export const update = (dt, ctx) => weaponsSystem.update(dt, ctx);
+export const exportState = () => weaponsSystem.exportState();
+export const importState = (s) => weaponsSystem.importState(s);
+export const dispose = () => weaponsSystem.dispose();
+
+export default weaponsSystem;
