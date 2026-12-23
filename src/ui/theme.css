@@ -1152,7 +1152,7 @@ body {
   display: grid;
   grid-template-columns: 280px 1fr 310px;
   gap: 12px;
-  min-height: 460px;
+  min-height: 340px;
 }
 
 .tw-chip-col {
@@ -1163,7 +1163,7 @@ body {
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
-  max-height: 62vh;
+  max-height: 54vh;
 }
 
 .tw-chip-item {
@@ -1700,6 +1700,10 @@ body {
 .tw-visor-frame {
   max-width: 1120px;
   width: 94vw;
+  max-height: 92vh;
+  padding: 10px 14px;
+  gap: 8px;
+  overflow-y: auto;
   background: rgba(10, 14, 22, 0.92);
   border: 1px solid rgba(0, 216, 255, 0.55);
   box-shadow: 0 0 28px rgba(0, 216, 255, 0.18);
@@ -1707,16 +1711,30 @@ body {
 
 .tw-visor-grid {
   display: grid;
-  grid-template-columns: 320px 1fr;
-  gap: 12px;
-  margin-top: 10px;
+  grid-template-columns: 310px 1fr;
+  gap: 10px;
+  margin-top: 4px;
+  align-items: start;
 }
 
 .tw-visor-clusters,
 .tw-visor-center {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.tw-cluster-card {
+  padding: 7px 9px;
+}
+
+#tw-visor-minimap {
+  width: auto;
+  max-width: 100%;
+  max-height: min(310px, 42vh);
+  aspect-ratio: 420 / 310;
+  display: block;
+  margin: 0 auto;
 }
 
 .tw-visor-brackets {
@@ -1731,7 +1749,7 @@ body {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 4px;
   padding-top: 8px;
   border-top: 1px solid rgba(0, 216, 255, 0.3);
 }

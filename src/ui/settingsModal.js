@@ -32,6 +32,7 @@ const TABS = [
 export function createSettingsModal() {
   let modalEl = null;
   let open = false;
+  let inBattle = false;
   let activeTab = 'graphics';
   let capturingAction = null;
   let ctxRef = {};
@@ -292,8 +293,11 @@ export function createSettingsModal() {
     modalEl.innerHTML = `
       <div class="tw-modal-box tw-panel" role="dialog" aria-label="Einstellungen">
         <div class="tw-panel-header">
-          <div class="tw-panel-title">EINSTELLUNGEN (5-TAB-MENUE)</div>
-          <button type="button" class="tw-btn" id="tw-settings-close">Schließen [ESC]</button>
+          <div class="tw-panel-title" id="tw-settings-title">EINSTELLUNGEN (5-TAB-MENUE)</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="tw-btn tw-btn-danger" id="tw-settings-abort-battle" hidden>GEFECHT ABBRECHEN</button>
+            <button type="button" class="tw-btn" id="tw-settings-close">Schließen [ESC]</button>
+          </div>
         </div>
         <div class="tw-tab-bar" id="tw-settings-tabs"></div>
         <div id="tw-settings-body"></div>
@@ -302,6 +306,11 @@ export function createSettingsModal() {
     document.body.appendChild(modalEl);
 
     modalEl.addEventListener('click', async (e) => {
+      if (e.target.id === 'tw-settings-abort-battle') {
+        closeModal();
+        ctxRef.onAbortBattle?.();
+        return;
+      }
       if (e.target === modalEl || e.target.id === 'tw-settings-close') {
         closeModal();
         return;
@@ -470,9 +479,16 @@ export function createSettingsModal() {
     ctxRef.onProfileUpdated?.();
   }
 
-  function openModal(tab = activeTab) {
+  function openModal(tab = activeTab, options = {}) {
     activeTab = tab;
+    inBattle = Boolean(options?.inBattle);
     ensureModal();
+    const titleEl = modalEl?.querySelector('#tw-settings-title');
+    const abortBtn = modalEl?.querySelector('#tw-settings-abort-battle');
+    const closeBtn = modalEl?.querySelector('#tw-settings-close');
+    if (titleEl) titleEl.textContent = inBattle ? 'PAUSE // GEFECHT & EINSTELLUNGEN' : 'EINSTELLUNGEN (5-TAB-MENUE)';
+    if (abortBtn) abortBtn.hidden = !inBattle;
+    if (closeBtn) closeBtn.textContent = inBattle ? 'Weiterspielen [ESC]' : 'Schließen [ESC]';
     renderTabs();
     renderBody();
     if (modalEl) modalEl.hidden = false;
@@ -481,8 +497,11 @@ export function createSettingsModal() {
 
   function closeModal() {
     capturingAction = null;
+    const wasOpen = open;
     if (modalEl) modalEl.hidden = true;
     open = false;
+    inBattle = false;
+    if (wasOpen) ctxRef.onClose?.();
   }
 
   return {

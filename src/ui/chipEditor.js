@@ -760,24 +760,40 @@ export function createChipEditor() {
     `;
   }
 
-  function addChipToBot(chipId, targetIdx = selectedSlotIdx) {
+  function addChipToBot(chipId, targetIdx = selectedSlotIdx, insertIdx = null) {
     if (!botRef || combatLocked) return;
     const def = CHIP_CATALOG[chipId];
-    if (!def || !unlockedChips.has(chipId)) return;
+    if (!def) return;
+    if (!unlockedChips.has(chipId)) {
+      saveFlashMsg = `Chip gesperrt (${def.unlock ?? 'Shop'})`;
+      render();
+      return;
+    }
     if (def.category === 'BEDINGUNG') {
       const target = botRef.chipStack[targetIdx] ?? botRef.chipStack[botRef.chipStack.length - 1];
-      if (target) {
-        target.conditions = target.conditions ?? [];
-        if (!target.conditions.includes(chipId)) target.conditions.push(chipId);
+      if (!target) {
+        saveFlashMsg = 'Erst einen Sensor-/Aktion-/Funk-Chip hinzufügen!';
+        render();
+        return;
       }
+      target.conditions = target.conditions ?? [];
+      if (!target.conditions.includes(chipId)) target.conditions.push(chipId);
+      saveFlashMsg = '';
     } else {
-      botRef.chipStack.push({
+      const newSlot = {
         chipId,
         params: getDefaultParams(chipId),
         conditions: [],
         isAceReserve: false,
-      });
-      selectedSlotIdx = botRef.chipStack.length - 1;
+      };
+      if (Number.isInteger(insertIdx) && insertIdx >= 0 && insertIdx <= botRef.chipStack.length) {
+        botRef.chipStack.splice(insertIdx, 0, newSlot);
+        selectedSlotIdx = insertIdx;
+      } else {
+        botRef.chipStack.push(newSlot);
+        selectedSlotIdx = botRef.chipStack.length - 1;
+      }
+      saveFlashMsg = '';
     }
     onChange?.(botRef);
     render();
@@ -933,8 +949,8 @@ export function createChipEditor() {
       const row = e.target.closest?.('[data-slot-idx]');
       if (dragLibChipId) {
         e.preventDefault();
-        const tIdx = row ? parseInt(row.getAttribute('data-slot-idx'), 10) : selectedSlotIdx;
-        addChipToBot(dragLibChipId, tIdx);
+        const rowIdx = row ? parseInt(row.getAttribute('data-slot-idx'), 10) : null;
+        addChipToBot(dragLibChipId, rowIdx ?? selectedSlotIdx, rowIdx);
         dragLibChipId = null;
         return;
       }

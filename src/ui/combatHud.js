@@ -100,6 +100,7 @@ export function createCombatHud() {
     q('tw-btn-devmode')?.addEventListener('click', () => onAction?.('toggleDevMode'));
     q('tw-btn-topdown')?.addEventListener('click', () => onAction?.('toggleTopDown'));
     q('tw-btn-backup')?.addEventListener('click', () => onAction?.('exportBackup'));
+    q('tw-btn-abort-battle')?.addEventListener('click', () => onAction?.('abortBattle'));
     els.btnEjectToggle?.addEventListener('click', () => onAction?.('toggleEjectMode'));
 
     // Direct Reboot button click delegation

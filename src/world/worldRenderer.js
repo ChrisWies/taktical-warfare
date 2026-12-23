@@ -1350,7 +1350,7 @@ export function createWorldRenderer({
 
     const w = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
     const h = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
-    camera = new THREE.PerspectiveCamera(72, Math.max(0.5, w / Math.max(1, h)), 0.1, 160);
+    camera = new THREE.PerspectiveCamera(72, Math.max(0.5, w / Math.max(1, h)), 0.1, 280);
     camera.rotation.order = 'YXZ';
 
     // 3-stage lighting rig (02_SPEC §9)

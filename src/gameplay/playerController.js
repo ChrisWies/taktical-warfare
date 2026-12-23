@@ -537,9 +537,19 @@ export function createPlayerController({
       worldRenderer?.setRicochetPreview?.([]);
     }
 
-    // Position camera (Ego vs Top-Down snippet 16m overhead)
+    // Position camera (Ego vs Top-Down full-arena overview)
     if (topDownActive) {
-      worldRenderer?.setCameraTransform?.(bot.x, 16.0, bot.z + 2.5, 0, -1.4);
+      const arenaW = arena?.width ?? 40;
+      const arenaH = arena?.height ?? 40;
+      const vpW = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+      const vpH = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
+      const aspect = Math.max(0.5, vpW / Math.max(1, vpH));
+      const tanHalfFov = Math.tan((72 * Math.PI) / 360);
+      const margin = 1.15;
+      const hForZ = (arenaH * margin) / (2 * tanHalfFov);
+      const hForX = (arenaW * margin) / (2 * tanHalfFov * aspect);
+      const camY = Math.max(24, hForZ, hForX);
+      worldRenderer?.setCameraTransform?.(arenaW * 0.5, camY, arenaH * 0.5, 0, -Math.PI * 0.5 + 0.001);
     } else {
       worldRenderer?.setCameraTransform?.(eyeOrigin.x, eyeOrigin.y, eyeOrigin.z, yaw, pitch);
     }

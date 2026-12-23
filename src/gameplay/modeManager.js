@@ -676,6 +676,13 @@ export function createModeManager() {
     }
   }
 
+  function abortMatch() {
+    if (!activeSession) return null;
+    activeSession.completed = true;
+    activeSession.outcome = 'ABORTED';
+    return activeSession;
+  }
+
   function dispose() {
     activeSession = null;
   }
@@ -687,6 +694,7 @@ export function createModeManager() {
     importState,
     dispose,
     startMode,
+    abortMatch,
     advanceWave,
     resolveExtractOrPush,
     buildTrainingScenario,

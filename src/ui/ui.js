@@ -1541,7 +1541,7 @@ export function createUiManager() {
               <span class="tw-badge is-info">GEISTER-PING (WELLE)</span>
               <span class="tw-badge is-ok">[F]-UPLINK: 0.0s</span>
             </div>
-            <canvas id="tw-visor-minimap" width="420" height="310" style="border:1px solid rgba(0,216,255,0.4);background:#090d12;width:100%;"></canvas>
+            <canvas id="tw-visor-minimap" width="420" height="310" style="border:1px solid rgba(0,216,255,0.4);background:#090d12;"></canvas>
             <div class="tw-card-desc">LMB: Wegpunkt / SMART_PING · RMB-Ziehen: TACTICAL_SKETCH_PEN (6.0s Allianz-Skizze)</div>
           </div>
         </div>
@@ -2106,7 +2106,8 @@ export function createUiManager() {
           return;
         }
         if (currentLevel === 3) {
-          settingsModal.open('graphics');
+          ctxRef.onPauseSolo?.(true);
+          settingsModal.open('graphics', { inBattle: true });
         }
       }
     });
@@ -2128,6 +2129,12 @@ export function createUiManager() {
         onDownloadBytes: ctx.onDownloadBytes,
         onProfileUpdated: () => renderTopBar(),
         onOpenEmblemBuilder: () => setScreen(2, 'workshop'),
+        onClose: () => {
+          if (currentLevel === 3) ctxRef.onPauseSolo?.(false);
+        },
+        onAbortBattle: () => {
+          ctxRef.onAbortBattle?.();
+        },
         onSettingsChanged: (s) => {
           tooltipManager.setConfig({
             delayMs: s.gameplay?.tooltipDelayMs ?? 300,

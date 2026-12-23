@@ -262,6 +262,23 @@ async function bootstrap() {
     return session;
   }
 
+  let hangarOrbit = false;
+  let matchTimeSec = 0;
+  let soloPaused = false;
+
+  function abortBattle() {
+    soloPaused = false;
+    if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
+    if (typeof document !== 'undefined' && document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    replayRecorder.stopRecording();
+    modeManager.abortMatch();
+    uiManager.setTabVisorOpen(false);
+    uiManager.setScreen(1);
+    uiManager.showRadioLine('Gefecht abgebrochen — zurück im Hangar.');
+  }
+
   combatHud.init({
     statsOpen: false,
     onAction: async (action, payload) => {
@@ -274,6 +291,7 @@ async function bootstrap() {
         possessionController.setEmergencyEject(emergencyEject);
       }
       if (action === 'selectReboot') possessionController.selectRebootTarget(payload, 0);
+      if (action === 'abortBattle') abortBattle();
       if (action === 'exportBackup') {
         const result = await backupVault.createBackup({ compress: true });
         downloadBytes(result.filename, result.bytes);
@@ -281,9 +299,6 @@ async function bootstrap() {
     },
   });
 
-  let hangarOrbit = false;
-  let matchTimeSec = 0;
-  let soloPaused = false;
   uiManager.init({
     state,
     saveManager,
@@ -295,6 +310,7 @@ async function bootstrap() {
     onDownloadBytes: downloadBytes,
     onLoadArena: loadArenaById,
     onStartMode: startModeSession,
+    onAbortBattle: abortBattle,
     onTacticalAction: (action, payload) => {
       if (action === 'goCode') {
         commandPost.triggerGoCode?.(payload?.code ?? 'GO_A');
