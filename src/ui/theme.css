@@ -1,24 +1,36 @@
-/* TACTICAL WARFARE (v1.4-final) — Design System & P3 UI Theme */
-/* Source: docs/specs/05_SPEC_UI_EDITORS_REPLAY.md §1 */
+/* TACTICAL WARFARE (v1.4-final) — Dark-Slate Tactical UI Design System */
+/* Zero external dependencies · 60 FPS GPU-friendly · Pure CSS */
+/* Sources: docs/specs/05_SPEC_UI_EDITORS_REPLAY.md §1 & 01_SPEC_BALANCE_DATA.md §11 */
 
 :root {
+  /* Core Slate Surface & Border Tokens */
   --bg: #0d1117;
   --bg-overlay: rgba(13, 17, 23, 0.88);
+  --bg-deep: #090c10;
   --panel: #161b22;
   --panel-alpha: rgba(22, 27, 34, 0.90);
+  --panel-elevated: #1c222b;
   --border: #30363d;
+  --border-bright: #484f58;
   --text: #e6edf3;
+  --text-strong: #f0f6fc;
   --muted: #8b949e;
 
-  /* Chip & Tactical Semantic Colors */
+  /* Tactical Semantic & Accent Colors */
+  --cyan: #00d8ff;
+  --cyan-soft: rgba(0, 216, 255, 0.14);
+  --cyan-glow: rgba(0, 216, 255, 0.32);
+  --blue-tech: #2979ff;
+  --mark: #ffd600;
+  --mark-soft: rgba(255, 214, 0, 0.14);
+  --neutral: #ff9100;
+
+  /* Chip Category Colors (5 Families) */
   --chip-sensor: #00d8ff;
   --chip-aktion: #00e676;
   --chip-bedingung: #ffc400;
   --chip-funk: #d500f9;
   --chip-fehler: #ff1744;
-  --cyan: #00d8ff;
-  --mark: #ffd600;
-  --neutral: #ff9100;
 
   /* Team / Colorblind-Aware Palette Defaults (STANDARD) */
   --cb-blue: #2979ff;
@@ -29,7 +41,7 @@
 
   --hud-scale: 1;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 [data-colorblind='DEUTERANOPIA'] {
@@ -56,7 +68,9 @@
   --cb-neutral: #ff3d00;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -70,6 +84,25 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom Tactical Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-deep);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--cyan);
 }
 
 #tw-viewport {
@@ -79,14 +112,27 @@ body {
   cursor: crosshair;
 }
 
-/* Tactical Panel with 1px Tech Border & Cyan/Blue Corner Brackets */
+/* ============================================================================
+ * 1. CORE COMPONENT SYSTEM (.tw-panel, .tw-btn-primary, .tw-badge, .tw-stat-bar, .tw-tab-bar)
+ * ============================================================================ */
+
+/* Beveled Tactical Tech-Panel with 1px Slate Border & Cyan/Blue Corner Brackets */
 .tw-panel {
   position: relative;
   background: var(--bg-overlay);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   padding: 12px 14px;
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 28px rgba(0, 0, 0, 0.45);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% 100%,
+    12px 100%,
+    0 calc(100% - 12px)
+  );
 }
 
 .tw-panel::before,
@@ -96,34 +142,82 @@ body {
   width: 12px;
   height: 12px;
   pointer-events: none;
+  z-index: 2;
 }
 
+/* Top-left cyan corner bracket (inside clip-path bounds so never clipped) */
 .tw-panel::before {
-  top: -1px;
-  left: -1px;
+  top: 0;
+  left: 0;
   border-top: 2px solid var(--cyan);
   border-left: 2px solid var(--cyan);
 }
 
+/* Bottom-right tech-blue corner bracket */
 .tw-panel::after {
-  bottom: -1px;
-  right: -1px;
-  border-bottom: 2px solid var(--cb-blue);
-  border-right: 2px solid var(--cb-blue);
+  bottom: 0;
+  right: 0;
+  border-bottom: 2px solid var(--blue-tech);
+  border-right: 2px solid var(--blue-tech);
 }
 
-/* Shared Tactical Controls */
+/* Inner Tech Surface Card */
+.tw-card {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+}
+
+.tw-card.is-clickable {
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+}
+
+.tw-card.is-clickable:hover {
+  border-color: var(--cyan);
+  background: var(--panel-elevated);
+  transform: translateY(-1px);
+}
+
+.tw-card.is-selected {
+  border-color: var(--cyan);
+  background: linear-gradient(180deg, rgba(0, 216, 255, 0.10), rgba(22, 27, 34, 0.96));
+  box-shadow: inset 2px 0 0 var(--cyan), 0 0 16px rgba(0, 216, 255, 0.14);
+}
+
+.tw-card-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+  letter-spacing: 0.03em;
+}
+
+.tw-card-desc {
+  color: var(--muted);
+  line-height: 1.45;
+  font-size: 11px;
+}
+
+/* Controls: Buttons, Selects, Inputs */
 .tw-btn,
 .tw-select,
 .tw-input {
-  background: #0d1117;
+  background: var(--bg-deep);
   color: var(--text);
   border: 1px solid var(--border);
   padding: 6px 10px;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 1.25;
   cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease, background 120ms ease, transform 120ms ease;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease, box-shadow 120ms ease;
 }
 
 .tw-input {
@@ -139,96 +233,196 @@ body {
 
 .tw-btn:hover {
   color: var(--cyan);
+  background: rgba(0, 216, 255, 0.07);
 }
 
+.tw-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Primary Tactical Action Button (with >> Chevron Accent) */
+.tw-btn.tw-btn-primary,
 .tw-btn-primary {
-  background: linear-gradient(135deg, rgba(41, 121, 255, 0.28), rgba(0, 216, 255, 0.16));
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: linear-gradient(135deg, rgba(41, 121, 255, 0.34), rgba(0, 216, 255, 0.20));
   border: 1px solid var(--cyan);
   border-left: 3px solid var(--mark);
-  color: #e6f7ff;
+  color: var(--text-strong);
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 0 14px rgba(0, 216, 255, 0.16);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
 }
 
+.tw-btn-primary::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  background: linear-gradient(225deg, var(--cyan) 50%, transparent 50%);
+  pointer-events: none;
+}
+
+.tw-btn.tw-btn-primary:hover,
 .tw-btn-primary:hover {
-  background: linear-gradient(135deg, var(--cb-blue), var(--cyan));
-  color: #0d1117;
+  background: linear-gradient(135deg, var(--blue-tech), var(--cyan));
+  color: #060a10;
+  border-color: #6ce8ff;
+  box-shadow: 0 0 20px var(--cyan-glow);
 }
 
+.tw-btn.tw-btn-gold,
 .tw-btn-gold {
-  background: rgba(255, 214, 0, 0.14);
+  background: rgba(255, 214, 0, 0.12);
   border: 1px solid var(--mark);
+  border-left: 3px solid var(--mark);
   color: var(--mark);
   font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
+.tw-btn.tw-btn-gold:hover,
 .tw-btn-gold:hover {
   background: var(--mark);
-  color: #0d1117;
+  border-color: var(--mark);
+  color: #090c10;
 }
 
+.tw-btn.tw-btn-danger,
 .tw-btn-danger {
   border-color: var(--chip-fehler);
-  color: var(--chip-fehler);
+  color: #ff6b81;
+  background: rgba(255, 23, 68, 0.08);
 }
 
+.tw-btn.tw-btn-danger:hover,
 .tw-btn-danger:hover {
   background: var(--chip-fehler);
+  border-color: var(--chip-fehler);
   color: #ffffff;
 }
 
+.tw-btn.tw-btn-ok,
 .tw-btn-ok {
   border-color: var(--chip-aktion);
   color: var(--chip-aktion);
+  background: rgba(0, 230, 118, 0.08);
 }
 
+.tw-btn.tw-btn-ok:hover,
 .tw-btn-ok:hover {
   background: var(--chip-aktion);
-  color: #0d1117;
+  border-color: var(--chip-aktion);
+  color: #090c10;
 }
 
+/* Status Badges */
 .tw-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   padding: 2px 7px;
   border: 1px solid var(--border);
-  background: rgba(13, 17, 23, 0.9);
+  background: rgba(9, 12, 16, 0.92);
   font-family: var(--font-mono);
   font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--muted);
+  white-space: nowrap;
 }
 
-.tw-badge.is-info { border-color: var(--chip-sensor); color: var(--chip-sensor); }
-.tw-badge.is-ok { border-color: var(--chip-aktion); color: var(--chip-aktion); }
-.tw-badge.is-warn { border-color: var(--chip-bedingung); color: var(--chip-bedingung); }
-.tw-badge.is-danger { border-color: var(--chip-fehler); color: var(--chip-fehler); }
-.tw-badge.is-radio { border-color: var(--chip-funk); color: var(--chip-funk); }
-.tw-badge.is-mark { border-color: var(--mark); color: var(--mark); background: rgba(255, 214, 0, 0.08); }
+.tw-badge.is-info {
+  border-color: rgba(0, 216, 255, 0.65);
+  color: var(--chip-sensor);
+  background: rgba(0, 216, 255, 0.08);
+}
+
+.tw-badge.is-ok {
+  border-color: rgba(0, 230, 118, 0.65);
+  color: var(--chip-aktion);
+  background: rgba(0, 230, 118, 0.08);
+}
+
+.tw-badge.is-warn {
+  border-color: rgba(255, 196, 0, 0.7);
+  color: var(--chip-bedingung);
+  background: rgba(255, 196, 0, 0.08);
+}
+
+.tw-badge.is-danger {
+  border-color: rgba(255, 23, 68, 0.7);
+  color: #ff5c77;
+  background: rgba(255, 23, 68, 0.10);
+}
+
+.tw-badge.is-radio {
+  border-color: rgba(213, 0, 249, 0.65);
+  color: #ea80fc;
+  background: rgba(213, 0, 249, 0.09);
+}
+
+.tw-badge.is-mark {
+  border-color: rgba(255, 214, 0, 0.75);
+  color: var(--mark);
+  background: rgba(255, 214, 0, 0.10);
+}
 
 /* Segmented Stat Bar ([||||||||||....]) */
 .tw-stat-bar {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 10px;
-  padding: 1px 2px;
-  background: #090c10;
+  height: 12px;
+  padding: 2px 5px;
+  background: var(--bg-deep);
   border: 1px solid var(--border);
+  font-family: var(--font-mono);
+}
+
+.tw-stat-bar::before,
+.tw-stat-bar::after {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.tw-stat-bar::before {
+  content: '[';
+  margin-right: 1px;
+}
+
+.tw-stat-bar::after {
+  content: ']';
+  margin-left: 1px;
 }
 
 .tw-stat-seg {
-  width: 6px;
+  width: 5px;
   height: 6px;
   background: #21262d;
+  flex-shrink: 0;
 }
 
 .tw-stat-seg.is-filled {
   background: var(--cyan);
+  box-shadow: 0 0 4px rgba(0, 216, 255, 0.35);
 }
 
 .tw-stat-seg.is-gold {
   background: var(--mark);
+  box-shadow: 0 0 4px rgba(255, 214, 0, 0.35);
 }
 
 .tw-stat-seg.is-ok {
@@ -239,13 +433,60 @@ body {
   background: var(--chip-fehler);
 }
 
+.tw-stat-seg.is-neutral {
+  background: var(--neutral);
+}
+
+/* Legacy/progress fill child compatibility inside .tw-stat-bar */
+.tw-stat-bar > i {
+  display: block;
+  height: 6px;
+  min-width: 2px;
+}
+
 /* Tactical Tab Bar */
-.tw-tab-bar {
+.tw-tab-bar,
+.tw-tabs {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 8px;
+}
+
+.tw-tab-btn {
+  position: relative;
+  padding: 6px 11px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.tw-tab-btn:hover {
+  border-color: var(--border-bright);
+  color: var(--text);
+}
+
+.tw-tab-btn.is-active {
+  border-color: var(--cyan);
+  border-bottom: 2px solid var(--cyan);
+  color: var(--cyan);
+  background: linear-gradient(180deg, rgba(0, 216, 255, 0.14), rgba(13, 17, 23, 0.96));
+  box-shadow: 0 0 12px rgba(0, 216, 255, 0.14);
+}
+
+.tw-tab-btn.is-gold.is-active {
+  border-color: var(--mark);
+  border-bottom-color: var(--mark);
+  color: var(--mark);
+  background: var(--mark-soft);
 }
 
 .tw-icon {
@@ -257,7 +498,10 @@ body {
   flex-shrink: 0;
 }
 
-/* FPS Counter (Top Right, Default ON) */
+/* ============================================================================
+ * 2. FPS COUNTER & MAIN UI SHELL (TOP BAR)
+ * ============================================================================ */
+
 .tw-fps-counter {
   position: fixed;
   top: 8px;
@@ -266,8 +510,10 @@ body {
   padding: 3px 8px;
   background: var(--panel-alpha);
   border: 1px solid var(--border);
+  border-left: 2px solid var(--chip-aktion);
   font-family: var(--font-mono);
   font-size: 11px;
+  font-weight: 700;
   color: var(--chip-aktion);
   pointer-events: none;
 }
@@ -276,7 +522,6 @@ body {
   display: none;
 }
 
-/* Level 1 & Level 2 Shell */
 .tw-ui-shell {
   position: fixed;
   inset: 0;
@@ -290,44 +535,68 @@ body {
   display: none;
 }
 
+/* Continuous Tactical Top Status Bar */
 .tw-topbar {
   pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
-  padding-right: 92px;
-  background: var(--panel-alpha);
+  gap: 6px;
+  padding: 5px 10px;
+  padding-right: 78px;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
-  border-left: 3px solid var(--mark);
+  border-left: 3px solid var(--cyan);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .tw-topbar-group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
+}
+
+.tw-topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--mark);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+
+.tw-topbar-brand span {
+  color: var(--cyan);
+  font-weight: 600;
+  font-size: 10px;
 }
 
 .tw-callsign-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
-  background: #0d1117;
+  padding: 2px 8px;
+  background: var(--panel);
   border: 1px solid var(--border);
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 11px;
+  transition: border-color 120ms ease;
 }
 
 .tw-callsign-btn:hover {
-  border-color: var(--mark);
+  border-color: var(--cyan);
 }
 
 .tw-emblem-mini {
@@ -337,46 +606,94 @@ body {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--border);
-  background: #0d1117;
+  background: var(--bg-deep);
+  flex-shrink: 0;
 }
 
-/* Level 1 Start Screen */
+.tw-audio-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.tw-audio-mini label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.tw-audio-mini input[type='range'] {
+  width: 32px;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+/* ============================================================================
+ * 3. LEVEL 1 — STARTSCREEN (TRANSPARENT 3D HANGAR, 5 TILES, ONBOARDING, TOOLS)
+ * ============================================================================ */
+
 .tw-start-screen {
   flex: 1;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 20px 24px;
+  padding: 18px 22px;
   pointer-events: none;
+  /* Center & right remain transparent for Live-3D-Hangar visibility */
 }
 
 .tw-start-screen[hidden] {
   display: none;
 }
 
+.tw-start-layout {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
 .tw-start-hero {
   pointer-events: auto;
-  max-width: 440px;
-  background: rgba(13, 17, 23, 0.78);
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--mark);
+  width: 430px;
+  max-width: calc(100vw - 44px);
   padding: 16px 18px;
-  backdrop-filter: blur(4px);
+  transition: opacity 160ms ease;
+}
+
+.tw-start-hero.is-photo-mode {
+  opacity: 0.08;
+}
+
+.tw-start-logo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .tw-start-logo {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 26px;
+  font-size: 24px;
+  font-weight: 800;
   letter-spacing: 0.14em;
-  color: var(--text);
+  color: var(--text-strong);
 }
 
 .tw-start-sub {
   margin: 4px 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--mark);
+  color: var(--cyan);
+  letter-spacing: 0.06em;
 }
 
 .tw-main-nav {
@@ -389,6 +706,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   padding: 10px 12px;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -399,26 +717,108 @@ body {
   letter-spacing: 0.06em;
   cursor: pointer;
   text-align: left;
+  transition: border-color 120ms ease, color 120ms ease, transform 120ms ease, background 120ms ease;
 }
 
 .tw-nav-btn:hover {
-  border-color: var(--mark);
-  color: var(--mark);
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: var(--panel-elevated);
   transform: translateX(3px);
 }
 
 .tw-nav-btn.is-primary {
+  border-color: var(--cyan);
   border-left: 4px solid var(--mark);
-  background: rgba(255, 214, 0, 0.1);
+  background: linear-gradient(90deg, rgba(41, 121, 255, 0.24), rgba(22, 27, 34, 0.94));
 }
 
-.tw-onboarding-bar {
+.tw-nav-btn.is-primary:hover {
+  border-color: var(--mark);
+  color: var(--mark);
+}
+
+.tw-nav-btn-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tw-nav-icon-box {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  color: var(--cyan);
+  flex-shrink: 0;
+}
+
+.tw-nav-btn.is-primary .tw-nav-icon-box {
+  border-color: var(--mark);
+  color: var(--mark);
+}
+
+.tw-nav-sub {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  margin-top: 2px;
+}
+
+.tw-nav-arrow {
+  font-size: 12px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.tw-nav-btn:hover .tw-nav-arrow {
+  color: var(--cyan);
+}
+
+.tw-nav-btn.is-primary .tw-nav-arrow {
+  color: var(--mark);
+}
+
+/* Compact Bootcamp Onboarding Card */
+.tw-onboarding-card {
   margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  background: rgba(22, 27, 34, 0.94);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cyan);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.tw-onboarding-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Hangar Viewport Badge (Right Side, Transparent) */
+.tw-hangar-stage-tag {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
 }
 
 .tw-start-footer {
@@ -431,8 +831,10 @@ body {
 .tw-hangar-caption {
   pointer-events: auto;
   padding: 6px 10px;
-  background: var(--panel-alpha);
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--border);
+  border-left: 2px solid var(--mark);
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--muted);
@@ -442,21 +844,31 @@ body {
   pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
 }
 
-/* Sub-Panels (Kampf-Zentrale, Werkstatt, Editor, Labor, Import/Export) */
+/* ============================================================================
+ * 4. LEVEL 2 — SUB-PANELS, KAMPF-ZENTRALE, PREP, ONLINE-LOBBY & LIGA
+ * ============================================================================ */
+
 .tw-screen-panel {
   pointer-events: auto;
   flex: 1;
-  margin: 12px 16px;
-  padding: 14px 16px;
-  background: var(--panel-alpha);
+  margin: 8px 14px;
+  padding: 10px 14px;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .tw-screen-panel[hidden] {
@@ -465,10 +877,11 @@ body {
 
 .tw-panel-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 8px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
   font-family: var(--font-mono);
 }
@@ -476,32 +889,8 @@ body {
 .tw-panel-title {
   font-size: 14px;
   font-weight: 800;
-  color: var(--mark);
+  color: var(--cyan);
   letter-spacing: 0.08em;
-}
-
-.tw-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
-}
-
-.tw-tab-btn {
-  padding: 5px 10px;
-  background: #0d1117;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.tw-tab-btn.is-active {
-  border-color: var(--mark);
-  color: var(--mark);
-  background: rgba(255, 214, 0, 0.08);
 }
 
 .tw-grid-2 {
@@ -522,38 +911,243 @@ body {
   gap: 10px;
 }
 
-.tw-card {
-  background: #0d1117;
-  border: 1px solid var(--border);
-  padding: 10px 12px;
+.tw-mode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* Pre-Battle-Prep 3 Columns */
+.tw-prep-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.25fr) minmax(270px, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.tw-prep-col {
   display: flex;
   flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+}
+
+.tw-prep-preview-box {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.tw-prep-arena-thumb {
+  width: 88px;
+  height: 64px;
+  border: 1px solid var(--cyan);
+  background: var(--bg-deep);
+  display: block;
+}
+
+.tw-weather-ticker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  padding: 5px 8px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.tw-doctrine-card {
+  padding: 7px 9px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cb-red);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tw-prep-map-wrap {
+  position: relative;
+  border: 1px solid rgba(0, 216, 255, 0.4);
+  background: var(--bg-deep);
+  padding: 5px;
+}
+
+.tw-prep-map-wrap canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 195px;
+}
+
+.tw-prep-map-hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.tw-squad-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--blue-tech);
+}
+
+.tw-squad-card-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tw-unit-thumb {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  color: var(--cyan);
+  flex-shrink: 0;
+}
+
+.tw-checklist-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-deep);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.tw-checklist-item.is-done {
+  border-left: 3px solid var(--chip-aktion);
+  color: var(--text);
+}
+
+/* Online-Lobby & Alliance Slots */
+.tw-hex-projection {
+  width: 100%;
+  max-width: 280px;
+  background: var(--bg-deep);
+  border: 1px solid rgba(0, 216, 255, 0.35);
+  padding: 6px;
+}
+
+.tw-alliance-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--cb-blue);
+}
+
+.tw-alliance-slot.team-red {
+  border-left-color: var(--cb-red);
+}
+
+.tw-alliance-slot.team-gold {
+  border-left-color: var(--cb-gold);
+}
+
+.tw-alliance-slot.is-spectator {
+  border-left-color: var(--muted);
+}
+
+/* League Bracket Tree & Leaderboard Table */
+.tw-bracket-tree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: center;
+}
+
+.tw-bracket-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tw-bracket-stage-lbl {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tw-bracket-match {
+  position: relative;
+  padding: 7px 9px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tw-bracket-match.is-active {
+  border-color: var(--cyan);
+  background: rgba(0, 216, 255, 0.07);
+}
+
+.tw-bracket-match.is-final {
+  border-color: var(--mark);
+  background: rgba(255, 214, 0, 0.08);
+}
+
+.tw-table {
+  width: 100%;
+  border-collapse: collapse;
   font-family: var(--font-mono);
   font-size: 11px;
 }
 
-.tw-card.is-clickable {
-  cursor: pointer;
+.tw-table th,
+.tw-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
 }
 
-.tw-card.is-clickable:hover,
-.tw-card.is-selected {
-  border-color: var(--mark);
+.tw-table th {
+  color: var(--cyan);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  background: var(--bg-deep);
 }
 
-.tw-card-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
+.tw-table tr.is-self td {
+  background: rgba(0, 216, 255, 0.06);
+  color: var(--text-strong);
 }
 
-.tw-card-desc {
-  color: var(--muted);
-  line-height: 1.4;
-}
+/* ============================================================================
+ * 5. CHIP EDITOR, WORKSHOP, SETTINGS, CODEX & EDITORS (COMPATIBILITY PRESERVED)
+ * ============================================================================ */
 
-/* 3-Column Chip Editor */
 .tw-chip-editor {
   display: grid;
   grid-template-columns: 280px 1fr 310px;
@@ -562,7 +1156,7 @@ body {
 }
 
 .tw-chip-col {
-  background: #0d1117;
+  background: var(--bg-deep);
   border: 1px solid var(--border);
   padding: 10px;
   display: flex;
@@ -590,7 +1184,7 @@ body {
 .tw-chip-item[data-cat='AKTION'] { border-left-color: var(--chip-aktion); }
 .tw-chip-item[data-cat='BEDINGUNG'] { border-left-color: var(--chip-bedingung); }
 .tw-chip-item[data-cat='FUNK'] { border-left-color: var(--chip-funk); }
-.tw-chip-item.is-selected { border-color: var(--mark); }
+.tw-chip-item.is-selected { border-color: var(--cyan); }
 
 .tw-chip-tag-cond {
   margin-left: 16px;
@@ -624,292 +1218,6 @@ body {
 .tw-err-shadow { background: #00d8ff; color: #0d1117; }
 .tw-err-unreach { background: #ff1744; color: #ffffff; }
 
-/* In-Game HUD Scaling */
-#tw-hud-root {
-  transform: scale(var(--hud-scale));
-  transform-origin: center center;
-}
-
-/* TAB Visor, Quick Chat, Spickzettel & Modals */
-.tw-visor-overlay,
-.tw-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: rgba(13, 17, 23, 0.78);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  pointer-events: auto;
-}
-
-.tw-visor-overlay[hidden],
-.tw-modal-backdrop[hidden] {
-  display: none;
-}
-
-.tw-modal-box {
-  width: min(920px, 96vw);
-  max-height: 88vh;
-  overflow-y: auto;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-top: 3px solid var(--mark);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.tw-quick-chat {
-  position: fixed;
-  left: 50%;
-  bottom: 92px;
-  transform: translateX(-50%);
-  z-index: 45;
-  width: min(560px, 92vw);
-  background: var(--panel-alpha);
-  border: 1px solid var(--chip-funk);
-  padding: 10px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.tw-quick-chat[hidden] {
-  display: none;
-}
-
-.tw-spickzettel {
-  position: fixed;
-  top: 64px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 46;
-  width: min(460px, 92vw);
-  background: var(--panel-alpha);
-  border: 1px solid var(--chip-sensor);
-  padding: 10px 14px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  pointer-events: auto;
-}
-
-.tw-spickzettel[hidden] {
-  display: none;
-}
-
-/* Single Reused Hover Tooltip DOM Node */
-.tw-tooltip {
-  position: fixed;
-  z-index: 100;
-  max-width: 280px;
-  background: #161b22;
-  border: 1px solid var(--mark);
-  padding: 8px 10px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text);
-  pointer-events: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-}
-
-.tw-tooltip[hidden] {
-  display: none;
-}
-
-.tw-tooltip-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.tw-tooltip-desc {
-  color: var(--muted);
-  margin-bottom: 6px;
-  line-height: 1.35;
-}
-
-.tw-tooltip-stats {
-  color: var(--chip-sensor);
-  font-size: 10px;
-  margin-bottom: 4px;
-}
-
-.tw-tooltip-protip {
-  color: var(--mark);
-  font-size: 10px;
-  border-top: 1px solid var(--border);
-  padding-top: 4px;
-}
-
-/* Level 3 P3 Minimal-HUD additions */
-.tw-hud-metrics {
-  position: fixed;
-  top: 52px;
-  left: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  pointer-events: none;
-}
-
-.tw-hud-env {
-  position: fixed;
-  top: 52px;
-  right: 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  pointer-events: none;
-}
-
-.tw-hud-radio {
-  position: fixed;
-  left: 50%;
-  top: 54px;
-  transform: translateX(-50%);
-  padding: 4px 10px;
-  background: var(--panel-alpha);
-  border: 1px solid var(--chip-funk);
-  color: var(--chip-funk);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  pointer-events: none;
-}
-
-.tw-hud-radio[hidden] {
-  display: none;
-}
-
-/* Editor Grid */
-.tw-editor-layout {
-  display: grid;
-  grid-template-columns: 270px 1fr 290px;
-  gap: 12px;
-  min-height: 460px;
-}
-
-.tw-editor-canvas {
-  background: #090c10;
-  border: 1px solid var(--border);
-  width: 100%;
-  height: 460px;
-  cursor: crosshair;
-}
-
-/* Level 1 Action Tiles (Icon Box + Subtitle) */
-.tw-nav-btn-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.tw-nav-icon-box {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #090c10;
-  border: 1px solid var(--border);
-  color: var(--cyan);
-  flex-shrink: 0;
-}
-
-.tw-nav-btn.is-primary .tw-nav-icon-box {
-  border-color: var(--mark);
-  color: var(--mark);
-}
-
-.tw-nav-sub {
-  display: block;
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--muted);
-  letter-spacing: 0.02em;
-  margin-top: 2px;
-}
-
-/* Level 2: Pre-Battle-Prep, Online-Lobby & Liga */
-.tw-checklist-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  background: #090c10;
-  font-size: 10px;
-}
-
-.tw-checklist-item.is-done {
-  border-left: 3px solid var(--chip-aktion);
-  color: var(--text);
-}
-
-.tw-alliance-slot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 10px;
-  background: #090c10;
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--cb-blue);
-}
-
-.tw-alliance-slot.team-red { border-left-color: var(--cb-red); }
-.tw-alliance-slot.team-gold { border-left-color: var(--cb-gold); }
-
-.tw-bracket-tree {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  align-items: center;
-}
-
-.tw-bracket-col {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.tw-bracket-match {
-  padding: 6px 8px;
-  background: #090c10;
-  border: 1px solid var(--border);
-  font-size: 10px;
-}
-
-.tw-bracket-match.is-active {
-  border-color: var(--cyan);
-}
-
-.tw-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.tw-table th,
-.tw-table td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-}
-
-.tw-table th {
-  color: var(--muted);
-  font-size: 10px;
-}
-
-/* Chip Editor: Overclock Banner, Icon Boxes, PCB Cards & Hologram Box */
 .tw-overclock-banner {
   display: inline-flex;
   align-items: center;
@@ -938,7 +1246,7 @@ body {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--border);
-  background: #090c10;
+  background: var(--bg-deep);
   flex-shrink: 0;
 }
 
@@ -954,8 +1262,8 @@ body {
 }
 
 .tw-pcb-card.is-selected {
-  border-color: var(--mark);
-  box-shadow: inset 0 0 0 1px rgba(255, 214, 0, 0.25);
+  border-color: var(--cyan);
+  box-shadow: inset 0 0 0 1px rgba(0, 216, 255, 0.25);
 }
 
 .tw-pcb-pins {
@@ -998,7 +1306,7 @@ body {
   margin-bottom: 4px;
 }
 
-/* Squad Battleplan Choreographer (3-Column Layout) */
+/* Squad Battleplan Choreographer */
 .tw-bp-layout {
   display: grid;
   grid-template-columns: 270px 1fr 270px;
@@ -1021,16 +1329,16 @@ body {
   flex-direction: column;
   gap: 4px;
   padding: 8px;
-  background: #090c10;
+  background: var(--bg-deep);
   border: 1px solid var(--border);
   border-left: 3px solid var(--cyan);
   cursor: pointer;
 }
 
 .tw-bp-cluster-card.is-selected {
-  border-color: var(--mark);
+  border-color: var(--cyan);
   border-left-color: var(--mark);
-  background: rgba(41, 121, 255, 0.12);
+  background: rgba(41, 121, 255, 0.14);
 }
 
 .tw-bp-timeline {
@@ -1038,11 +1346,26 @@ body {
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  background: #090c10;
+  background: var(--bg-deep);
   border: 1px solid var(--border);
 }
 
-/* Prompt 6: Arena Editor Topbar & Visual Swatches */
+/* Editor Grid */
+.tw-editor-layout {
+  display: grid;
+  grid-template-columns: 270px 1fr 290px;
+  gap: 12px;
+  min-height: 460px;
+}
+
+.tw-editor-canvas {
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  width: 100%;
+  height: 460px;
+  cursor: crosshair;
+}
+
 .tw-editor-topbar-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1075,14 +1398,182 @@ body {
   height: 14px;
   font-size: 10px;
   border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #fff;
+  color: #ffffff;
 }
 
-/* Prompt 6: Minimal-HUD (Round Radar, Live Chip, Funk-Energie, Segmented Squad Strip, Re-Boot) */
-.tw-hud-chip-live {
+/* ============================================================================
+ * 6. LEVEL 3 — IN-GAME HUD, TAB VISOR, QUICK CHAT, MODALS & TOOLTIPS
+ * ============================================================================ */
+
+#tw-hud-root {
+  transform: scale(var(--hud-scale));
+  transform-origin: center center;
+}
+
+.tw-visor-overlay,
+.tw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(13, 17, 23, 0.80);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: auto;
+}
+
+.tw-visor-overlay[hidden],
+.tw-modal-backdrop[hidden] {
+  display: none;
+}
+
+.tw-modal-box {
+  width: min(940px, 96vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--cyan);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.tw-quick-chat {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(580px, 92vw);
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--chip-funk);
+  padding: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.tw-quick-chat[hidden] {
+  display: none;
+}
+
+.tw-spickzettel {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  width: min(480px, 92vw);
+  background: var(--bg-overlay);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--cyan);
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.tw-spickzettel[hidden] {
+  display: none;
+}
+
+/* Single Reused Hover Tooltip DOM Node */
+.tw-tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  background: var(--panel);
+  border: 1px solid var(--cyan);
+  border-left: 3px solid var(--mark);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.tw-tooltip[hidden] {
+  display: none;
+}
+
+.tw-tooltip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.tw-tooltip-desc {
+  color: var(--muted);
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+
+.tw-tooltip-stats {
+  color: var(--chip-sensor);
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+
+.tw-tooltip-protip {
+  color: var(--mark);
+  font-size: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.tw-hud-metrics {
   position: fixed;
   top: 52px;
-  left: 16px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tw-hud-env {
+  position: fixed;
+  top: 52px;
+  right: 172px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tw-hud-radio {
+  position: fixed;
+  left: 50%;
+  top: 54px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--chip-funk);
+  color: var(--chip-funk);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.tw-hud-radio[hidden] {
+  display: none;
+}
+
+.tw-hud-chip-live {
+  position: fixed;
+  top: 84px;
+  left: 12px;
   padding: 6px 10px;
   background: rgba(13, 17, 23, 0.85);
   border: 1px solid rgba(0, 216, 255, 0.45);
@@ -1138,7 +1629,7 @@ body {
   width: 18px;
   height: 18px;
   border: 1px solid var(--border);
-  background: #0d1117;
+  background: var(--bg-deep);
   color: var(--cyan);
   font-size: 11px;
 }
@@ -1206,7 +1697,6 @@ body {
   text-align: left;
 }
 
-/* Prompt 6: TAB-Taktik-Visier */
 .tw-visor-frame {
   max-width: 1120px;
   width: 94vw;
@@ -1255,7 +1745,10 @@ body {
   color: var(--mark);
 }
 
-/* Prompt 6 & 7: Replay Player, X-Ray Inspector, Radar Chart, Chronicle & Trophy Cabinet */
+/* ============================================================================
+ * 7. LAB, REPLAY, RADAR, CHRONICLE, TROPHIES, WORKSHOP, MVP PODIUM
+ * ============================================================================ */
+
 .tw-replay-layout {
   display: grid;
   grid-template-columns: 280px 1fr;
@@ -1276,7 +1769,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 5px 6px;
-  background: #090d12;
+  background: var(--bg-deep);
   border: 1px solid var(--border);
   color: var(--text);
   font-family: var(--font-mono);
@@ -1301,7 +1794,7 @@ body {
 
 .tw-xray-overlay {
   padding: 10px;
-  background: rgba(9, 13, 18, 0.9);
+  background: rgba(9, 13, 18, 0.92);
   border: 1px solid var(--border);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1373,7 +1866,6 @@ body {
   text-shadow: 0 0 10px rgba(0, 216, 255, 0.55);
 }
 
-/* Prompt 7: Workshop Upgrades, Black Market Popup, MVP Podium, Tooltip, DevMode */
 .tw-workshop-grid {
   display: grid;
   grid-template-columns: 300px 1fr;
@@ -1398,7 +1890,7 @@ body {
 }
 
 .tw-bm-modal {
-  border-color: #ffd600;
+  border-color: var(--mark);
   background: rgba(18, 14, 8, 0.96);
 }
 
@@ -1429,14 +1921,9 @@ body {
 }
 
 .tw-mvp-stars {
-  color: #ffd600;
+  color: var(--mark);
   font-family: var(--font-mono);
   font-size: 12px;
-}
-
-.tw-tooltip {
-  max-width: 280px;
-  border: 1px solid var(--cyan);
 }
 
 .tw-dev-botrow {
@@ -1448,7 +1935,8 @@ body {
   padding: 2px 0;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1040px) {
+  .tw-prep-grid,
   .tw-grid-3,
   .tw-chip-editor,
   .tw-editor-layout,
@@ -1461,6 +1949,10 @@ body {
   .tw-bm-grid,
   .tw-mvp-podium-grid,
   .tw-trophy-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tw-grid-2 {
     grid-template-columns: 1fr;
   }
 }
