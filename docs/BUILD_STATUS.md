@@ -29,4 +29,5 @@
 - **P3 (4 PASS)**: `uiEditors.test.js` (4 — Sektor-`2D-BFS`-TÜV, `20x20`–`200x200` Map-TÜV, XXL-Makros + JSON-Roundtrip, 5 Haupt-Buttons/5 Chip-Fehler-Badges/Cluster-Zirkel-Blocker/8-Modul-Contract).
 
 ## Artefakt & Nächste Phase
+- **ZIP**: `TACTICAL_WARFARE_v1.4-p3.zip` (Repo-Root auf `main`, alle Quellen & Startdateien).
 - **P4**: Online-Multiplayer (WebRTC DataChannel, WEGO-Modus), Replay-Recorder & `COOP_REPLAY_REVIEW`, Kampagne & Meta-Fortschritt (`06_SPEC`).
