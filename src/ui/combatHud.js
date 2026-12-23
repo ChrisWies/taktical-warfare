@@ -181,8 +181,20 @@ export function createCombatHud() {
 
     // Live-Chip Indicator (top/mid-left)
     if (els.chipLiveFlow) {
-      const chipLabel = activeBot?.activeChipLabel
-        ?? (activeBot?.chips?.[0] ? `${activeBot.chips[0].condition ?? 'C_IN_RANGE'} -> ${activeBot.chips[0].action ?? 'A_FIRE'}` : 'C_NO_LOS -> A_FLANK');
+      let chipLabel = activeBot?.activeChipLabel || '';
+      if (!chipLabel) {
+        const firstChip = activeBot?.chips?.[0] ?? activeBot?.chipStack?.[0];
+        if (firstChip?.chipId) {
+          const cond = Array.isArray(firstChip.conditions) && firstChip.conditions.length > 0
+            ? `${firstChip.conditions[0]} → `
+            : '';
+          chipLabel = `${cond}${firstChip.chipId}`;
+        } else if (activeBot?.isPlayerControlled) {
+          chipLabel = 'SPIELER-KONTROLLE';
+        } else {
+          chipLabel = 'AUTO: A_MOVE';
+        }
+      }
       els.chipLiveFlow.textContent = `${chipLabel} [AKTIV]`;
     }
 
@@ -194,7 +206,11 @@ export function createCombatHud() {
       els.energyBar.innerHTML = Array.from({ length: 10 }, (_, idx) => `<i class="${idx < activeSegs ? 'is-on' : ''}"></i>`).join('');
     }
 
-    // Round Tactical Radar Minimap (top-right)
+    // Round Tactical Radar Minimap (top-right) & Arena dropdown sync
+    if (els.arenaSelect && ctx.arena?.id && els.arenaSelect.value !== ctx.arena.id) {
+      const hasOpt = Array.from(els.arenaSelect.options ?? []).some((o) => o.value === ctx.arena.id);
+      if (hasOpt) els.arenaSelect.value = ctx.arena.id;
+    }
     if (els.radarCanvas && ctx.arena) {
       hudRadar.setArena(ctx.arena);
       hudRadar.render({ bots: allBots, activeBotId: activeBot?.id ?? '' });
@@ -339,9 +355,11 @@ export function createCombatHud() {
       const fired = weaponStats.shotsFired ?? 0;
       const hit = weaponStats.shotsHit ?? 0;
       const acc = fired > 0 ? ((hit / fired) * 100).toFixed(1) : '0.0';
-      const rows = allBots.map((b) =>
-        `<tr><td>${b.name}</td><td>${b.team.replace('TEAM_', '')}</td><td>${b.chassisId}</td><td>${Math.round(b.hp)}/${b.maxHp}</td><td>${b.activeWeaponId ?? '-'}</td><td>${b.directCommand?.type ?? 'AUTO'}</td></tr>`,
-      ).join('');
+      const rows = allBots.map((b) => {
+        const pos = `${Math.round(b.x ?? 0)},${Math.round(b.z ?? 0)}`;
+        const status = b.directCommand?.type ?? (b.activeChipLabel || (b.isPlayerControlled ? 'SPIELER' : 'AUTO'));
+        return `<tr><td>${b.name}</td><td>${b.team.replace('TEAM_', '')}</td><td>${pos}</td><td>${Math.round(b.hp)}/${b.maxHp}</td><td>${b.activeWeaponId ?? '-'}</td><td>${status}</td></tr>`;
+      }).join('');
       els.statsBody.innerHTML = `
         <div class="tw-sc-grid">
           <div><span>FPS / Frame</span><strong>${fps.toFixed(1)} (${lastFrameMs.toFixed(1)} ms)</strong></div>
@@ -356,7 +374,7 @@ export function createCombatHud() {
           <div><span>WebGL2</span><strong>${renderStats.hasWebGL ? 'AKTIV' : 'FALLBACK'}</strong></div>
         </div>
         <table class="tw-sc-table">
-          <thead><tr><th>Einheit</th><th>Team</th><th>Chassis</th><th>HP</th><th>Waffe</th><th>Befehl</th></tr></thead>
+          <thead><tr><th>Einheit</th><th>Team</th><th>Pos</th><th>HP</th><th>Waffe</th><th>Chip/Befehl</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       `;

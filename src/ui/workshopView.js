@@ -22,6 +22,7 @@ import {
   GADGETS_CATALOG,
   PERF_CONFIG,
   SQUAD_EMBLEM_CATALOG,
+  STARTER_BOTS,
   WEAPONS_REGISTRY,
 } from '../config/balanceConfig.js';
 import {
@@ -58,13 +59,29 @@ export function createWorkshopView() {
     return ctxRef.state?.getSlice?.('meta') ?? {};
   }
 
+  function normalizeWeaponId(wId) {
+    return wId === 'RIFLE' ? 'BURST_RIFLE' : wId;
+  }
+
   function ensureRoster(meta) {
     if (!meta.squadState) return [];
     if (!Array.isArray(meta.squadState.roster) || meta.squadState.roster.length === 0) {
-      meta.squadState.roster = [
-        { id: 'bot_v1_0', name: 'Standard-Scout', chassisId: 'scout', weaponId: 'SMG', weaponLv: 1, version: 'v1.0', veteranStars: 0, hpRatio: 1, chipStack: [], envReflex: 'AUTO_TACTICAL' },
-        { id: 'bot_v1_1', name: 'Jäger-Hunter', chassisId: 'hunter', weaponId: 'RIFLE', weaponLv: 1, version: 'v1.0', veteranStars: 0, hpRatio: 1, chipStack: [], envReflex: 'AUTO_TACTICAL' },
-      ];
+      meta.squadState.roster = STARTER_BOTS.map((tpl, idx) => ({
+        id: `bot_v1_${idx}`,
+        name: tpl.name,
+        chassisId: tpl.chassisId,
+        weaponId: normalizeWeaponId(tpl.weaponId),
+        weaponLv: 1,
+        version: 'v1.0',
+        veteranStars: 0,
+        hpRatio: 1,
+        chipStack: [],
+        envReflex: 'AUTO_TACTICAL',
+      }));
+    } else {
+      for (const b of meta.squadState.roster) {
+        if (b && b.weaponId === 'RIFLE') b.weaponId = 'BURST_RIFLE';
+      }
     }
     return meta.squadState.roster;
   }
@@ -202,7 +219,7 @@ export function createWorkshopView() {
                     <strong>${b.name} (${b.version ?? 'v1.0'})</strong>
                     <span class="tw-badge is-info">${b.chassisId.toUpperCase()} · Lv${b.weaponLv ?? 1}</span>
                   </div>
-                  <div class="tw-card-desc">Waffe: ${b.weaponId} | Sterne: ${'★'.repeat(b.veteranStars ?? 0) || '—'} | Repair: ${Math.round((b.hpRatio ?? 1) * 100)}%</div>
+                  <div class="tw-card-desc">Waffe: ${b.weaponId} | Chips: ${(b.chipStack ?? []).length} | Sterne: ${'★'.repeat(b.veteranStars ?? 0) || '—'} | Repair: ${Math.round((b.hpRatio ?? 1) * 100)}%</div>
                 </div>
               `).join('')}
             </div>

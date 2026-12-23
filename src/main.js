@@ -10,6 +10,7 @@ import {
   PERF_CONFIG,
   STARTER_BOTS,
 } from './config/balanceConfig.js';
+import { getWeapon } from './config/weaponsRegistry.js';
 import { adaptiveSynthScore } from './audio/adaptiveSynthScore.js';
 import { audioEngine } from './audio/audioEngine.js';
 import { assetLoader } from './core/assetLoader.js';
@@ -51,8 +52,61 @@ function downloadBytes(filename, bytes) {
   URL.revokeObjectURL(url);
 }
 
-function createBotEntity({ id, name, chassisId, weaponId, team, ownerSlot, x, z, yaw }) {
+function normalizeWeaponId(wId) {
+  return wId === 'RIFLE' ? 'BURST_RIFLE' : wId;
+}
+
+function cloneChipStack(stack) {
+  if (!Array.isArray(stack)) return [];
+  return stack
+    .filter((slot) => slot && typeof slot === 'object' && slot.chipId)
+    .map((slot) => ({
+      chipId: slot.chipId,
+      prio: Number.isFinite(Number(slot.prio)) ? Number(slot.prio) : 1,
+      params: slot.params && typeof slot.params === 'object' ? { ...slot.params } : {},
+      conditions: Array.isArray(slot.conditions) ? [...slot.conditions] : [],
+      condParams: slot.condParams && typeof slot.condParams === 'object'
+        ? Object.fromEntries(Object.entries(slot.condParams).map(([k, v]) => [k, v && typeof v === 'object' ? { ...v } : v]))
+        : {},
+      isAceReserve: Boolean(slot.isAceReserve),
+      disabled: Boolean(slot.disabled),
+    }));
+}
+
+function computeBotAmmoRatio(bot) {
+  const states = bot?.weaponStates;
+  if (!states || typeof states !== 'object') return 1;
+  const activeId = bot.activeWeaponId;
+  const st = activeId ? states[activeId] : Object.values(states)[0];
+  if (!st) return 1;
+  const wDef = getWeapon(st.id ?? activeId);
+  if (!wDef || wDef.infiniteAmmo || !Number.isFinite(wDef.magSize)) return 1;
+  const mag = Number(st.mag ?? 0);
+  const reserve = Number(st.reserve ?? 0);
+  const totalCur = Math.max(0, mag + (Number.isFinite(reserve) ? reserve : 0));
+  const cap = Math.max(1, wDef.magSize + (Number.isFinite(wDef.maxReserve) ? wDef.maxReserve : 0));
+  return Math.max(0, Math.min(1, totalCur / cap));
+}
+
+function createBotEntity({
+  id,
+  name,
+  chassisId,
+  weaponId,
+  team,
+  ownerSlot,
+  x,
+  z,
+  yaw,
+  chipStack = [],
+  envReflex = 'AUTO_TACTICAL',
+  weaponLv = 1,
+  veteranStars = 0,
+  roe = 'FEUER_FREI',
+}) {
   const stats = CHASSIS_STATS[chassisId] ?? CHASSIS_STATS.hunter;
+  const clonedChips = cloneChipStack(chipStack);
+  const normalizedWeaponId = normalizeWeaponId(weaponId);
   const bot = {
     id,
     name,
@@ -72,6 +126,7 @@ function createBotEntity({ id, name, chassisId, weaponId, team, ownerSlot, x, z,
     fragCount: team === 'TEAM_BLUE' ? 1 : 0,
     aegisShieldActive: chassisId === 'aegis',
     isMoving: false,
+    isPlayerControlled: false,
     walkPhase: 0,
     hitFlashTimer: 0,
     markedTimer: 0,
@@ -81,8 +136,19 @@ function createBotEntity({ id, name, chassisId, weaponId, team, ownerSlot, x, z,
     lastHitAt: -10,
     godMode: false,
     infAmmo: false,
+    chipStack: clonedChips,
+    chips: cloneChipStack(clonedChips),
+    envReflex,
+    weaponLv,
+    veteranStars,
+    roe,
+    ammoRatio: 1,
+    activeChipLabel: '',
   };
-  weaponsSystem.initBotWeapons(bot, weaponId ? [weaponId, ...stats.defaultWeapons.filter((w) => w !== weaponId)] : null);
+  weaponsSystem.initBotWeapons(
+    bot,
+    normalizedWeaponId ? [normalizedWeaponId, ...stats.defaultWeapons.filter((w) => w !== normalizedWeaponId)] : null,
+  );
   return bot;
 }
 
@@ -92,9 +158,49 @@ function spawnMatchEntities(arena, session = null) {
   const domes = [];
   const botMap = new Map();
 
-  const blueTemplates = Array.isArray(session?.playerChassisList) && session.playerChassisList.length > 0
-    ? session.playerChassisList.map((cid, idx) => ({ chassisId: cid, name: `${cid.toUpperCase()} ${idx + 1}`, weaponId: null }))
-    : STARTER_BOTS;
+  const roster = Array.isArray(state.getSlice('meta')?.squadState?.roster)
+    ? state.getSlice('meta').squadState.roster
+    : [];
+
+  let blueTemplates;
+  if (Array.isArray(session?.playerChassisList) && session.playerChassisList.length > 0) {
+    const usedIndices = new Set();
+    blueTemplates = session.playerChassisList.map((cid, idx) => {
+      let rIdx = roster.findIndex((r, i) => !usedIndices.has(i) && r?.chassisId === cid);
+      if (rIdx === -1) rIdx = roster.findIndex((r) => r?.chassisId === cid);
+      if (rIdx !== -1) usedIndices.add(rIdx);
+      const match = rIdx !== -1 ? roster[rIdx] : null;
+      return {
+        chassisId: cid,
+        name: match?.name ?? `${cid.toUpperCase()} ${idx + 1}`,
+        weaponId: normalizeWeaponId(match?.weaponId ?? null),
+        weaponLv: match?.weaponLv ?? 1,
+        veteranStars: match?.veteranStars ?? 0,
+        chipStack: match?.chipStack ?? [],
+        envReflex: match?.envReflex ?? 'AUTO_TACTICAL',
+      };
+    });
+  } else if (roster.length > 0) {
+    blueTemplates = roster.slice(0, 4).map((r) => ({
+      chassisId: r.chassisId,
+      name: r.name,
+      weaponId: normalizeWeaponId(r.weaponId),
+      weaponLv: r.weaponLv ?? 1,
+      veteranStars: r.veteranStars ?? 0,
+      chipStack: r.chipStack ?? [],
+      envReflex: r.envReflex ?? 'AUTO_TACTICAL',
+    }));
+    const presentChassis = new Set(blueTemplates.map((t) => t.chassisId));
+    for (const starter of STARTER_BOTS) {
+      if (blueTemplates.length >= 4) break;
+      if (!presentChassis.has(starter.chassisId)) {
+        blueTemplates.push({ ...starter, chipStack: [], envReflex: 'AUTO_TACTICAL' });
+        presentChassis.add(starter.chassisId);
+      }
+    }
+  } else {
+    blueTemplates = STARTER_BOTS;
+  }
 
   for (let i = 0; i < blueTemplates.length; i += 1) {
     const template = blueTemplates[i];
@@ -113,6 +219,10 @@ function spawnMatchEntities(arena, session = null) {
       x: sp.x,
       z: sp.z,
       yaw: sp.yaw,
+      chipStack: template.chipStack ?? [],
+      envReflex: template.envReflex ?? 'AUTO_TACTICAL',
+      weaponLv: template.weaponLv ?? 1,
+      veteranStars: template.veteranStars ?? 0,
     });
     bots.push(bot);
     botMap.set(bot.id, bot);
@@ -482,10 +592,22 @@ async function bootstrap() {
       startMode: startModeSession,
       modeManager,
       careerManager,
+      botManager,
+      possessionController,
       toggleStats: (flag) => combatHud.toggleStatsConsole(flag),
       toggleDevMode: () => devMode.toggle(),
       selectWeapon: (wId) => playerController.selectWeaponById(wId),
       ui: uiManager,
+      getBots: () => bots.map((b) => ({
+        id: b.id,
+        name: b.name,
+        team: b.team,
+        x: Number((b.x ?? 0).toFixed(2)),
+        z: Number((b.z ?? 0).toFixed(2)),
+        isMoving: Boolean(b.isMoving),
+        chipCount: (b.chips ?? []).length,
+        activeChipLabel: b.activeChipLabel ?? '',
+      })),
       getStats: () => ({
         arenaId: currentArena.id,
         botCount: bots.length,
@@ -553,9 +675,17 @@ async function bootstrap() {
 
       inputRouter.update(simDt);
       environmentSystem.update(simDt, { bots, itemsSystem });
-      possessionController.update(simDt, { arena: currentArena, bots: botMap });
-      playerController.update(simDt, { arena: currentArena, bots, domes });
+
+      const activeBotBeforeTick = possessionController.getActive(0);
+      const activeBotIdBeforeTick = activeBotBeforeTick?.id ?? '';
+      for (const b of bots) {
+        b.isPlayerControlled = b.id === activeBotIdBeforeTick;
+        b.ammoRatio = computeBotAmmoRatio(b);
+      }
+
       botManager.update(simDt, { arena: currentArena, bots, environmentSystem, itemsSystem, weaponsSystem });
+      possessionController.update(simDt, { arena: currentArena, bots: botMap, botManager });
+      playerController.update(simDt, { arena: currentArena, bots, domes });
       sapperSystem.update(simDt, { arena: currentArena, bots, environmentSystem });
       wreckSystem.update(simDt, { arena: currentArena, bots, environmentSystem });
       weaponsSystem.update(simDt, {

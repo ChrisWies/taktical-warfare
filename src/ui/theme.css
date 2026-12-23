@@ -106,9 +106,11 @@ body {
 }
 
 #tw-viewport {
+  position: fixed;
+  inset: 0;
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   cursor: crosshair;
 }
 
@@ -1605,8 +1607,17 @@ body {
  * ============================================================================ */
 
 #tw-hud-root {
+  transform: none;
+}
+
+.tw-hud-bl {
   transform: scale(var(--hud-scale));
-  transform-origin: center center;
+  transform-origin: bottom left;
+}
+
+.tw-hud-br {
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom right;
 }
 
 .tw-visor-overlay,
@@ -1737,28 +1748,32 @@ body {
 
 .tw-hud-metrics {
   position: fixed;
-  top: 52px;
+  top: 54px;
   left: 12px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   pointer-events: none;
+  transform: scale(var(--hud-scale));
+  transform-origin: top left;
 }
 
 .tw-hud-env {
   position: fixed;
-  top: 52px;
+  top: 54px;
   right: 172px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   pointer-events: none;
+  transform: scale(var(--hud-scale));
+  transform-origin: top right;
 }
 
 .tw-hud-radio {
   position: fixed;
   left: 50%;
-  top: 54px;
+  top: 78px;
   transform: translateX(-50%);
   padding: 4px 10px;
   background: var(--bg-overlay);
@@ -1766,6 +1781,7 @@ body {
   color: var(--chip-funk);
   font-family: var(--font-mono);
   font-size: 11px;
+  z-index: 22;
   pointer-events: none;
 }
 
@@ -1775,7 +1791,7 @@ body {
 
 .tw-hud-chip-live {
   position: fixed;
-  top: 84px;
+  top: 82px;
   left: 12px;
   padding: 6px 10px;
   background: rgba(13, 17, 23, 0.85);
@@ -1786,6 +1802,8 @@ body {
   color: var(--text);
   z-index: 20;
   pointer-events: none;
+  transform: scale(var(--hud-scale));
+  transform-origin: top left;
 }
 
 .tw-chip-live-hdr {
@@ -1796,7 +1814,7 @@ body {
 
 .tw-hud-radar-tr {
   position: fixed;
-  top: 52px;
+  top: 54px;
   right: 16px;
   display: flex;
   flex-direction: column;
@@ -1804,6 +1822,8 @@ body {
   gap: 3px;
   z-index: 20;
   pointer-events: none;
+  transform: scale(var(--hud-scale));
+  transform-origin: top right;
 }
 
 .tw-hud-radar-tr canvas {
@@ -1823,6 +1843,7 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
 
 .tw-sq-portrait {
@@ -1831,6 +1852,7 @@ body {
   justify-content: center;
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
   border: 1px solid var(--border);
   background: var(--bg-deep);
   color: var(--cyan);
@@ -2155,6 +2177,30 @@ body {
   font-size: 10px;
   border-bottom: 1px solid rgba(139, 148, 158, 0.2);
   padding: 2px 0;
+}
+
+@media (max-width: 1120px) {
+  .tw-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .tw-toolbar-controls {
+    flex-wrap: wrap;
+  }
+
+  .tw-hud-metrics,
+  .tw-hud-env,
+  .tw-hud-radar-tr {
+    top: 90px;
+  }
+
+  .tw-hud-radio {
+    top: 116px;
+  }
+
+  .tw-hud-chip-live {
+    top: 118px;
+  }
 }
 
 @media (max-width: 1040px) {

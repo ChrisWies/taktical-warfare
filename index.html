@@ -38,9 +38,11 @@
       }
 
       #tw-viewport {
+        position: fixed;
+        inset: 0;
         display: block;
-        width: 100vw;
-        height: 100vh;
+        width: 100%;
+        height: 100%;
         cursor: crosshair;
       }
 
@@ -64,15 +66,15 @@
       /* Top compact tactical toolbar */
       .tw-toolbar {
         position: fixed;
-        top: 10px;
-        left: 12px;
-        right: 12px;
+        top: 8px;
+        left: 10px;
+        right: 10px;
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        padding: 6px 78px 6px 10px;
+        gap: 6px;
+        padding: 5px 74px 5px 10px;
         background: var(--panel);
         border: 1px solid var(--border);
         border-left: 3px solid var(--mark);
@@ -80,10 +82,12 @@
       }
 
       .tw-brand {
-        font-size: 12px;
+        font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.12em;
         color: var(--text);
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .tw-brand span {
@@ -94,9 +98,11 @@
 
       .tw-toolbar-controls {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
+        min-width: 0;
+        overflow-x: auto;
       }
 
       .tw-btn,
@@ -104,9 +110,10 @@
         background: #0d1117;
         color: var(--text);
         border: 1px solid var(--border);
-        padding: 4px 8px;
+        padding: 3px 6px;
         font-family: var(--font-mono);
-        font-size: 11px;
+        font-size: 10.5px;
+        white-space: nowrap;
         cursor: pointer;
       }
 
@@ -252,11 +259,11 @@
       .tw-hud-bl {
         position: fixed;
         left: 12px;
-        bottom: 12px;
+        bottom: 14px;
         display: flex;
         flex-direction: column;
         gap: 6px;
-        width: 340px;
+        width: 320px;
         max-width: calc(50vw - 18px);
       }
 
@@ -305,14 +312,21 @@
         color: var(--text);
       }
 
-      .tw-sq-title { font-weight: 700; }
+      .tw-sq-title {
+        font-weight: 700;
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
 
       /* Bottom Right: Weapon & Items */
       .tw-hud-br {
         position: fixed;
         right: 12px;
-        bottom: 12px;
-        width: 240px;
+        bottom: 14px;
+        width: 236px;
         padding: 8px 10px;
         background: var(--panel);
         border: 1px solid var(--border);

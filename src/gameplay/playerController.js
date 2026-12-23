@@ -22,6 +22,35 @@ const EYE_CROUCH = 0.98;
 const GRAVITY = 18.0;
 const JUMP_VEL = 6.3;
 const PITCH_LIMIT = 1.43;
+const TOPDOWN_WALL_TOP_Y = 3.2;
+
+export function computeTopDownCameraPose({ arenaW = 40, arenaH = 40, vpW = 1280, vpH = 720, fovDeg = 72 } = {}) {
+  const safeVpW = Math.max(1, vpW);
+  const safeVpH = Math.max(1, vpH);
+  const aspect = Math.max(0.5, safeVpW / safeVpH);
+  const tanHalfFov = Math.tan((fovDeg * Math.PI) / 360);
+
+  const topFrac = Math.min(0.22, Math.max(0.11, 86 / safeVpH));
+  const bottomFrac = Math.min(0.16, Math.max(0.08, 60 / safeVpH));
+  const sideFrac = Math.min(0.18, Math.max(0.10, 128 / safeVpW));
+  const usableV = Math.max(0.45, 1 - topFrac - bottomFrac);
+  const usableH = Math.max(0.45, 1 - sideFrac * 2);
+
+  const dForZ = (arenaH * 1.06) / (2 * tanHalfFov * usableV);
+  const dForX = (arenaW * 1.06) / (2 * tanHalfFov * aspect * usableH);
+  const camY = Math.max(28, TOPDOWN_WALL_TOP_Y + Math.max(dForZ, dForX));
+
+  const visHAtWalls = 2 * (camY - TOPDOWN_WALL_TOP_Y) * tanHalfFov;
+  const camZ = arenaH * 0.5 - ((topFrac - bottomFrac) * 0.5) * visHAtWalls;
+
+  return {
+    x: arenaW * 0.5,
+    y: camY,
+    z: camZ,
+    yaw: 0,
+    pitch: -Math.PI * 0.5 + 0.001,
+  };
+}
 
 export function createPlayerController({
   bus = defaultEventBus,
@@ -48,6 +77,15 @@ export function createPlayerController({
   let pointerLocked = false;
   let inputSuppressed = false;
   let topDownActive = false;
+
+  function applyTopDownCamera() {
+    const arenaW = arena?.width ?? 40;
+    const arenaH = arena?.height ?? 40;
+    const vpW = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+    const vpH = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
+    const pose = computeTopDownCameraPose({ arenaW, arenaH, vpW, vpH, fovDeg: 72 });
+    worldRenderer?.setCameraTransform?.(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+  }
   let currentEyeHeight = EYE_STAND;
   let velX = 0;
   let velY = 0;
@@ -421,17 +459,7 @@ export function createPlayerController({
       bot.isMoving = false;
       const eyeOrigin = { x: bot.x, y: (bot.y ?? 0) + currentEyeHeight, z: bot.z };
       if (topDownActive) {
-        const arenaW = arena?.width ?? 40;
-        const arenaH = arena?.height ?? 40;
-        const vpW = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
-        const vpH = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
-        const aspect = Math.max(0.5, vpW / Math.max(1, vpH));
-        const tanHalfFov = Math.tan((72 * Math.PI) / 360);
-        const margin = 1.15;
-        const hForZ = (arenaH * margin) / (2 * tanHalfFov);
-        const hForX = (arenaW * margin) / (2 * tanHalfFov * aspect);
-        const camY = Math.max(24, hForZ, hForX);
-        worldRenderer?.setCameraTransform?.(arenaW * 0.5, camY, arenaH * 0.5, 0, -Math.PI * 0.5 + 0.001);
+        applyTopDownCamera();
       } else {
         worldRenderer?.setCameraTransform?.(eyeOrigin.x, eyeOrigin.y, eyeOrigin.z, yaw, pitch);
       }
@@ -566,17 +594,7 @@ export function createPlayerController({
 
     // Position camera (Ego vs Top-Down full-arena overview)
     if (topDownActive) {
-      const arenaW = arena?.width ?? 40;
-      const arenaH = arena?.height ?? 40;
-      const vpW = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
-      const vpH = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
-      const aspect = Math.max(0.5, vpW / Math.max(1, vpH));
-      const tanHalfFov = Math.tan((72 * Math.PI) / 360);
-      const margin = 1.15;
-      const hForZ = (arenaH * margin) / (2 * tanHalfFov);
-      const hForX = (arenaW * margin) / (2 * tanHalfFov * aspect);
-      const camY = Math.max(24, hForZ, hForX);
-      worldRenderer?.setCameraTransform?.(arenaW * 0.5, camY, arenaH * 0.5, 0, -Math.PI * 0.5 + 0.001);
+      applyTopDownCamera();
     } else {
       worldRenderer?.setCameraTransform?.(eyeOrigin.x, eyeOrigin.y, eyeOrigin.z, yaw, pitch);
     }

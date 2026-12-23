@@ -63,6 +63,7 @@ export function createPossessionController({
   let weapons = null;
   let worldRenderer = null;
   let arena = null;
+  let activeBotManager = null;
   let simTime = 0;
   let emergencyEject = true;
   let killcamEnabled = true;
@@ -375,23 +376,74 @@ export function createPossessionController({
     return Boolean(TILE_PROPERTIES[arena.grid[gz][gx]]?.walkable);
   }
 
-  function stepAutonomousMove(bot, goalX, goalZ, dt) {
+  function isPosWalkable(x, z, r) {
+    return (
+      isCellWalkable(Math.floor(x - r), Math.floor(z - r)) &&
+      isCellWalkable(Math.floor(x + r), Math.floor(z - r)) &&
+      isCellWalkable(Math.floor(x - r), Math.floor(z + r)) &&
+      isCellWalkable(Math.floor(x + r), Math.floor(z + r))
+    );
+  }
+
+  function stepAutonomousMove(bot, goalX, goalZ, dt, speedMult = 1.0, allBots = []) {
     const dx = goalX - bot.x;
     const dz = goalZ - bot.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.35) {
       bot.isMoving = false;
-      return;
+      bot._stuckTimer = 0;
+      return false;
     }
-    const baseSpeed = 4.6 * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0);
+    const baseSpeed = 4.6 * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0) * Math.max(0.2, speedMult);
     const step = Math.min(dist, baseSpeed * dt);
+    const r = Math.min(0.26, (bot.radius ?? 0.35) * 0.72);
+    const startX = bot.x;
+    const startZ = bot.z;
     const nx = bot.x + (dx / dist) * step;
     const nz = bot.z + (dz / dist) * step;
-    if (isCellWalkable(Math.floor(nx), Math.floor(bot.z))) bot.x = nx;
-    if (isCellWalkable(Math.floor(bot.x), Math.floor(nz))) bot.z = nz;
+    if (isPosWalkable(nx, bot.z, r)) bot.x = nx;
+    if (isPosWalkable(bot.x, nz, r)) bot.z = nz;
+
+    // Anti-stuck perpendicular nudge when blocked on corners
+    const moved = Math.hypot(bot.x - startX, bot.z - startZ);
+    if (dist > 0.5 && moved < 0.04) {
+      bot._stuckTimer = (bot._stuckTimer ?? 0) + dt;
+      if (bot._stuckTimer >= 0.55) {
+        const px = -dz / dist;
+        const pz = dx / dist;
+        const sign = ((bot.id?.length ?? 0) + Math.floor(simTime)) % 2 === 0 ? 1 : -1;
+        const dodgeX = bot.x + px * sign * step;
+        const dodgeZ = bot.z + pz * sign * step;
+        if (isPosWalkable(dodgeX, bot.z, r)) bot.x = dodgeX;
+        if (isPosWalkable(bot.x, dodgeZ, r)) bot.z = dodgeZ;
+        bot._stuckTimer = 0.25;
+      }
+    } else {
+      bot._stuckTimer = 0;
+    }
+
+    // Soft separation from nearby living bots (only if walkable)
+    if (Array.isArray(allBots) && allBots.length > 0) {
+      for (const other of allBots) {
+        if (!other || other.id === bot.id || other.hp <= 0) continue;
+        const ox = bot.x - other.x;
+        const oz = bot.z - other.z;
+        const od = Math.hypot(ox, oz);
+        const minDist = ((bot.radius ?? 0.35) + (other.radius ?? 0.35)) * 0.85;
+        if (od > 0.001 && od < minDist) {
+          const push = Math.min(0.18, (minDist - od) * 0.35);
+          const tx = bot.x + (ox / od) * push;
+          const tz = bot.z + (oz / od) * push;
+          if (isPosWalkable(tx, bot.z, r)) bot.x = tx;
+          if (isPosWalkable(bot.x, tz, r)) bot.z = tz;
+        }
+      }
+    }
+
     bot.yaw = Math.atan2(-dx, -dz);
     bot.isMoving = true;
-    bot.walkPhase = (bot.walkPhase ?? 0) + dt * 9.0;
+    bot.walkPhase = (bot.walkPhase ?? 0) + dt * 9.0 * Math.max(0.5, speedMult);
+    return true;
   }
 
   function updateAutonomousBots(dt) {
@@ -449,34 +501,107 @@ export function createPossessionController({
       const leader = getActive(bot.ownerSlot ?? 0);
       const cmd = bot.directCommand;
       const target = bot.aiTargetId ? botsMap.get(bot.aiTargetId) : null;
+      const intent = activeBotManager?.getIntent?.(bot.id) ?? null;
 
       // Priority-5 Retreat check
       if (hasPrio5Emergency(bot) && arena?.startZone) {
-        stepAutonomousMove(bot, arena.startZone.cx, arena.startZone.cz, dt);
+        stepAutonomousMove(bot, arena.startZone.cx, arena.startZone.cz, dt, 1.15, allBots);
       } else if (cmd?.type === 'WAIT') {
         bot.isMoving = false;
       } else if (cmd?.type === 'FOLLOW' && leader) {
         const d = Math.hypot(leader.x - bot.x, leader.z - bot.z);
-        if (d > 5.0) stepAutonomousMove(bot, leader.x, leader.z, dt);
+        if (d > 5.0) stepAutonomousMove(bot, leader.x, leader.z, dt, 1.0, allBots);
         else bot.isMoving = false;
       } else if (cmd?.type === 'RETREAT' && arena?.startZone) {
-        stepAutonomousMove(bot, arena.startZone.cx, arena.startZone.cz, dt);
+        stepAutonomousMove(bot, arena.startZone.cx, arena.startZone.cz, dt, 1.15, allBots);
       } else if (cmd?.type === 'FLANK_LEFT' || cmd?.type === 'FLANK_RIGHT') {
         const ref = target ?? (leader ? { x: leader.x, z: leader.z - 6 } : null);
         if (ref) {
           const sign = cmd.type === 'FLANK_LEFT' ? -1 : 1;
-          stepAutonomousMove(bot, ref.x + sign * 5.0, ref.z, dt);
+          stepAutonomousMove(bot, ref.x + sign * 5.0, ref.z, dt, 1.1, allBots);
         }
       } else if (cmd?.type === 'COVER_ME' && leader) {
         const d = Math.hypot(leader.x - bot.x, leader.z - bot.z);
-        if (d > 4.2) stepAutonomousMove(bot, leader.x + 2.0, leader.z + 1.5, dt);
+        if (d > 4.2) stepAutonomousMove(bot, leader.x + 2.0, leader.z + 1.5, dt, 1.05, allBots);
         else bot.isMoving = false;
+      } else if (intent) {
+        if (intent.seq !== bot._lastIntentSeq) {
+          bot._lastIntentSeq = intent.seq;
+          bot.aiPath = Array.isArray(intent.path) ? intent.path.slice() : [];
+          bot.aiPathIdx = 0;
+        }
+
+        // Non-movement chip actions
+        if (intent.actionCmd === 'A_SHIELD') {
+          bot.aegisShieldActive = true;
+        } else if (intent.actionCmd === 'A_HEAL') {
+          let hurtAlly = null;
+          let bestD = 4.0;
+          for (const ally of allBots) {
+            if (!ally || ally.id === bot.id || ally.team !== bot.team || ally.hp <= 0 || ally.hp >= ally.maxHp) continue;
+            const ad = Math.hypot(ally.x - bot.x, ally.z - bot.z);
+            if (ad <= bestD) {
+              bestD = ad;
+              hurtAlly = ally;
+            }
+          }
+          if (hurtAlly) {
+            hurtAlly.hp = Math.min(hurtAlly.maxHp, hurtAlly.hp + 12 * dt);
+          }
+        } else if (intent.actionCmd === 'A_RESUPPLY_ALLY') {
+          bot._resupplyAccum = (bot._resupplyAccum ?? 0) + dt;
+          if (bot._resupplyAccum >= 2.0) {
+            for (const ally of allBots) {
+              if (!ally || ally.id === bot.id || ally.team !== bot.team || ally.hp <= 0) continue;
+              if (Math.hypot(ally.x - bot.x, ally.z - bot.z) <= 4.0) {
+                const ws = ally.weaponStates?.[ally.activeWeaponId];
+                if (ws && Number.isFinite(ws.reserve)) {
+                  ws.reserve += 15;
+                  bot._resupplyAccum = 0;
+                  break;
+                }
+              }
+            }
+          }
+        } else if (intent.actionCmd === 'F_MARK' && target && target.hp > 0) {
+          target.markedTimer = Math.max(target.markedTimer ?? 0, 5.0);
+        }
+
+        if (intent.holdPosition || intent.actionCmd === 'A_WAIT') {
+          bot.isMoving = false;
+        } else {
+          const speedMult = intent.speedMult ?? 1.0;
+          const path = bot.aiPath;
+          let wp = null;
+          if (Array.isArray(path) && path.length > 0) {
+            while (bot.aiPathIdx < path.length) {
+              const cand = path[bot.aiPathIdx];
+              if (Math.hypot(cand.x - bot.x, cand.z - bot.z) < 0.45) {
+                bot.aiPathIdx += 1;
+              } else {
+                wp = cand;
+                break;
+              }
+            }
+          }
+          if (wp) {
+            stepAutonomousMove(bot, wp.x, wp.z, dt, speedMult, allBots);
+          } else if (Number.isFinite(intent.moveX) && Number.isFinite(intent.moveZ)) {
+            stepAutonomousMove(bot, intent.moveX, intent.moveZ, dt, speedMult, allBots);
+          } else {
+            bot.isMoving = false;
+          }
+        }
+
+        if (bot.goal && Math.hypot(bot.goal.x - bot.x, bot.goal.z - bot.z) < 1.2) {
+          bot.goal = null;
+        }
       } else if (bot.team === 'TEAM_RED') {
-        // Gentle patrol sway for enemy bots so arena feels alive
+        // Gentle patrol sway for enemy bots when no botManager is attached
         if (!bot.homePos) bot.homePos = { x: bot.x, z: bot.z };
         const patrolX = bot.homePos.x + Math.sin(simTime * 0.55 + i) * 2.5;
         if (!target || Math.hypot(target.x - bot.x, target.z - bot.z) > 10) {
-          stepAutonomousMove(bot, patrolX, bot.homePos.z, dt);
+          stepAutonomousMove(bot, patrolX, bot.homePos.z, dt, 1.0, allBots);
         } else {
           bot.isMoving = false;
         }
@@ -484,14 +609,18 @@ export function createPossessionController({
         bot.isMoving = false;
       }
 
-      // Engage visible target with realistic AI cooldown
-      if (target && target.hp > 0 && weapons?.fireWeapon) {
+      // Engage visible target with realistic AI cooldown (skip when retreating or weapons hold)
+      const skipFire = intent?.actionCmd === 'A_RETREAT' || bot.roe === 'NICHT_SCHIESSEN';
+      if (!skipFire && target && target.hp > 0 && weapons?.fireWeapon) {
         const dx = target.x - bot.x;
         const dz = target.z - bot.z;
         bot.yaw = Math.atan2(-dx, -dz);
+        const fireMode = intent?.params?.mode ?? (intent?.fireMode === 'SUPPRESS' ? 'Sperrfeuer' : 'Salve');
+        const cdMin = fireMode === 'Sperrfeuer' ? 0.6 : fireMode === 'Einzelschuss' ? 1.3 : 0.95;
+        const spread = fireMode === 'Sperrfeuer' ? 0.2 : fireMode === 'Einzelschuss' ? 0.08 : 0.14;
         bot.aiFireCd = (bot.aiFireCd ?? 0.9) - dt;
         if (bot.aiFireCd <= 0) {
-          bot.aiFireCd = 0.95 + Math.random() * 0.55;
+          bot.aiFireCd = cdMin + Math.random() * 0.45;
           const dist = Math.hypot(dx, dz) || 1;
           weapons.fireWeapon(
             bot,
@@ -499,7 +628,7 @@ export function createPossessionController({
             { x: dx / dist, y: 0, z: dz / dist },
             {
               bots: allBots,
-              spreadOverride: 0.14,
+              spreadOverride: spread,
               damageMult: bot.team === 'TEAM_RED' ? 0.55 : 0.85,
               onDeath: (dead, killer) => onBotDeath(dead, killer),
               onBotDamaged: (hitBot, dmg) => {
@@ -519,6 +648,7 @@ export function createPossessionController({
     if (ctx.weaponsSystem) weapons = ctx.weaponsSystem;
     if (ctx.worldRenderer) worldRenderer = ctx.worldRenderer;
     if (ctx.arena) arena = ctx.arena;
+    if (ctx.botManager) activeBotManager = ctx.botManager;
     if (typeof ctx.emergencyEject === 'boolean') emergencyEject = ctx.emergencyEject;
     if (typeof ctx.killcamEnabled === 'boolean') killcamEnabled = ctx.killcamEnabled;
     if (typeof ctx.aiEnabled === 'boolean') aiEnabled = ctx.aiEnabled;
@@ -532,6 +662,7 @@ export function createPossessionController({
     simTime += dt;
     if (ctx.arena) arena = ctx.arena;
     if (ctx.bots) setBots(ctx.bots);
+    if (ctx.botManager) activeBotManager = ctx.botManager;
 
     for (const bot of botsMap.values()) {
       bot.simTime = simTime;
@@ -626,6 +757,7 @@ export function createPossessionController({
     weapons = null;
     worldRenderer = null;
     arena = null;
+    activeBotManager = null;
     simTime = 0;
   }
 

@@ -137,6 +137,11 @@ export function createWorldRenderer({
   let shadowsEnabled = USER_SETTINGS_DEFAULTS.graphics.shadows;
   let bloomEnabled = USER_SETTINGS_DEFAULTS.graphics.bloom;
   let screenShakeScale = USER_SETTINGS_DEFAULTS.graphics.screenShake;
+  const NORMAL_FOG_DENSITY = 0.014;
+  const TOPDOWN_FOG_DENSITY = 0.0012;
+  let lastViewportW = 0;
+  let lastViewportH = 0;
+  let lastDpr = 1;
   let topDownMode = false;
   let palette = COLORBLIND_PALETTES.STANDARD;
   let unsubPalette = null;
@@ -494,7 +499,7 @@ export function createWorldRenderer({
 
     const centerX = (x0 + x1) * 0.5;
     const centerZ = (z0 + z1) * 0.5;
-    const radius = Math.hypot((x1 - x0) * 0.5, (z1 - z0) * 0.5, 1.6);
+    const radius = Math.hypot((x1 - x0) * 0.5, (z1 - z0) * 0.5, 1.6) + 1.2;
     chunkRoot.add(group);
     chunks.set(key, {
       cx,
@@ -578,7 +583,7 @@ export function createWorldRenderer({
     }
     const pal = activeAtlas.getSeasonPalette();
     scene.background = new THREE.Color(pal.skyBottom);
-    scene.fog = new THREE.FogExp2(pal.fog, 0.014);
+    scene.fog = new THREE.FogExp2(pal.fog, topDownMode ? TOPDOWN_FOG_DENSITY : NORMAL_FOG_DENSITY);
     if (hemiLight) {
       hemiLight.color.set(pal.skyTop);
       hemiLight.groundColor.set(pal.floor);
@@ -631,6 +636,9 @@ export function createWorldRenderer({
     topDownMode = Boolean(flag);
     for (const chunk of chunks.values()) {
       for (const m of chunk.ceilingMeshes) m.visible = !topDownMode;
+    }
+    if (scene?.fog && 'density' in scene.fog) {
+      scene.fog.density = topDownMode ? TOPDOWN_FOG_DENSITY : NORMAL_FOG_DENSITY;
     }
   }
 
@@ -1269,7 +1277,7 @@ export function createWorldRenderer({
     const camPos = camera.position;
     for (const chunk of chunks.values()) {
       const dist = camPos.distanceTo(chunk.sphere.center);
-      const inRange = dist <= cullDist + chunk.radius;
+      const inRange = topDownMode ? true : dist <= cullDist + chunk.radius;
       const inFrustum = inRange && _frustum.intersectsSphere(chunk.sphere);
       chunk.group.visible = inFrustum;
       if (inFrustum) vis += 1;
@@ -1280,6 +1288,11 @@ export function createWorldRenderer({
 
   function setCameraTransform(x, y, z, yaw, pitch) {
     if (!camera) return;
+    const neededFar = Math.max(320, y * 3.5 + 100);
+    if (camera.far < neededFar) {
+      camera.far = neededFar;
+      camera.updateProjectionMatrix();
+    }
     let sx = 0;
     let sy = 0;
     if (screenShakeTimer > 0) {
@@ -1328,9 +1341,15 @@ export function createWorldRenderer({
     if (!renderer || !camera || !canvasEl) return;
     const w = Math.max(1, canvasEl.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
     const h = Math.max(1, canvasEl.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720));
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
+    renderer.setPixelRatio(Math.min(dpr, preset.maxPixelRatio));
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    lastViewportW = w;
+    lastViewportH = h;
+    lastDpr = dpr;
   }
 
   function init(ctx = {}) {
@@ -1346,7 +1365,7 @@ export function createWorldRenderer({
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color('#141922');
-    scene.fog = new THREE.FogExp2('#0f1620', 0.014);
+    scene.fog = new THREE.FogExp2('#0f1620', NORMAL_FOG_DENSITY);
 
     const w = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
     const h = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
@@ -1380,6 +1399,9 @@ export function createWorldRenderer({
         const dpr = window.devicePixelRatio || 1;
         renderer.setPixelRatio(Math.min(dpr, preset.maxPixelRatio));
         renderer.setSize(w, h, false);
+        lastViewportW = w;
+        lastViewportH = h;
+        lastDpr = dpr;
         hasWebGL = true;
       } catch {
         renderer = null;
@@ -1415,6 +1437,14 @@ export function createWorldRenderer({
 
   function update(dt = 0) {
     if (disposed) return;
+    if (renderer && canvasEl) {
+      const curW = Math.max(1, canvasEl.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : lastViewportW));
+      const curH = Math.max(1, canvasEl.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : lastViewportH));
+      const curDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      if (curW !== lastViewportW || curH !== lastViewportH || curDpr !== lastDpr) {
+        handleResize();
+      }
+    }
     if (screenShakeTimer > 0) {
       screenShakeTimer = Math.max(0, screenShakeTimer - dt);
       if (screenShakeTimer === 0) screenShakeAmp = 0;

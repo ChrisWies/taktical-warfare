@@ -269,22 +269,37 @@ export function findPath2DBFS(grid, width, height, startX, startZ, goalX, goalZ,
 // 62-CHIP EVALUATOR (Prio 5 -> 1, Prio 4.5 Override, 0.6s Hysteresis)
 // =============================================================================
 
-export function evaluateCondition(condId, unit, sensorCtx) {
+export function evaluateCondition(condId, unit, sensorCtx, condParams = null) {
   switch (condId) {
-    case 'C_HP_BELOW':
-      return unit.hpRatio < 0.35;
-    case 'C_HP_ABOVE':
-      return unit.hpRatio >= 0.7;
+    case 'C_HP_BELOW': {
+      const pct = Number(condParams?.thresholdPct);
+      const threshold = Number.isFinite(pct) && pct > 0 ? pct / 100 : 0.35;
+      return unit.hpRatio < threshold;
+    }
+    case 'C_HP_ABOVE': {
+      const pct = Number(condParams?.thresholdPct);
+      const threshold = Number.isFinite(pct) && pct > 0 ? pct / 100 : 0.7;
+      return unit.hpRatio >= threshold;
+    }
     case 'C_NO_LOS':
       return !sensorCtx.hasLos;
     case 'C_HAS_LOS':
       return sensorCtx.hasLos;
-    case 'C_ENEMY_NEAR':
-      return sensorCtx.nearestEnemyDist <= 15.0;
-    case 'C_NO_ENEMY':
-      return sensorCtx.nearestEnemyDist > 25.0;
-    case 'C_AMMO_LOW':
-      return unit.ammoRatio > 0 && unit.ammoRatio <= 0.25;
+    case 'C_ENEMY_NEAR': {
+      const rangeM = Number(condParams?.rangeM);
+      const maxRange = Number.isFinite(rangeM) && rangeM > 0 ? rangeM : 15.0;
+      return sensorCtx.nearestEnemyDist <= maxRange;
+    }
+    case 'C_NO_ENEMY': {
+      const rangeM = Number(condParams?.rangeM);
+      const minRange = Number.isFinite(rangeM) && rangeM > 0 ? rangeM : 25.0;
+      return sensorCtx.nearestEnemyDist > minRange;
+    }
+    case 'C_AMMO_LOW': {
+      const pct = Number(condParams?.thresholdPct);
+      const threshold = Number.isFinite(pct) && pct > 0 ? pct / 100 : 0.25;
+      return unit.ammoRatio > 0 && unit.ammoRatio <= threshold;
+    }
     case 'C_AMMO_EMPTY':
       return unit.ammoRatio <= 0;
     case 'C_TARGET_MARKED':
@@ -293,14 +308,25 @@ export function evaluateCondition(condId, unit, sensorCtx) {
       return Boolean(sensorCtx.allyDownNear);
     case 'C_IN_COVER':
       return Boolean(sensorCtx.inCover);
-    case 'C_UNDER_FIRE':
-      return (sensorCtx.timeSinceHit ?? 99) <= 2.0;
+    case 'C_UNDER_FIRE': {
+      const win = Number(condParams?.windowSec);
+      const maxWin = Number.isFinite(win) && win > 0 ? win : 2.0;
+      return (sensorCtx.timeSinceHit ?? 99) <= maxWin;
+    }
     case 'C_SHIELD_ACTIVE':
       return Boolean(unit.shieldActive || sensorCtx.nearDomeShield);
-    case 'C_LOW_VISIBILITY':
-      return (unit.sightRange ?? 20) < 25.0;
-    case 'C_UNDERGROUND_NEAR':
-      return Boolean(sensorCtx.undergroundNear);
+    case 'C_LOW_VISIBILITY': {
+      const maxSight = Number(condParams?.maxSightM);
+      const limit = Number.isFinite(maxSight) && maxSight > 0 ? maxSight : 25.0;
+      return (unit.sightRange ?? 20) < limit;
+    }
+    case 'C_UNDERGROUND_NEAR': {
+      if (!sensorCtx.undergroundNear) return false;
+      if (sensorCtx.nearestUndergroundDist === undefined) return true;
+      const rangeM = Number(condParams?.rangeM);
+      const maxRange = Number.isFinite(rangeM) && rangeM > 0 ? rangeM : 15.0;
+      return sensorCtx.nearestUndergroundDist <= maxRange;
+    }
     default:
       return true;
   }
@@ -309,6 +335,7 @@ export function evaluateCondition(condId, unit, sensorCtx) {
 export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
   const chips = Array.isArray(unit.chips) ? unit.chips : [];
   const activeChips = [];
+  const sensorsByPrio = new Map();
 
   // Collect regular chips + optional Prio 4.5 Live-Chip-Override
   for (let i = 0; i < chips.length; i += 1) {
@@ -318,12 +345,18 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
     if (c.isAceReserve && ((unit.rank ?? 0) < 3 || unit.leagueMirrored)) continue;
     const def = CHIP_CATALOG[c.chipId];
     if (!def) continue;
-    if (def.category === 'AKTION' || def.category === 'FUNK') {
+    const prio = Number(c.prio ?? def.defaultPrio ?? 1);
+    if (def.category === 'SENSOR') {
+      if (!sensorsByPrio.has(prio)) sensorsByPrio.set(prio, []);
+      sensorsByPrio.get(prio).push({ chipId: c.chipId, params: c.params ?? {} });
+    } else if (def.category === 'AKTION' || def.category === 'FUNK') {
       activeChips.push({
         idx: i,
         chipId: c.chipId,
-        prio: Number(c.prio ?? def.defaultPrio ?? 1),
+        prio,
         conditions: Array.isArray(c.conditions) ? c.conditions : [],
+        params: c.params ?? {},
+        condParams: c.condParams ?? {},
       });
     }
   }
@@ -334,6 +367,8 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
       chipId: unit.overrideChipSlot.chipId,
       prio: 4.5,
       conditions: unit.overrideChipSlot.conditions ?? [],
+      params: unit.overrideChipSlot.params ?? {},
+      condParams: unit.overrideChipSlot.condParams ?? {},
       isOverride: true,
     });
   }
@@ -353,12 +388,22 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
     if (!isChipAllowedForChassis(slot.chipId, unit.chassisId)) {
       continue;
     }
-    const condsOk = slot.conditions.every((condId) => evaluateCondition(condId, unit, sensorCtx));
+    const condsOk = slot.conditions.every((condId) =>
+      evaluateCondition(condId, unit, sensorCtx, slot.condParams?.[condId] ?? null),
+    );
     if (!condsOk) continue;
 
     if (inHysteresis && slot.prio < 5 && slot.chipId !== unit.lastFiredChipId) {
       // Keep previous state during 0.6s hysteresis window
-      chosen = { chipId: unit.lastFiredChipId, idx: unit.lastFiredChipIdx ?? 0, prio: slot.prio, hysteresisHold: true };
+      const prevSlot = activeChips.find((s) => s.chipId === unit.lastFiredChipId);
+      chosen = {
+        chipId: unit.lastFiredChipId,
+        idx: unit.lastFiredChipIdx ?? 0,
+        prio: slot.prio,
+        params: prevSlot?.params ?? {},
+        conditions: prevSlot?.conditions ?? [],
+        hysteresisHold: true,
+      };
       break;
     }
 
@@ -369,9 +414,9 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
   if (!chosen) {
     // Default fallback intent based on ROE / visibility
     if (sensorCtx.hasLos && sensorCtx.nearestEnemyId) {
-      chosen = { chipId: 'A_FIRE', idx: -2, prio: 1 };
+      chosen = { chipId: 'A_FIRE', idx: -2, prio: 1, params: {}, conditions: [] };
     } else {
-      chosen = { chipId: 'A_MOVE', idx: -2, prio: 1 };
+      chosen = { chipId: 'A_MOVE', idx: -2, prio: 1, params: {}, conditions: [] };
     }
     errCode = activeChips.length > 0 ? '?' : 'OK';
   }
@@ -386,6 +431,10 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
     fireMode: unit.roe === 'SPERRFEUER' ? 'SUPPRESS' : 'BURST',
     actionCmd: chosen.chipId,
     radioEvent: chosen.chipId.startsWith('F_') ? chosen.chipId : null,
+    params: chosen.params ?? {},
+    conditions: chosen.conditions ?? [],
+    rowSensors: sensorsByPrio.get(chosen.prio) ?? [],
+    isFallback: chosen.idx === -2,
   };
 }
 
@@ -438,6 +487,7 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typ
           if (path.length > 0) {
             intent.moveX = path[0].x;
             intent.moveZ = path[0].z;
+            intent.path = path.slice(0, 12);
           }
         }
         intents.push(intent);
