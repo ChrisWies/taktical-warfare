@@ -24,6 +24,7 @@ import {
   SQUAD_EMBLEM_CATALOG,
   STARTER_BOTS,
   WEAPONS_REGISTRY,
+  getDefaultChipStack,
 } from '../config/balanceConfig.js';
 import {
   battleplanChoreographer,
@@ -75,12 +76,15 @@ export function createWorkshopView() {
         version: 'v1.0',
         veteranStars: 0,
         hpRatio: 1,
-        chipStack: [],
+        chipStack: getDefaultChipStack(tpl.chassisId),
         envReflex: 'AUTO_TACTICAL',
       }));
     } else {
       for (const b of meta.squadState.roster) {
         if (b && b.weaponId === 'RIFLE') b.weaponId = 'BURST_RIFLE';
+        if (b && !Array.isArray(b.chipStack)) {
+          b.chipStack = getDefaultChipStack(b.chassisId);
+        }
       }
     }
     return meta.squadState.roster;
@@ -472,7 +476,7 @@ export function createWorkshopView() {
                 version: 'v1.0',
                 veteranStars: 0,
                 hpRatio: 1,
-                chipStack: [],
+                chipStack: getDefaultChipStack(unitId),
                 envReflex: 'AUTO_TACTICAL',
               });
             }

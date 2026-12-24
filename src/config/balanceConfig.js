@@ -879,6 +879,175 @@ export const OVERCLOCK_SYNERGIES = Object.freeze({
   }),
 });
 
+function makeDefaultChipEntry(priority, chip, { sensors = [], conditions = [], condParams = {}, params = {} } = {}) {
+  return Object.freeze({
+    priority,
+    chip,
+    sensors: Object.freeze([...sensors]),
+    conditions: Object.freeze([...conditions]),
+    condParams: Object.freeze(
+      Object.fromEntries(Object.entries(condParams).map(([k, v]) => [k, Object.freeze({ ...v })])),
+    ),
+    params: Object.freeze({ ...params }),
+  });
+}
+
+export const DEFAULT_CHIP_CONFIGS = Object.freeze({
+  scout: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'F_MARK', { sensors: ['S_RADAR'], conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 15 } } }),
+    makeDefaultChipEntry(3, 'A_FLANK', { conditions: ['C_NO_LOS', 'C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 15 } } }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_SOUND'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  hunter: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_PEEK', { sensors: ['S_COVER'], conditions: ['C_UNDER_FIRE'] }),
+    makeDefaultChipEntry(3, 'A_FIRE', { sensors: ['S_OPTIMAL_RANGE'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(2, 'A_MOVE', { sensors: ['S_COVER'], conditions: ['C_NO_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  aegis: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 25 } } }),
+    makeDefaultChipEntry(4, 'A_SHIELD', { conditions: ['C_UNDER_FIRE'] }),
+    makeDefaultChipEntry(3, 'A_TAUNT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 12 } } }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_COVER'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  mule: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 35 } } }),
+    makeDefaultChipEntry(4, 'A_RESUPPLY_ALLY', { sensors: ['S_ALLY'], conditions: ['C_NO_ENEMY'] }),
+    makeDefaultChipEntry(3, 'A_RECOVER_CORE', { sensors: ['S_OBJECTIVE'], conditions: ['C_ALLY_DOWN'] }),
+    makeDefaultChipEntry(2, 'F_REQUEST', { sensors: ['S_ALLY'], conditions: ['C_AMMO_LOW'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  mortar: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 10 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(3, 'A_FIRE', { conditions: ['C_TARGET_MARKED'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_OBJECTIVE'], conditions: ['C_NO_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OPTIMAL_RANGE'] }),
+  ]),
+  mine_dog: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 8 } } }),
+    makeDefaultChipEntry(3, 'A_PLACE_MINE', { sensors: ['S_CHOKEPOINT'], conditions: ['C_NO_ENEMY'] }),
+    makeDefaultChipEntry(2, 'A_MOVE', { sensors: ['S_SOUND'], conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 20 } } }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  engi: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_HEAL', { sensors: ['S_ALLY'], conditions: ['C_NO_ENEMY'] }),
+    makeDefaultChipEntry(3, 'A_RECOVER_CORE', { sensors: ['S_OBJECTIVE'], conditions: ['C_ALLY_DOWN'] }),
+    makeDefaultChipEntry(2, 'A_TOW_OR_ESCORT', { sensors: ['S_ALLY'], conditions: ['C_HP_ABOVE'], condParams: { C_HP_ABOVE: { thresholdPct: 40 } } }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  leech: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_COVER', { sensors: ['S_SUPPRESSED'], conditions: ['C_UNDER_FIRE', 'C_NO_LOS'] }),
+    makeDefaultChipEntry(3, 'A_FIRE', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 12 } } }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_THREAT'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  spotter_drone: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 35 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 12 } } }),
+    makeDefaultChipEntry(3, 'F_MARK', { sensors: ['S_RADAR'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(2, 'A_MOVE', { sensors: ['S_DANGER_ZONE'], conditions: ['C_NO_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  interceptor_drone: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_FIRE', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 15 } } }),
+    makeDefaultChipEntry(3, 'A_FIRE', { sensors: ['S_CROWD_COUNT'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_THREAT'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  ghost: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 10 } } }),
+    makeDefaultChipEntry(3, 'A_FIRE', { sensors: ['S_OPTIMAL_RANGE'], conditions: ['C_TARGET_MARKED'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_OPTIMAL_RANGE'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_COVER'] }),
+  ]),
+  awacs_rover: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 35 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 12 } } }),
+    makeDefaultChipEntry(3, 'F_MARK', { sensors: ['S_RADAR'], conditions: ['C_NO_ENEMY'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_THREAT'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  juggernaut: Object.freeze([
+    makeDefaultChipEntry(5, 'A_OVERLOAD', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 20 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 40 } } }),
+    makeDefaultChipEntry(3, 'A_GROUND_SLAM', { conditions: ['C_UNDERGROUND_NEAR'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_COVER'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  heavy_mortar_walker: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 10 } } }),
+    makeDefaultChipEntry(3, 'A_FIRE', { conditions: ['C_TARGET_MARKED'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_OBJECTIVE'], conditions: ['C_NO_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OPTIMAL_RANGE'] }),
+  ]),
+  light_apc: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),
+    makeDefaultChipEntry(4, 'A_SMOKE_COVER', { conditions: ['C_UNDER_FIRE'] }),
+    makeDefaultChipEntry(3, 'A_TOW_ALLY', { sensors: ['S_ALLY'], conditions: ['C_ALLY_DOWN'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { conditions: ['C_ENEMY_NEAR'], condParams: { C_ENEMY_NEAR: { rangeM: 18 } } }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  siege_tank: Object.freeze([
+    makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 25 } } }),
+    makeDefaultChipEntry(4, 'A_GROUND_SLAM', { conditions: ['C_UNDERGROUND_NEAR'] }),
+    makeDefaultChipEntry(3, 'A_TOW_ALLY', { sensors: ['S_ALLY'], conditions: ['C_NO_ENEMY'] }),
+    makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_OBJECTIVE'], conditions: ['C_HAS_LOS'] }),
+    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+  mole_sapper: Object.freeze([
+    makeDefaultChipEntry(5, 'A_SAPPER_DETONATE', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 25 } } }),
+    makeDefaultChipEntry(4, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 40 } } }),
+    makeDefaultChipEntry(3, 'A_BURROW_MINE', { conditions: ['C_UNDERGROUND_NEAR'] }),
+    makeDefaultChipEntry(2, 'A_BURROW', { sensors: ['S_OBJECTIVE'], conditions: ['C_NO_LOS'] }),
+    makeDefaultChipEntry(1, 'A_PLANT_C4', { sensors: ['S_OBJECTIVE'] }),
+  ]),
+});
+
+export function getDefaultChipStack(botType) {
+  const config = DEFAULT_CHIP_CONFIGS[botType];
+  if (!Array.isArray(config)) {
+    console.warn(`[DEFAULT_CHIP_CONFIGS] Unknown botType "${botType}", falling back to empty chip stack.`);
+    return [];
+  }
+  const stack = [];
+  for (const entry of config) {
+    for (const sensorId of entry.sensors ?? []) {
+      stack.push({
+        chipId: sensorId,
+        prio: entry.priority,
+        params: {},
+        conditions: [],
+        condParams: {},
+        isAceReserve: false,
+        disabled: false,
+      });
+    }
+    stack.push({
+      chipId: entry.chip,
+      prio: entry.priority,
+      params: { ...(entry.params ?? {}) },
+      conditions: [...(entry.conditions ?? [])],
+      condParams: Object.fromEntries(
+        Object.entries(entry.condParams ?? {}).map(([k, v]) => [k, { ...v }]),
+      ),
+      isAceReserve: false,
+      disabled: false,
+    });
+  }
+  return stack;
+}
+
 export const ENV_REFLEX_MODES = Object.freeze({
   AUTO_TACTICAL: Object.freeze({ id: 'AUTO_TACTICAL', chipCost: 0, label: 'Auto-Taktisch' }),
   AGGRESSIVE_LIGHTS: Object.freeze({ id: 'AGGRESSIVE_LIGHTS', chipCost: 0, label: 'Scheinwerfer immer an' }),

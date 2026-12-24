@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CHIP_IDS } from '../src/config/balanceConfig.js';
+import {
+  CHASSIS_IDS,
+  CHIP_CATALOG,
+  CHIP_IDS,
+  DEFAULT_CHIP_CONFIGS,
+  getDefaultChipStack,
+} from '../src/config/balanceConfig.js';
 import {
   buildSectorGraph,
   checkOverclockSynergy,
@@ -141,4 +147,54 @@ test('BotManager runs staggered 4-group AI, sync fallback for >=30 units, Multi-
   assert.equal(bm.isSlotDisconnected(1), false);
 
   bm.dispose();
+});
+
+test('DEFAULT_CHIP_CONFIGS covers all 17 chassis with valid Prio 5->1 chips, class rules, and fallback', () => {
+  assert.equal(Object.keys(DEFAULT_CHIP_CONFIGS).length, CHASSIS_IDS.length);
+
+  for (const chassisId of CHASSIS_IDS) {
+    const cfg = DEFAULT_CHIP_CONFIGS[chassisId];
+    assert.ok(Array.isArray(cfg) && cfg.length === 5, `${chassisId} should have 5 priority entries`);
+    assert.deepEqual(cfg.map((e) => e.priority), [5, 4, 3, 2, 1], `${chassisId} priorities should be 5..1`);
+
+    for (const entry of cfg) {
+      assert.ok(CHIP_CATALOG[entry.chip], `Unknown chip ${entry.chip} for ${chassisId}`);
+      assert.equal(isChipAllowedForChassis(entry.chip, chassisId), true, `${entry.chip} not allowed on ${chassisId}`);
+      for (const sId of entry.sensors ?? []) {
+        assert.equal(CHIP_CATALOG[sId]?.category, 'SENSOR', `${sId} is not a SENSOR`);
+      }
+      for (const cId of entry.conditions ?? []) {
+        assert.equal(CHIP_CATALOG[cId]?.category, 'BEDINGUNG', `${cId} is not a BEDINGUNG`);
+      }
+    }
+
+    const stack = getDefaultChipStack(chassisId);
+    assert.ok(stack.length >= 5, `${chassisId} stack should have >= 5 entries`);
+  }
+
+  // Fallback for unknown bot type
+  assert.deepEqual(getDefaultChipStack('unknown_chassis_xyz'), []);
+
+  // Behavioral check on scout default stack: Prio 5 -> 1 evaluation
+  const scoutBase = { id: 'sc_1', chassisId: 'scout', chips: getDefaultChipStack('scout'), ammoRatio: 1 };
+  // 1. Low HP -> Prio 5 A_RETREAT
+  assert.equal(
+    evaluateUnitChips({ ...scoutBase, hpRatio: 0.2 }, { hasLos: true, nearestEnemyDist: 10, nearestEnemyId: 'e1' }, 1.0).chipFiredId,
+    'A_RETREAT',
+  );
+  // 2. Healthy + enemy near -> Prio 4 F_MARK
+  assert.equal(
+    evaluateUnitChips({ ...scoutBase, hpRatio: 0.9 }, { hasLos: false, nearestEnemyDist: 12, nearestEnemyId: 'e1' }, 1.0).chipFiredId,
+    'F_MARK',
+  );
+  // 3. Healthy + no enemy near + LOS -> Prio 2 A_FIRE
+  assert.equal(
+    evaluateUnitChips({ ...scoutBase, hpRatio: 0.9 }, { hasLos: true, nearestEnemyDist: 25, nearestEnemyId: 'e1' }, 1.0).chipFiredId,
+    'A_FIRE',
+  );
+  // 4. Healthy + no enemy near + no LOS -> Prio 1 A_MOVE
+  assert.equal(
+    evaluateUnitChips({ ...scoutBase, hpRatio: 0.9 }, { hasLos: false, nearestEnemyDist: 30, nearestEnemyId: 'e1' }, 1.0).chipFiredId,
+    'A_MOVE',
+  );
 });

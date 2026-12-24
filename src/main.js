@@ -10,6 +10,7 @@ import {
   PERF_CONFIG,
   STARTER_BOTS,
   TEST_STARTING_SCRAP,
+  getDefaultChipStack,
 } from './config/balanceConfig.js';
 import { getWeapon } from './config/weaponsRegistry.js';
 import { adaptiveSynthScore } from './audio/adaptiveSynthScore.js';
@@ -186,7 +187,7 @@ function spawnMatchEntities(arena, session = null) {
         weaponId: normalizeWeaponId(match?.weaponId ?? null),
         weaponLv: match?.weaponLv ?? 1,
         veteranStars: match?.veteranStars ?? 0,
-        chipStack: match?.chipStack ?? [],
+        chipStack: Array.isArray(match?.chipStack) && match.chipStack.length > 0 ? match.chipStack : getDefaultChipStack(cid),
         envReflex: match?.envReflex ?? 'AUTO_TACTICAL',
       };
     });
@@ -197,19 +198,23 @@ function spawnMatchEntities(arena, session = null) {
       weaponId: normalizeWeaponId(r.weaponId),
       weaponLv: r.weaponLv ?? 1,
       veteranStars: r.veteranStars ?? 0,
-      chipStack: r.chipStack ?? [],
+      chipStack: Array.isArray(r.chipStack) && r.chipStack.length > 0 ? r.chipStack : getDefaultChipStack(r.chassisId),
       envReflex: r.envReflex ?? 'AUTO_TACTICAL',
     }));
     const presentChassis = new Set(blueTemplates.map((t) => t.chassisId));
     for (const starter of STARTER_BOTS) {
       if (blueTemplates.length >= 5) break;
       if (!presentChassis.has(starter.chassisId)) {
-        blueTemplates.push({ ...starter, chipStack: [], envReflex: 'AUTO_TACTICAL' });
+        blueTemplates.push({ ...starter, chipStack: getDefaultChipStack(starter.chassisId), envReflex: 'AUTO_TACTICAL' });
         presentChassis.add(starter.chassisId);
       }
     }
   } else {
-    blueTemplates = STARTER_BOTS;
+    blueTemplates = STARTER_BOTS.map((s) => ({
+      ...s,
+      chipStack: getDefaultChipStack(s.chassisId),
+      envReflex: 'AUTO_TACTICAL',
+    }));
   }
 
   const reachable = computeReachableMask(arena);
@@ -276,6 +281,7 @@ function spawnMatchEntities(arena, session = null) {
       x: pos.x,
       z: pos.z,
       yaw: sp.yaw ?? Math.PI,
+      chipStack: getDefaultChipStack(sp.chassisId),
     });
     bots.push(bot);
     botMap.set(bot.id, bot);
@@ -570,6 +576,7 @@ async function bootstrap() {
       x: pos.x,
       z: pos.z,
       yaw: isBlue ? 0 : Math.PI,
+      chipStack: getDefaultChipStack(resolvedChassis),
     });
     if (isBlue) {
       bot.godMode = Boolean(cheats.godMode);
