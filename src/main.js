@@ -9,6 +9,7 @@ import {
   CHASSIS_STATS,
   PERF_CONFIG,
   STARTER_BOTS,
+  TEST_STARTING_SCRAP,
 } from './config/balanceConfig.js';
 import { getWeapon } from './config/weaponsRegistry.js';
 import { adaptiveSynthScore } from './audio/adaptiveSynthScore.js';
@@ -189,7 +190,7 @@ function spawnMatchEntities(arena, session = null) {
       };
     });
   } else if (roster.length > 0) {
-    blueTemplates = roster.slice(0, 4).map((r) => ({
+    blueTemplates = roster.slice(0, 5).map((r) => ({
       chassisId: r.chassisId,
       name: r.name,
       weaponId: normalizeWeaponId(r.weaponId),
@@ -200,7 +201,7 @@ function spawnMatchEntities(arena, session = null) {
     }));
     const presentChassis = new Set(blueTemplates.map((t) => t.chassisId));
     for (const starter of STARTER_BOTS) {
-      if (blueTemplates.length >= 4) break;
+      if (blueTemplates.length >= 5) break;
       if (!presentChassis.has(starter.chassisId)) {
         blueTemplates.push({ ...starter, chipStack: [], envReflex: 'AUTO_TACTICAL' });
         presentChassis.add(starter.chassisId);
@@ -291,6 +292,10 @@ async function bootstrap() {
   eventBus.init();
   saveManager.init();
   const profile = await saveManager.loadProfile();
+  // TODO: TEST_OVERRIDE - vor Release zurücksetzen
+  if (profile?.squadState && (Number(profile.squadState.scrap) || 0) < TEST_STARTING_SCRAP) {
+    profile.squadState.scrap = TEST_STARTING_SCRAP;
+  }
 
   state.init({ eventBus, meta: profile });
   state.updateSlice('app', { screen: 'P1_COMBAT', phaseLabel: 'P1' }, 'bootstrap');
@@ -439,10 +444,11 @@ async function bootstrap() {
   function syncCombatInputState() {
     const modalOpen = Boolean(uiManager.hasBlockingModalOpen?.());
     const testPanelOpen = Boolean(arenaTestPanel.isOpen?.());
+    const weaponWheelOpen = Boolean(combatHud.isWeaponWheelOpen?.());
     const rebooting = possessionController.getSlotState?.(0)?.phase === 'REBOOTING';
     const visorOpen = Boolean(commandPost.isTabVisorOpen?.());
     const inCombat = uiManager.getCurrentLevel?.() === 3;
-    const combatActive = inCombat && !modalOpen && !soloPaused && !testPanelOpen && !rebooting;
+    const combatActive = inCombat && !modalOpen && !soloPaused && !testPanelOpen && !weaponWheelOpen && !rebooting;
     inputRouter.setActiveContext(visorOpen ? 'TAB_VISOR' : combatActive ? 'EGO' : 'MENU');
     playerController.setInputSuppressed(!combatActive);
     audioEngine.setMusicContext?.(inCombat ? 'combat' : 'menu');
@@ -703,6 +709,29 @@ async function bootstrap() {
       }
       if (action === 'selectReboot') possessionController.selectRebootTarget(payload, 0);
       if (action === 'abortBattle') abortBattle();
+      if (action === 'weaponWheelToggled') syncCombatInputState();
+      if (action === 'envSetTime') environmentSystem.setTimeOfDay(payload);
+      if (action === 'envToggleTimeFlow') {
+        const curPreset = environmentSystem.exportState?.()?.timeFlowPreset ?? 'STATIC';
+        environmentSystem.setTimeFlowPreset(curPreset === 'STATIC' ? 'TACTICAL_CYCLE' : 'STATIC');
+      }
+      if (action === 'envSetSeason') environmentSystem.setSeason(payload);
+      if (action === 'envSetWeather') environmentSystem.setWeather(payload);
+      if (action === 'envSetWind') {
+        const curWind = environmentSystem.getWindVec();
+        environmentSystem.setWindVec(curWind.angleRad ?? 0.3, payload, curWind.dynamic);
+      }
+      if (action === 'envTriggerEvent') {
+        const active = possessionController.getActive(0);
+        const dPos = playerController.isDroneMode() ? playerController.getDronePos() : null;
+        const tx = dPos?.x ?? active?.x ?? (currentArena.width * 0.5);
+        const tz = dPos?.z ?? active?.z ?? (currentArena.height * 0.5);
+        if (payload === 'EARTHQUAKE' || payload === 'GROUND_SURGE') {
+          environmentSystem.triggerGroundEvent(payload, { x: tx, z: tz });
+        } else {
+          environmentSystem.triggerAirEvent(payload, { x: tx, z: tz });
+        }
+      }
       if (action === 'exportBackup') {
         const result = await backupVault.createBackup({ compress: true });
         downloadBytes(result.filename, result.bytes);
@@ -995,6 +1024,10 @@ async function bootstrap() {
       const weaponInfo = activeBot ? weaponsSystem.resolveActiveWeaponDef(activeBot) : null;
       const weaponStats = weaponsSystem.getStats();
       const energyNow = commandPost.getCommandEnergy?.() ?? 85;
+      const isTestMode = modeManager.getActiveSession()?.mode === 'test_mode';
+      const dronePose = playerController.isDroneMode()
+        ? { ...playerController.getDronePos(), yaw: playerController.exportState().yaw }
+        : null;
       combatHud.update(dt, {
         arena: currentArena,
         activeBot,
@@ -1010,6 +1043,9 @@ async function bootstrap() {
         cheats: playerController.getCheats(),
         emergencyEject,
         funkEnergy: energyNow,
+        isTestMode,
+        dronePose,
+        envState: isTestMode ? environmentSystem.exportState() : null,
       });
 
       uiManager.update(dt, {

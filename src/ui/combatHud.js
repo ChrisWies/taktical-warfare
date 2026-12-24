@@ -9,6 +9,7 @@
 
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
+import { TILE } from '../world/arenaRegistry.js';
 import { createMinimap } from './minimap.js';
 
 function renderSegmentedBar(pct, total = 12) {
@@ -25,9 +26,26 @@ function getChassisBadge(chassisId = 'scout') {
   return '▣';
 }
 
+function formatClockHHMM(hourVal = 12) {
+  const hNorm = ((Number(hourVal) % 24) + 24) % 24;
+  let hh = Math.floor(hNorm);
+  let mm = Math.round((hNorm - hh) * 60);
+  if (mm >= 60) {
+    mm = 0;
+    hh = (hh + 1) % 24;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
 export function createCombatHud() {
   let rootEl = null;
   let statsOpen = false;
+  let weaponWheelOpen = false;
+  let envLeftCollapsed = false;
+  let envRightCollapsed = false;
+  let timeSliderDragging = false;
+  let windSliderDragging = false;
+  let lastCtx = {};
   let refreshAccum = 0;
   let fpsSamples = 0;
   let fpsTime = 0;
@@ -35,6 +53,7 @@ export function createCombatHud() {
   let lastFrameMs = 0;
   let onAction = null;
   let keyListener = null;
+  let mouseListener = null;
   const hudRadar = createMinimap();
 
   // Cached element references
@@ -83,6 +102,208 @@ export function createCombatHud() {
     els.btnCommander = q('tw-btn-commander-mode');
     els.commanderLabel = q('tw-commander-mode-label');
 
+    // 1. Left-align ammo box (tw-hud-br), add #FF3D00 ammo bar & contextual pedestal hint
+    els.hudBr = rootEl.querySelector('.tw-hud-br');
+    if (els.hudBr) {
+      els.hudBr.style.textAlign = 'left';
+      if (els.weaponAmmo && !q('tw-ammo-bar')) {
+        const bar = document.createElement('div');
+        bar.id = 'tw-ammo-bar';
+        bar.style.cssText = 'width:100%;height:5px;background:rgba(255,255,255,0.14);border-radius:2px;overflow:hidden;margin:3px 0 6px;';
+        const fill = document.createElement('div');
+        fill.id = 'tw-ammo-fill';
+        fill.style.cssText = 'width:100%;height:100%;background:#FF3D00;transition:width 0.1s linear;';
+        bar.appendChild(fill);
+        els.weaponAmmo.insertAdjacentElement('afterend', bar);
+        els.ammoBar = bar;
+        els.ammoFill = fill;
+      }
+      if (!q('tw-btn-weapon-wheel')) {
+        const btn = document.createElement('button');
+        btn.id = 'tw-btn-weapon-wheel';
+        btn.type = 'button';
+        btn.className = 'tw-btn';
+        btn.hidden = true;
+        btn.textContent = '[B] Waffen';
+        btn.style.cssText = 'float:right;padding:2px 6px;font-size:10px;line-height:1.2;';
+        btn.addEventListener('click', () => toggleWeaponWheel());
+        els.hudBr.insertBefore(btn, els.hudBr.firstChild);
+        els.btnWeaponWheel = btn;
+      }
+      const metaRow = els.hudBr.querySelector('.tw-wpn-meta');
+      if (metaRow && !q('tw-pedestal-hint')) {
+        const spans = Array.from(metaRow.querySelectorAll('span'));
+        const pedSpan = spans.find((sp) => /pedestal/i.test(sp.textContent || ''));
+        if (pedSpan) {
+          const prev = pedSpan.previousSibling;
+          if (prev && prev.nodeType === 3 && prev.textContent.includes('·')) {
+            prev.textContent = prev.textContent.replace(/\s*·\s*$/, '');
+          }
+          pedSpan.id = 'tw-pedestal-hint';
+          pedSpan.textContent = ' · [E] Pedestal';
+          pedSpan.hidden = true;
+          els.pedestalHint = pedSpan;
+        }
+      }
+    }
+
+    // 2. Compact Weapon Selection Wheel / Overlay (B or Middle-Click, plus HUD button in test mode)
+    if (!q('tw-weapon-wheel')) {
+      const wheel = document.createElement('div');
+      wheel.id = 'tw-weapon-wheel';
+      wheel.hidden = true;
+      wheel.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(9,14,22,0.52);pointer-events:auto;z-index:35;';
+      wheel.innerHTML = `
+        <div style="width:420px;max-width:calc(100vw - 24px);background:rgba(13,17,23,0.96);border:1px solid #00d8ff;border-radius:6px;padding:10px 12px;box-shadow:0 8px 32px rgba(0,0,0,0.65);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="color:#00d8ff;font-size:12px;letter-spacing:0.6px;">WAFFEN-AUSWAHL [B / MITTELKLICK]</strong>
+            <button type="button" class="tw-btn" id="tw-wheel-close" style="padding:2px 8px;font-size:11px;">✕</button>
+          </div>
+          <div id="tw-weapon-wheel-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:55vh;overflow-y:auto;"></div>
+        </div>
+      `;
+      wheel.addEventListener('click', (e) => {
+        if (e.target === wheel || e.target.id === 'tw-wheel-close') {
+          toggleWeaponWheel(false);
+          return;
+        }
+        const btn = e.target.closest?.('[data-wheel-weapon]');
+        if (btn) {
+          const wId = btn.getAttribute('data-wheel-weapon');
+          if (wId) onAction?.('changeWeapon', wId);
+          toggleWeaponWheel(false);
+        }
+      });
+      rootEl.appendChild(wheel);
+      els.weaponWheel = wheel;
+      els.weaponWheelGrid = wheel.querySelector('#tw-weapon-wheel-grid');
+    }
+
+    // 3. Test-mode exclusive left & right collapsible Environment Control Sidebars
+    if (!q('tw-env-left')) {
+      const left = document.createElement('aside');
+      left.id = 'tw-env-left';
+      left.hidden = true;
+      left.style.cssText = 'position:fixed;left:12px;top:132px;width:228px;background:rgba(13,17,23,0.9);border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
+      left.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong style="color:#00d8ff;font-size:10px;letter-spacing:0.6px;">UMWELT: ZEIT &amp; SAISON</strong>
+          <button type="button" class="tw-btn" id="tw-env-left-toggle" style="padding:1px 6px;font-size:10px;">−</button>
+        </div>
+        <div id="tw-env-left-body" style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="range" id="tw-env-time-slider" min="0" max="24" step="0.25" value="12" style="flex:1;accent-color:#00d8ff;" aria-label="Uhrzeit" />
+            <span id="tw-env-clock-val" style="font-family:monospace;font-weight:700;color:#ffd600;min-width:40px;text-align:right;">12:00</span>
+          </div>
+          <button type="button" class="tw-btn" id="tw-env-timeflow-btn" style="width:100%;font-size:10px;">Zeitfluss: STATISCH</button>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;" id="tw-env-season-btns">
+            <button type="button" class="tw-btn" data-env-season="SUMMER" style="font-size:10px;">Sommer</button>
+            <button type="button" class="tw-btn" data-env-season="AUTUMN" style="font-size:10px;">Herbst</button>
+            <button type="button" class="tw-btn" data-env-season="WINTER" style="font-size:10px;">Winter</button>
+            <button type="button" class="tw-btn" data-env-season="INDUSTRIAL" style="font-size:10px;">Armeeblau</button>
+          </div>
+        </div>
+      `;
+      rootEl.appendChild(left);
+      els.envLeft = left;
+      els.envLeftBody = left.querySelector('#tw-env-left-body');
+      els.envLeftToggle = left.querySelector('#tw-env-left-toggle');
+      els.envTimeSlider = left.querySelector('#tw-env-time-slider');
+      els.envClockVal = left.querySelector('#tw-env-clock-val');
+      els.envTimeFlowBtn = left.querySelector('#tw-env-timeflow-btn');
+
+      els.envLeftToggle?.addEventListener('click', () => {
+        envLeftCollapsed = !envLeftCollapsed;
+        if (els.envLeftBody) els.envLeftBody.style.display = envLeftCollapsed ? 'none' : 'flex';
+        if (els.envLeftToggle) els.envLeftToggle.textContent = envLeftCollapsed ? '+' : '−';
+      });
+      els.envTimeSlider?.addEventListener('mousedown', () => { timeSliderDragging = true; });
+      els.envTimeSlider?.addEventListener('mouseup', () => { timeSliderDragging = false; });
+      els.envTimeSlider?.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (els.envClockVal) els.envClockVal.textContent = formatClockHHMM(val);
+        onAction?.('envSetTime', val);
+      });
+      els.envTimeSlider?.addEventListener('change', (e) => {
+        timeSliderDragging = false;
+        onAction?.('envSetTime', parseFloat(e.target.value));
+      });
+      els.envTimeFlowBtn?.addEventListener('click', () => onAction?.('envToggleTimeFlow'));
+      left.addEventListener('click', (e) => {
+        const sBtn = e.target.closest?.('[data-env-season]');
+        if (sBtn) onAction?.('envSetSeason', sBtn.getAttribute('data-env-season'));
+      });
+    }
+
+    if (!q('tw-env-right')) {
+      const right = document.createElement('aside');
+      right.id = 'tw-env-right';
+      right.hidden = true;
+      right.style.cssText = 'position:fixed;right:12px;top:226px;width:228px;background:rgba(13,17,23,0.9);border:1px solid rgba(255,214,0,0.45);border-right:3px solid #ffd600;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
+      right.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong style="color:#ffd600;font-size:10px;letter-spacing:0.6px;">UMWELT: WETTER &amp; EVENTS</strong>
+          <button type="button" class="tw-btn" id="tw-env-right-toggle" style="padding:1px 6px;font-size:10px;">−</button>
+        </div>
+        <div id="tw-env-right-body" style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;" id="tw-env-weather-btns">
+            <button type="button" class="tw-btn" data-env-weather="CLEAR" style="font-size:10px;">Klar</button>
+            <button type="button" class="tw-btn" data-env-weather="RAIN_LIGHT" style="font-size:10px;">Leichter Regen</button>
+            <button type="button" class="tw-btn" data-env-weather="RAIN_HEAVY" style="font-size:10px;">Starkregen</button>
+            <button type="button" class="tw-btn" data-env-weather="DENSE_FOG" style="font-size:10px;">Nebel</button>
+            <button type="button" class="tw-btn" data-env-weather="SANDSTORM" style="font-size:10px;">Sandsturm</button>
+            <button type="button" class="tw-btn" data-env-weather="BLIZZARD" style="font-size:10px;">Schneesturm</button>
+            <button type="button" class="tw-btn" data-env-weather="ION_STORM" style="font-size:10px;grid-column:span 2;">Ionensturm</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:10px;color:#8b949e;">Wind</span>
+            <input type="range" id="tw-env-wind-slider" min="0" max="12" step="0.5" value="1.5" style="flex:1;accent-color:#ffd600;" aria-label="Windstärke" />
+            <span id="tw-env-wind-val" style="font-family:monospace;font-size:10px;min-width:42px;text-align:right;">1.5 m/s</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;">
+            <button type="button" class="tw-btn" data-env-event="EARTHQUAKE" style="font-size:10px;">Erdbeben</button>
+            <button type="button" class="tw-btn" data-env-event="AIRSTRIKE_RUN" style="font-size:10px;">Luftschlag</button>
+            <button type="button" class="tw-btn" data-env-event="GROUND_SURGE" style="font-size:10px;">EMP-Welle</button>
+            <button type="button" class="tw-btn" data-env-event="FLARE_DROP" style="font-size:10px;">Leuchtkugel</button>
+          </div>
+        </div>
+      `;
+      rootEl.appendChild(right);
+      els.envRight = right;
+      els.envRightBody = right.querySelector('#tw-env-right-body');
+      els.envRightToggle = right.querySelector('#tw-env-right-toggle');
+      els.envWindSlider = right.querySelector('#tw-env-wind-slider');
+      els.envWindVal = right.querySelector('#tw-env-wind-val');
+
+      els.envRightToggle?.addEventListener('click', () => {
+        envRightCollapsed = !envRightCollapsed;
+        if (els.envRightBody) els.envRightBody.style.display = envRightCollapsed ? 'none' : 'flex';
+        if (els.envRightToggle) els.envRightToggle.textContent = envRightCollapsed ? '+' : '−';
+      });
+      els.envWindSlider?.addEventListener('mousedown', () => { windSliderDragging = true; });
+      els.envWindSlider?.addEventListener('mouseup', () => { windSliderDragging = false; });
+      els.envWindSlider?.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (els.envWindVal) els.envWindVal.textContent = `${val.toFixed(1)} m/s`;
+        onAction?.('envSetWind', val);
+      });
+      els.envWindSlider?.addEventListener('change', (e) => {
+        windSliderDragging = false;
+        onAction?.('envSetWind', parseFloat(e.target.value));
+      });
+      right.addEventListener('click', (e) => {
+        const wBtn = e.target.closest?.('[data-env-weather]');
+        if (wBtn) {
+          onAction?.('envSetWeather', wBtn.getAttribute('data-env-weather'));
+          return;
+        }
+        const evBtn = e.target.closest?.('[data-env-event]');
+        if (evBtn) {
+          onAction?.('envTriggerEvent', evBtn.getAttribute('data-env-event'));
+        }
+      });
+    }
+
     if (els.radarCanvas) {
       hudRadar.init({ canvas: els.radarCanvas, roundRadar: true });
     }
@@ -117,12 +338,65 @@ export function createCombatHud() {
     });
 
     keyListener = (evt) => {
+      const tag = (evt.target?.tagName || '').toUpperCase();
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (evt.code === 'F3' || evt.code === 'Backquote') {
         evt.preventDefault();
         toggleStatsConsole();
+        return;
+      }
+      if (!inInput && evt.code === 'KeyB' && !evt.ctrlKey && !evt.metaKey && !evt.altKey && !evt.repeat) {
+        evt.preventDefault();
+        toggleWeaponWheel();
+        return;
+      }
+      if (weaponWheelOpen && evt.code === 'Escape') {
+        evt.preventDefault();
+        toggleWeaponWheel(false);
       }
     };
     window.addEventListener('keydown', keyListener);
+
+    mouseListener = (evt) => {
+      if (evt.button !== 1) return;
+      const tag = (evt.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (rootEl && rootEl.offsetParent !== null) {
+        evt.preventDefault?.();
+        toggleWeaponWheel();
+      }
+    };
+    window.addEventListener('auxclick', mouseListener);
+  }
+
+  function renderWeaponWheel() {
+    if (!els.weaponWheelGrid) return;
+    const activeBot = lastCtx.activeBot ?? null;
+    const isTestMode = Boolean(lastCtx.isTestMode);
+    const list = isTestMode
+      ? Array.from(new Set([...(activeBot?.weaponLoadout ?? []), ...P1_AVAILABLE_WEAPONS]))
+      : (activeBot?.weaponLoadout?.length ? activeBot.weaponLoadout : P1_AVAILABLE_WEAPONS);
+    const activeId = activeBot?.activeWeaponId ?? '';
+    els.weaponWheelGrid.innerHTML = list.map((wId) => {
+      const def = getWeapon(wId);
+      const st = activeBot?.weaponStates?.[wId];
+      const isCur = wId === activeId;
+      const ammoTxt = def?.infiniteAmmo || !Number.isFinite(def?.magSize)
+        ? '∞'
+        : st ? `${st.mag ?? 0}/${st.reserve ?? 0}` : `${def?.magSize ?? '-'}`;
+      return `<button type="button" class="tw-btn" data-wheel-weapon="${wId}" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:2px;border-color:${isCur ? '#00d8ff' : 'rgba(255,255,255,0.16)'};background:${isCur ? 'rgba(0,216,255,0.14)' : 'rgba(22,27,34,0.85)'};">
+        <strong style="font-size:11px;color:${isCur ? '#00d8ff' : '#e6edf3'};">${def?.name ?? wId}</strong>
+        <span style="font-size:10px;color:#8b949e;">DMG ${def?.damage ?? '-'} · ${def?.range ?? '-'}m · ${ammoTxt}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function toggleWeaponWheel(forceState) {
+    weaponWheelOpen = typeof forceState === 'boolean' ? forceState : !weaponWheelOpen;
+    if (weaponWheelOpen) renderWeaponWheel();
+    if (els.weaponWheel) els.weaponWheel.hidden = !weaponWheelOpen;
+    onAction?.('weaponWheelToggled', weaponWheelOpen);
+    return weaponWheelOpen;
   }
 
   function toggleStatsConsole(forceState) {
@@ -131,8 +405,29 @@ export function createCombatHud() {
     return statsOpen;
   }
 
+  function isNearInteractivePedestal(bot, arena) {
+    if (!bot || !arena?.grid) return false;
+    const bx = Math.floor(bot.x);
+    const bz = Math.floor(bot.z);
+    for (let dz = -3; dz <= 3; dz += 1) {
+      for (let dx = -3; dx <= 3; dx += 1) {
+        const gx = bx + dx;
+        const gz = bz + dz;
+        if (gz < 0 || gz >= arena.height || gx < 0 || gx >= arena.width) continue;
+        const tile = arena.grid[gz][gx];
+        if (tile === TILE.PEDESTAL || (TILE.SWITCH !== undefined && tile === TILE.SWITCH)) {
+          if (Math.hypot(bot.x - (gx + 0.5), bot.z - (gz + 0.5)) < 2.5) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   function renderHud(ctx) {
     if (!rootEl) return;
+    lastCtx = ctx;
     const activeBot = ctx.activeBot ?? null;
     const slotState = ctx.slotState ?? null;
     const ownBots = ctx.ownBots ?? [];
@@ -144,6 +439,7 @@ export function createCombatHud() {
     const weaponStats = ctx.weaponStats ?? {};
     const prefilterSavingsPct = ctx.prefilterSavingsPct ?? 0;
     const cheats = ctx.cheats ?? {};
+    const isTestMode = Boolean(ctx.isTestMode);
 
     // Hit-Flash vignette (0.52s)
     if (els.vignette) {
@@ -253,27 +549,87 @@ export function createCombatHud() {
     }
     if (els.radarCanvas && ctx.arena) {
       hudRadar.setArena(ctx.arena);
-      hudRadar.render({ bots: allBots, activeBotId: activeBot?.id ?? '' });
+      const dronePayload = isDrone && ctx.dronePose ? { ...ctx.dronePose, active: true } : null;
+      hudRadar.render({ bots: allBots, activeBotId: activeBot?.id ?? '', drone: dronePayload });
     }
 
-    // Weapon / Ammo / Emergency Pistol fallback
+    // Weapon / Ammo / Red Ammo Progress Bar / Emergency Pistol fallback
+    if (els.btnWeaponWheel) {
+      els.btnWeaponWheel.hidden = !isTestMode || isDrone;
+    }
     if (isDrone) {
       if (els.weaponName) els.weaponName.textContent = 'DROHNEN-STEUERUNG';
       if (els.weaponAmmo) els.weaponAmmo.textContent = 'LMB: FLUG · SPACE: FREEZE';
+      if (els.ammoBar) els.ammoBar.hidden = true;
       if (els.weaponFallback) els.weaponFallback.hidden = true;
     } else {
       if (els.weaponName) els.weaponName.textContent = weaponDef?.name ?? '—';
+      if (els.ammoBar) els.ammoBar.hidden = false;
       if (els.weaponAmmo) {
         if (weaponDef?.infiniteAmmo || !Number.isFinite(weaponDef?.magSize)) {
           els.weaponAmmo.textContent = '∞';
+          if (els.ammoFill) els.ammoFill.style.width = '100%';
         } else if (weaponState?.reloadTimer > 0) {
           els.weaponAmmo.textContent = `NACHLADEN ${weaponState.reloadTimer.toFixed(1)}s`;
+          if (els.ammoFill) {
+            const pct = Math.max(0, Math.min(100, ((weaponState?.mag ?? 0) / Math.max(1, weaponDef.magSize)) * 100));
+            els.ammoFill.style.width = `${pct.toFixed(1)}%`;
+          }
         } else {
           els.weaponAmmo.textContent = `${weaponState?.mag ?? 0} / ${weaponState?.reserve ?? 0}`;
+          if (els.ammoFill) {
+            const pct = Math.max(0, Math.min(100, ((weaponState?.mag ?? 0) / Math.max(1, weaponDef.magSize)) * 100));
+            els.ammoFill.style.width = `${pct.toFixed(1)}%`;
+          }
         }
       }
       if (els.weaponFallback) {
         els.weaponFallback.hidden = !activeBot?.usingEmergencyPistol;
+      }
+    }
+
+    // Contextual Pedestal Hint (< 2.5m)
+    if (els.pedestalHint) {
+      els.pedestalHint.hidden = isDrone || !isNearInteractivePedestal(activeBot, ctx.arena);
+    }
+
+    // Test-mode exclusive Environment Sidebars
+    if (els.envLeft) els.envLeft.hidden = !isTestMode;
+    if (els.envRight) els.envRight.hidden = !isTestMode;
+    if (isTestMode && ctx.envState) {
+      const env = ctx.envState;
+      const hr = Number(env.clockHour ?? 12);
+      if (!timeSliderDragging && els.envTimeSlider) {
+        els.envTimeSlider.value = String(hr);
+      }
+      if (els.envClockVal) {
+        els.envClockVal.textContent = formatClockHHMM(hr);
+      }
+      if (els.envTimeFlowBtn) {
+        const isStatic = (env.timeFlowPreset ?? 'STATIC') === 'STATIC';
+        els.envTimeFlowBtn.textContent = isStatic ? 'Zeitfluss: STATISCH' : 'Zeitfluss: ZYKLUS (60x)';
+        els.envTimeFlowBtn.style.borderColor = isStatic ? '' : '#00d8ff';
+      }
+      if (els.envLeft) {
+        els.envLeft.querySelectorAll('[data-env-season]').forEach((btn) => {
+          const active = btn.getAttribute('data-env-season') === env.season;
+          btn.style.borderColor = active ? '#00d8ff' : '';
+          btn.style.background = active ? 'rgba(0,216,255,0.18)' : '';
+        });
+      }
+      if (els.envRight) {
+        els.envRight.querySelectorAll('[data-env-weather]').forEach((btn) => {
+          const active = btn.getAttribute('data-env-weather') === env.weather;
+          btn.style.borderColor = active ? '#ffd600' : '';
+          btn.style.background = active ? 'rgba(255,214,0,0.18)' : '';
+        });
+        const wSpeed = Number(env.windVec?.speed ?? 1.5);
+        if (!windSliderDragging && els.envWindSlider) {
+          els.envWindSlider.value = String(wSpeed);
+        }
+        if (els.envWindVal) {
+          els.envWindVal.textContent = `${wSpeed.toFixed(1)} m/s`;
+        }
       }
     }
 
@@ -288,7 +644,7 @@ export function createCombatHud() {
 
     // Squad strip (compact cards with mini portrait + segmented HP bar + status tag)
     if (els.squadStrip) {
-      els.squadStrip.innerHTML = ownBots.slice(0, 4).map((b, idx) => {
+      els.squadStrip.innerHTML = ownBots.slice(0, 5).map((b, idx) => {
         const isAct = b.id === activeBot?.id;
         const pct = b.maxHp > 0 ? Math.round((b.hp / b.maxHp) * 100) : 0;
         const cmd = isAct ? 'AKTIV' : (b.directCommand?.type ?? 'AUTO');
@@ -466,10 +822,22 @@ export function createCombatHud() {
   }
 
   function dispose() {
-    if (typeof window !== 'undefined' && keyListener) {
-      window.removeEventListener('keydown', keyListener);
-      keyListener = null;
+    if (typeof window !== 'undefined') {
+      if (keyListener) {
+        window.removeEventListener('keydown', keyListener);
+        keyListener = null;
+      }
+      if (mouseListener) {
+        window.removeEventListener('auxclick', mouseListener);
+        mouseListener = null;
+      }
     }
+    els.weaponWheel?.remove?.();
+    els.envLeft?.remove?.();
+    els.envRight?.remove?.();
+    els.ammoBar?.remove?.();
+    els.btnWeaponWheel?.remove?.();
+    weaponWheelOpen = false;
     rootEl = null;
     onAction = null;
   }
@@ -481,6 +849,8 @@ export function createCombatHud() {
     importState,
     dispose,
     toggleStatsConsole,
+    toggleWeaponWheel,
+    isWeaponWheelOpen: () => weaponWheelOpen,
     isStatsOpen: () => statsOpen,
     renderNow: (ctx) => renderHud(ctx),
   };

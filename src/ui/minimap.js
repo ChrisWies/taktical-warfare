@@ -40,9 +40,8 @@ const TILE_COLOR_MAP = {
  */
 export function computeRadarHeadingAngle(yaw = 0) {
   const rawYaw = Number.isFinite(yaw) ? yaw : 0;
-  const fwdX = -Math.sin(rawYaw);
-  const fwdZ = -Math.cos(rawYaw);
-  return Math.atan2(fwdZ, fwdX);
+  const radarAngle = Math.atan2(-Math.cos(rawYaw), -Math.sin(rawYaw));
+  return radarAngle;
 }
 
 export function createMinimap() {
@@ -215,7 +214,7 @@ export function createMinimap() {
       windVec = wind ?? { x: 0, z: 0 };
     },
 
-    render({ bots = [], activeBotId = '' } = {}) {
+    render({ bots = [], activeBotId = '', drone = null } = {}) {
       if (!ctx2d || !canvas || !arena) return;
       const vp = getViewport();
       const { cw, ch } = vp;
@@ -317,19 +316,21 @@ export function createMinimap() {
       ctx2d.lineTo(cx, cy + radius);
       ctx2d.stroke();
 
-      // Active bot FOV cone (aligned strictly with 3D fwd = (-sin(yaw), -cos(yaw)))
-      const activeBot = bots.find((b) => b && b.id === activeBotId && b.hp > 0);
-      if (activeBot) {
-        const { px, py } = toCanvasCoords(activeBot.x, activeBot.z);
-        const radarAngle = computeRadarHeadingAngle(activeBot.yaw);
+      // Active bot OR Commander Drone FOV cone (aligned strictly with 3D fwd = (-sin(yaw), -cos(yaw)))
+      const hasDrone = Boolean(drone && drone.active !== false && Number.isFinite(drone.x) && Number.isFinite(drone.z));
+      const activeBot = hasDrone ? null : bots.find((b) => b && b.id === activeBotId && b.hp > 0);
+      const fovOrigin = hasDrone ? drone : activeBot;
+      if (fovOrigin) {
+        const { px, py } = toCanvasCoords(fovOrigin.x, fovOrigin.z);
+        const radarAngle = computeRadarHeadingAngle(fovOrigin.yaw);
         const coneRadius = Math.max(24, Math.min(vp.drawW, vp.drawH) * 0.32);
-        ctx2d.fillStyle = 'rgba(0, 216, 255, 0.22)';
+        ctx2d.fillStyle = hasDrone ? 'rgba(0, 229, 255, 0.26)' : 'rgba(0, 216, 255, 0.22)';
         ctx2d.beginPath();
         ctx2d.moveTo(px, py);
         ctx2d.arc(px, py, coneRadius, radarAngle - 0.52, radarAngle + 0.52);
         ctx2d.closePath();
         ctx2d.fill();
-        ctx2d.strokeStyle = 'rgba(140, 228, 255, 0.65)';
+        ctx2d.strokeStyle = hasDrone ? 'rgba(140, 240, 255, 0.85)' : 'rgba(140, 228, 255, 0.65)';
         ctx2d.lineWidth = 1.25;
         ctx2d.beginPath();
         ctx2d.moveTo(px, py);
@@ -415,6 +416,48 @@ export function createMinimap() {
         }
       }
 
+      // Commander Drone symbol on radar
+      if (hasDrone) {
+        const { px, py } = toCanvasCoords(drone.x, drone.z);
+        const arm = 5.5;
+        ctx2d.save();
+        ctx2d.strokeStyle = '#0d1117';
+        ctx2d.lineWidth = 3;
+        ctx2d.beginPath();
+        ctx2d.moveTo(px - arm, py - arm);
+        ctx2d.lineTo(px + arm, py + arm);
+        ctx2d.moveTo(px + arm, py - arm);
+        ctx2d.lineTo(px - arm, py + arm);
+        ctx2d.stroke();
+
+        ctx2d.strokeStyle = '#00e5ff';
+        ctx2d.lineWidth = 1.6;
+        ctx2d.beginPath();
+        ctx2d.moveTo(px - arm, py - arm);
+        ctx2d.lineTo(px + arm, py + arm);
+        ctx2d.moveTo(px + arm, py - arm);
+        ctx2d.lineTo(px - arm, py + arm);
+        ctx2d.stroke();
+
+        for (const [ox, oy] of [[-arm, -arm], [arm, -arm], [arm, arm], [-arm, arm]]) {
+          ctx2d.fillStyle = '#09121c';
+          ctx2d.strokeStyle = '#00e5ff';
+          ctx2d.lineWidth = 1.2;
+          ctx2d.beginPath();
+          ctx2d.arc(px + ox, py + oy, 2.2, 0, Math.PI * 2);
+          ctx2d.fill();
+          ctx2d.stroke();
+        }
+        ctx2d.fillStyle = '#ffd600';
+        ctx2d.strokeStyle = '#0d1117';
+        ctx2d.lineWidth = 1.2;
+        ctx2d.beginPath();
+        ctx2d.arc(px, py, 2.8, 0, Math.PI * 2);
+        ctx2d.fill();
+        ctx2d.stroke();
+        ctx2d.restore();
+      }
+
       // Alliance-isolated TACTICAL_SKETCH_PEN strokes (6s fade)
       const allStrokes = activeStroke ? [...sketchStrokes, activeStroke] : sketchStrokes;
       for (const stroke of allStrokes) {
@@ -488,7 +531,7 @@ export function createMinimap() {
         if (pings[i].ttl <= 0) pings.splice(i, 1);
       }
       if (ctx.bots) {
-        this.render({ bots: ctx.bots, activeBotId: ctx.activeBotId ?? '' });
+        this.render({ bots: ctx.bots, activeBotId: ctx.activeBotId ?? '', drone: ctx.drone ?? null });
       }
     },
 

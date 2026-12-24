@@ -514,11 +514,15 @@ export const CHASSIS_STATS = Object.freeze({
 export const CHASSIS_IDS = Object.freeze(Object.keys(CHASSIS_STATS));
 export const STARTER_UNLOCKED_UNITS = Object.freeze(['scout', 'hunter', 'aegis', 'mule']);
 
+// TODO: TEST_OVERRIDE - vor Release zurücksetzen
+export const TEST_STARTING_SCRAP = 9999;
+
 export const STARTER_BOTS = Object.freeze([
   Object.freeze({ name: 'Standard-Scout', chassisId: 'scout', weaponId: 'SMG' }),
   Object.freeze({ name: 'Salven-Hunter', chassisId: 'hunter', weaponId: 'BURST_RIFLE' }),
   Object.freeze({ name: 'Schild-Aegis', chassisId: 'aegis', weaponId: 'SMG' }),
   Object.freeze({ name: 'Nachschub-Mule', chassisId: 'mule', weaponId: 'PISTOL' }),
+  Object.freeze({ name: 'Artillerie-Mortar', chassisId: 'mortar', weaponId: 'MORTAR' }),
 ]);
 
 export const VIP_UNIT_STATS = Object.freeze({

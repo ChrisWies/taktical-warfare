@@ -329,7 +329,7 @@ export function createWorkshopView() {
             <div class="tw-card-desc">${u.shortDesc ?? ''}</div>
             <div>HP ${u.hp} | Speed ${u.speed} | Kosten ${u.baseCost}</div>
             <button type="button" class="tw-btn ${owned ? 'tw-btn-ok' : 'tw-btn-primary'}" data-buy-unit="${id}" ${owned ? 'disabled' : ''}>
-              ${owned ? 'FREIGESCHALTET' : `Freischalten (${u.scrapUnlockCost ?? u.baseCost} Scrap)`}
+              ${owned ? 'FREIGESCHALTET' : `Freischalten (${u.scrapCost ?? u.baseCost} Scrap)`}
             </button>
           </div>
         `;
@@ -447,6 +447,70 @@ export function createWorkshopView() {
       if (e.target.id === 'tw-ws-open-chips') {
         activeSubView = 'chips';
         render();
+        return;
+      }
+      // TODO: TEST_OVERRIDE - vor Release zurücksetzen (alle Einheiten & Upgrades ohne Bootcamp-Sperre kaufbar)
+      const buyUnitBtn = e.target.closest?.('[data-buy-unit]');
+      if (buyUnitBtn) {
+        const unitId = buyUnitBtn.getAttribute('data-buy-unit');
+        const u = CHASSIS_STATS[unitId];
+        const meta = getMeta();
+        if (meta?.squadState && u) {
+          const unlocked = meta.squadState.unlockedUnits ?? (meta.squadState.unlockedUnits = []);
+          const cost = u.scrapCost ?? u.baseCost ?? 0;
+          if (!unlocked.includes(unitId) && (meta.squadState.scrap ?? 0) >= cost) {
+            meta.squadState.scrap -= cost;
+            unlocked.push(unitId);
+            const roster = ensureRoster(meta);
+            if (roster.length < PERF_CONFIG.maxRosterBots) {
+              roster.push({
+                id: `bot_${unitId}_${Date.now()}`,
+                name: u.name ?? unitId,
+                chassisId: unitId,
+                weaponId: normalizeWeaponId(u.defaultWeapons?.[0] ?? 'SMG'),
+                weaponLv: 1,
+                version: 'v1.0',
+                veteranStars: 0,
+                hpRatio: 1,
+                chipStack: [],
+                envReflex: 'AUTO_TACTICAL',
+              });
+            }
+            await ctxRef.saveManager?.saveProfile?.(meta);
+            ctxRef.onProfileUpdated?.();
+            render();
+          }
+        }
+        return;
+      }
+      const buyGadgetBtn = e.target.closest?.('[data-buy-gadget]');
+      if (buyGadgetBtn) {
+        const gId = buyGadgetBtn.getAttribute('data-buy-gadget');
+        const g = GADGETS_CATALOG[gId];
+        const meta = getMeta();
+        if (meta?.squadState && g) {
+          const cost = g.scrapCost ?? 150;
+          if ((meta.squadState.scrap ?? 0) >= cost) {
+            meta.squadState.scrap -= cost;
+            const list = meta.squadState.unlockedGadgets ?? (meta.squadState.unlockedGadgets = []);
+            if (!list.includes(gId)) list.push(gId);
+            await ctxRef.saveManager?.saveProfile?.(meta);
+            ctxRef.onProfileUpdated?.();
+            render();
+          }
+        }
+        return;
+      }
+      const camoBtn = e.target.closest?.('[data-equip-camo]');
+      if (camoBtn) {
+        const camoId = camoBtn.getAttribute('data-equip-camo');
+        const meta = getMeta();
+        if (meta?.squadState && camoId) {
+          meta.squadState.activeCamo = camoId;
+          await ctxRef.saveManager?.saveProfile?.(meta);
+          ctxRef.onProfileUpdated?.();
+          render();
+        }
         return;
       }
       const upgBtn = e.target.closest?.('[data-upgrade-wpn]');

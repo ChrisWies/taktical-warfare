@@ -584,7 +584,7 @@ export function createModeManager() {
       completed: false,
       enemyChassisList: modeId === 'solo_large'
         ? ['scout', 'hunter', 'aegis', 'light_apc', 'heavy_mortar_walker', 'juggernaut']
-        : ['scout', 'hunter', 'aegis'],
+        : ['scout', 'hunter', 'aegis', 'mortar', 'engi', 'leech', 'hunter'],
       prompt: `Gefecht [${modeId || 'solo_std'}] gestartet.`,
     };
     return activeSession;
