@@ -52,6 +52,10 @@ const MAX_WRECK_INSTANCES = 128;
 const MAX_DECAL_INSTANCES = 256;
 const MAX_DEBRIS_INSTANCES = 384;
 const MAX_TRACER_INSTANCES = 64;
+const MAX_MUZZLE_INSTANCES = 32;
+const MAX_EXPLOSION_FLASHES = 24;
+const MAX_SMOKE_INSTANCES = 192;
+const MAX_MORTAR_ARC_POINTS = 32;
 const MAX_BEACON_INSTANCES = 32;
 const MAX_DOME_INSTANCES = 12;
 
@@ -144,7 +148,7 @@ export function createWorldRenderer({
   let shadowsEnabled = USER_SETTINGS_DEFAULTS.graphics.shadows;
   let bloomEnabled = USER_SETTINGS_DEFAULTS.graphics.bloom;
   let screenShakeScale = USER_SETTINGS_DEFAULTS.graphics.screenShake;
-  const NORMAL_FOG_DENSITY = 0.0055;
+  const NORMAL_FOG_DENSITY = 0.005;
   const TOPDOWN_FOG_DENSITY = 0.0012;
   let normalFogDensity = NORMAL_FOG_DENSITY;
   let lastViewportW = 0;
@@ -190,7 +194,7 @@ export function createWorldRenderer({
   const poolGeos = [];
   const poolMats = [];
 
-  // Ring buffers for decals, debris, tracers, killcam
+  // Ring buffers for decals, debris, tracers, muzzle flashes, explosions, smoke, killcam
   const decals = new Array(MAX_DECAL_INSTANCES).fill(null);
   let decalCursor = 0;
   let decalsDirty = false;
@@ -198,9 +202,16 @@ export function createWorldRenderer({
   let debrisCursor = 0;
   let activeDebrisCount = 0;
   const tracers = [];
+  const muzzleFlashes = [];
+  const explosionFlashes = [];
+  const smokeParticles = new Array(MAX_SMOKE_INSTANCES).fill(null);
+  let smokeCursor = 0;
   let killcamBeam = null;
   let ricochetPreviewLine = null;
   let ricochetPreviewPositions = null;
+  let mortarArcLine = null;
+  let mortarArcPositions = null;
+  let mortarImpactRing = null;
   let screenShakeTimer = 0;
   let screenShakeAmp = 0;
   let timeAccum = 0;
@@ -401,6 +412,64 @@ export function createWorldRenderer({
     ricochetPreviewLine = new THREE.Line(previewGeo, previewMat);
     ricochetPreviewLine.frustumCulled = false;
     poolsRoot.add(ricochetPreviewLine);
+
+    // Compact 3D Team Marker Pool (1 draw call over visible units)
+    const teamMarkerGeo = new THREE.OctahedronGeometry(0.14, 0);
+    poolGeos.push(teamMarkerGeo);
+    glowPool.teamMarkers = new THREE.InstancedMesh(teamMarkerGeo, glowMat, MAX_BOT_INSTANCES);
+    glowPool.teamMarkers.name = 'tw_team_markers';
+    initInstancedColors(glowPool.teamMarkers, MAX_BOT_INSTANCES);
+    poolsRoot.add(glowPool.teamMarkers);
+
+    // Unlit 3D Muzzle Flash Pool (MeshBasicMaterial, 0.05s duration, all presets)
+    const muzzleGeo = new THREE.OctahedronGeometry(0.16, 0);
+    muzzleGeo.scale(0.85, 0.85, 2.1);
+    const muzzleMat = makeGlowMat({ transparent: true, opacity: 0.95, depthWrite: false });
+    poolGeos.push(muzzleGeo);
+    glowPool.muzzleFlashes = new THREE.InstancedMesh(muzzleGeo, muzzleMat, MAX_MUZZLE_INSTANCES);
+    glowPool.muzzleFlashes.name = 'tw_muzzle_flashes';
+    initInstancedColors(glowPool.muzzleFlashes, MAX_MUZZLE_INSTANCES, '#ffaa22');
+    poolsRoot.add(glowPool.muzzleFlashes);
+
+    // Bot Death Explosion Flash Pool
+    const flashGeo = new THREE.SphereGeometry(1, 10, 8);
+    const flashMat = makeGlowMat({ transparent: true, opacity: 0.88, depthWrite: false });
+    poolGeos.push(flashGeo);
+    glowPool.explosionFlashes = new THREE.InstancedMesh(flashGeo, flashMat, MAX_EXPLOSION_FLASHES);
+    glowPool.explosionFlashes.name = 'tw_explosion_flashes';
+    initInstancedColors(glowPool.explosionFlashes, MAX_EXPLOSION_FLASHES, '#ff8f00');
+    poolsRoot.add(glowPool.explosionFlashes);
+
+    // Rising Smoke Cloud Particle Pool
+    const smokeGeo = new THREE.DodecahedronGeometry(0.32, 0);
+    const smokeMat = makeGlowMat({ transparent: true, opacity: 0.52, depthWrite: false });
+    poolGeos.push(smokeGeo);
+    solidPool.smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE_INSTANCES);
+    solidPool.smoke.name = 'tw_smoke_particles';
+    initInstancedColors(solidPool.smoke, MAX_SMOKE_INSTANCES, '#4a525d');
+    poolsRoot.add(solidPool.smoke);
+
+    // 3D Mortar Aim Parabola + Ground Impact Ring
+    mortarArcPositions = new Float32Array(MAX_MORTAR_ARC_POINTS * 3);
+    const mortarArcGeo = new THREE.BufferGeometry();
+    mortarArcGeo.setAttribute('position', new THREE.BufferAttribute(mortarArcPositions, 3));
+    mortarArcGeo.setDrawRange(0, 0);
+    const mortarArcMat = new THREE.LineBasicMaterial({ color: 0xff9100, transparent: true, opacity: 0.9 });
+    poolGeos.push(mortarArcGeo);
+    poolMats.push(mortarArcMat);
+    mortarArcLine = new THREE.Line(mortarArcGeo, mortarArcMat);
+    mortarArcLine.name = 'tw_mortar_arc';
+    mortarArcLine.frustumCulled = false;
+    poolsRoot.add(mortarArcLine);
+
+    const mortarRingGeo = new THREE.RingGeometry(0.84, 1.0, 28);
+    mortarRingGeo.rotateX(-Math.PI / 2);
+    const mortarRingMat = makeGlowMat({ color: 0xff9100, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+    poolGeos.push(mortarRingGeo);
+    mortarImpactRing = new THREE.Mesh(mortarRingGeo, mortarRingMat);
+    mortarImpactRing.name = 'tw_mortar_impact_ring';
+    mortarImpactRing.visible = false;
+    poolsRoot.add(mortarImpactRing);
   }
 
   function chunkKey(cx, cz) {
@@ -687,11 +756,15 @@ export function createWorldRenderer({
     }
     renderStats.totalChunks = chunks.size;
     rebuildStaticBeacons();
-    // Reset decals/debris for fresh arena
+    // Reset decals/debris/effects for fresh arena
     decals.fill(null);
     debris.fill(null);
+    smokeParticles.fill(null);
     tracers.length = 0;
+    muzzleFlashes.length = 0;
+    explosionFlashes.length = 0;
     killcamBeam = null;
+    clearMortarPreview();
     if (solidPool.decals) {
       initInstancedColors(solidPool.decals, MAX_DECAL_INSTANCES, '#ffffff');
       decalsDirty = false;
@@ -746,12 +819,75 @@ export function createWorldRenderer({
     }
   }
 
+  function getTileWallHeight(tileId) {
+    if (tileId === TILE.LOW_WALL) return 1.15;
+    if (tileId === TILE.CRATE) return 1.0;
+    if (tileId === TILE.SILL) return 0.85;
+    if (tileId === TILE.WALL || tileId === TILE.BREACH_WALL || tileId === TILE.COLUMN_SPAWN || tileId === TILE.RESUPPLY || tileId === TILE.WINDOW) {
+      return 3.0;
+    }
+    return 0;
+  }
+
+  function clampWallDecal({ x, y, z, nx = 0, ny = 0, nz = 1, scale = 1.0 }) {
+    const half = 0.18 * scale;
+    let cx = x;
+    let cy = y;
+    let cz = z;
+    if (Math.abs(ny) < 0.5) {
+      // Vertical wall surface: clamp Y to [half, wallHeight - half] and clamp horizontal edges to solid tile
+      let wallHeight = 3.0;
+      const sampleX = x - nx * 0.12;
+      const sampleZ = z - nz * 0.12;
+      const gx = Math.floor(sampleX);
+      const gz = Math.floor(sampleZ);
+      const grid = arena?.grid;
+      if (grid?.[gz]?.[gx] !== undefined) {
+        const h = getTileWallHeight(grid[gz][gx]);
+        if (h > 0) wallHeight = h;
+        if (Math.abs(nx) > 0.5) {
+          const hasNegZ = getTileWallHeight(grid[gz - 1]?.[gx]) >= wallHeight * 0.5;
+          const hasPosZ = getTileWallHeight(grid[gz + 1]?.[gx]) >= wallHeight * 0.5;
+          const minZ = hasNegZ ? gz : gz + half;
+          const maxZ = hasPosZ ? gz + 1 : gz + 1 - half;
+          if (minZ <= maxZ) cz = Math.max(minZ, Math.min(maxZ, cz));
+          else cz = gz + 0.5;
+        } else if (Math.abs(nz) > 0.5) {
+          const hasNegX = getTileWallHeight(grid[gz]?.[gx - 1]) >= wallHeight * 0.5;
+          const hasPosX = getTileWallHeight(grid[gz]?.[gx + 1]) >= wallHeight * 0.5;
+          const minX = hasNegX ? gx : gx + half;
+          const maxX = hasPosX ? gx + 1 : gx + 1 - half;
+          if (minX <= maxX) cx = Math.max(minX, Math.min(maxX, cx));
+          else cx = gx + 0.5;
+        }
+      }
+      const minY = half;
+      const maxY = Math.max(minY, wallHeight - half);
+      cy = Math.max(minY, Math.min(maxY, cy));
+    } else if (ny < -0.5 && arena?.grid) {
+      // Ceiling surface (TILE.CEILING / ceilingMask)
+      const gx = Math.floor(x);
+      const gz = Math.floor(z);
+      const hasCeilAt = (tx, tz) => arena?.ceilingMask?.[tz]?.[tx] === 1 || arena?.grid?.[tz]?.[tx] === TILE.CEILING;
+      if (hasCeilAt(gx, gz)) {
+        const minX = hasCeilAt(gx - 1, gz) ? gx : gx + half;
+        const maxX = hasCeilAt(gx + 1, gz) ? gx + 1 : gx + 1 - half;
+        const minZ = hasCeilAt(gx, gz - 1) ? gz : gz + half;
+        const maxZ = hasCeilAt(gx, gz + 1) ? gz + 1 : gz + 1 - half;
+        cx = Math.max(minX, Math.min(maxX, cx));
+        cz = Math.max(minZ, Math.min(maxZ, cz));
+      }
+    }
+    return { x: cx, y: cy, z: cz };
+  }
+
   function spawnDecal({ x, y, z, nx = 0, ny = 0, nz = 1, color = '#ffffff', scale = 1.0, roll = null }) {
     const finalRoll = typeof roll === 'number' ? roll : Math.random() * Math.PI * 2;
+    const clamped = clampWallDecal({ x, y, z, nx, ny, nz, scale });
     decals[decalCursor] = {
-      x: x + nx * 0.015,
-      y: y + ny * 0.015,
-      z: z + nz * 0.015,
+      x: clamped.x + nx * 0.015,
+      y: clamped.y + ny * 0.015,
+      z: clamped.z + nz * 0.015,
       nx,
       ny,
       nz,
@@ -761,6 +897,10 @@ export function createWorldRenderer({
     };
     decalCursor = (decalCursor + 1) % MAX_DECAL_INSTANCES;
     decalsDirty = true;
+  }
+
+  function spawnCeilingDecal({ x, z, y = 2.98, color = '#ffffff', scale = 1.0, roll = null }) {
+    spawnDecal({ x, y, z, nx: 0, ny: -1, nz: 0, color, scale, roll });
   }
 
   function spawnDebrisBurst({
@@ -801,6 +941,103 @@ export function createWorldRenderer({
     }
   }
 
+  function spawnSmokeCloud({
+    x,
+    y = 0.4,
+    z,
+    count = 8,
+    color = '#4a525d',
+    spread = 0.75,
+    riseSpeed = 1.85,
+    ttl = 1.45,
+  }) {
+    const density = Math.max(0.25, particleDensity);
+    const finalCount = Math.max(1, Math.round(count * density));
+    for (let i = 0; i < finalCount; i += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.random() * spread;
+      smokeParticles[smokeCursor] = {
+        x: x + Math.cos(angle) * dist * 0.5,
+        y: y + Math.random() * 0.35,
+        z: z + Math.sin(angle) * dist * 0.5,
+        vx: Math.cos(angle) * (0.4 + Math.random() * 0.7),
+        vy: riseSpeed * (0.75 + Math.random() * 0.55),
+        vz: Math.sin(angle) * (0.4 + Math.random() * 0.7),
+        size: 0.75 + Math.random() * 0.6,
+        color,
+        age: 0,
+        ttl: ttl * (0.8 + Math.random() * 0.4),
+      };
+      smokeCursor = (smokeCursor + 1) % MAX_SMOKE_INSTANCES;
+    }
+  }
+
+  function spawnMuzzleFlash(pos, dirOrYaw = 0, color = '#ffaa22', duration = 0.05, scale = 1.0) {
+    if (!pos) return;
+    let dx = 0;
+    let dy = 0;
+    let dz = -1;
+    if (typeof dirOrYaw === 'number') {
+      dx = -Math.sin(dirOrYaw);
+      dz = -Math.cos(dirOrYaw);
+    } else if (dirOrYaw && typeof dirOrYaw === 'object') {
+      const len = Math.hypot(dirOrYaw.x ?? 0, dirOrYaw.y ?? 0, dirOrYaw.z ?? 0);
+      if (len > 1e-5) {
+        dx = (dirOrYaw.x ?? 0) / len;
+        dy = (dirOrYaw.y ?? 0) / len;
+        dz = (dirOrYaw.z ?? 0) / len;
+      }
+    }
+    if (muzzleFlashes.length >= MAX_MUZZLE_INSTANCES) muzzleFlashes.shift();
+    muzzleFlashes.push({
+      x: pos.x ?? 0,
+      y: pos.y ?? 0,
+      z: pos.z ?? 0,
+      dx,
+      dy,
+      dz,
+      color,
+      ttl: duration,
+      maxTtl: Math.max(0.01, duration),
+      scale,
+    });
+  }
+
+  function spawnBotExplosion({ x, y = 0, z, color = '#4d5b68', radius = 0.6 } = {}) {
+    if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
+    explosionFlashes.push({
+      x,
+      y: y + 0.7,
+      z,
+      radius: Math.max(0.45, radius),
+      age: 0,
+      ttl: 0.22,
+      color: '#ff9e22',
+    });
+    const debrisCount = 8 + Math.floor(Math.random() * 7); // 8–14 pieces
+    spawnDebrisBurst({
+      x,
+      y: y + 0.65,
+      z,
+      count: debrisCount,
+      color,
+      speed: 5.4,
+      size: 1.5,
+      fallSec: WRECK_DECAY_CONFIG.small.fallSec,
+      sinkAfterSec: WRECK_DECAY_CONFIG.small.sinkAfterSec,
+    });
+    spawnSmokeCloud({
+      x,
+      y: y + 0.45,
+      z,
+      count: 8,
+      color: '#464e59',
+      spread: 0.85,
+      riseSpeed: 1.9,
+      ttl: 1.45,
+    });
+  }
+
   function spawnWindowShatter(gx, gz) {
     const shardCount = 18 + Math.floor(Math.random() * 9); // 18–26 shards
     spawnDebrisBurst({
@@ -835,6 +1072,15 @@ export function createWorldRenderer({
   function spawnTracer(from, to, color = '#ffd600', ttl = 0.09, thickness = 0.45) {
     if (tracers.length >= MAX_TRACER_INSTANCES) tracers.shift();
     tracers.push({ from: { ...from }, to: { ...to }, color, ttl, maxTtl: ttl, thickness });
+    if (from && to) {
+      spawnMuzzleFlash(
+        from,
+        { x: (to.x ?? 0) - (from.x ?? 0), y: (to.y ?? 0) - (from.y ?? 0), z: (to.z ?? 0) - (from.z ?? 0) },
+        '#ffaa22',
+        0.05,
+        Math.max(0.75, thickness * 1.6),
+      );
+    }
   }
 
   function spawnKillcamBeam(from, to, ttl = 2.5) {
@@ -855,6 +1101,52 @@ export function createWorldRenderer({
     }
     ricochetPreviewLine.geometry.attributes.position.needsUpdate = true;
     ricochetPreviewLine.geometry.setDrawRange(0, count);
+  }
+
+  function clearMortarPreview() {
+    if (mortarArcLine) mortarArcLine.geometry.setDrawRange(0, 0);
+    if (mortarImpactRing) mortarImpactRing.visible = false;
+  }
+
+  function setMortarPreview(points, impactPos = null, radius = 3.2, color = '#ff9100') {
+    if (!mortarArcLine || !mortarArcPositions) return;
+    if (!Array.isArray(points) || points.length < 2) {
+      clearMortarPreview();
+      return;
+    }
+    const count = Math.min(MAX_MORTAR_ARC_POINTS, points.length);
+    for (let i = 0; i < count; i += 1) {
+      mortarArcPositions[i * 3] = points[i].x;
+      mortarArcPositions[i * 3 + 1] = points[i].y;
+      mortarArcPositions[i * 3 + 2] = points[i].z;
+    }
+    mortarArcLine.material?.color?.set?.(color);
+    mortarArcLine.geometry.attributes.position.needsUpdate = true;
+    mortarArcLine.geometry.setDrawRange(0, count);
+    if (mortarImpactRing) {
+      const target = impactPos ?? points[count - 1];
+      mortarImpactRing.position.set(target.x, (target.y ?? 0) + 0.04, target.z);
+      mortarImpactRing.scale.setScalar(Math.max(0.5, radius));
+      mortarImpactRing.material?.color?.set?.(color);
+      mortarImpactRing.visible = true;
+    }
+  }
+
+  function setArenaTheme(themeId) {
+    if (typeof activeAtlas?.setArenaTheme === 'function') {
+      activeAtlas.setArenaTheme(themeId);
+    }
+    if (arena) {
+      loadArena(arena);
+    } else if (scene) {
+      const pal = activeAtlas?.getSeasonPalette?.();
+      if (pal) {
+        if (pal.fog ?? pal.skyBottom) scene.background?.set?.(pal.fog ?? pal.skyBottom);
+        if (pal.fog && scene.fog) scene.fog.color?.set?.(pal.fog);
+        if (hemiLight && pal.skyTop) hemiLight.color?.set?.(pal.skyTop);
+        if (hemiLight && pal.hemiGround) hemiLight.groundColor?.set?.(pal.hemiGround);
+      }
+    }
   }
 
   function triggerScreenShake(amp = 0.14, duration = 0.18) {
@@ -975,6 +1267,7 @@ export function createWorldRenderer({
 
     // 1. Bots (articulated low-poly units via unitBuilders.js + optional GLB override)
     let starIdx = 0;
+    let teamMarkerIdx = 0;
     let shadowIdx = 0;
     const seenBots = new Set();
     const armorTex = activeAtlas.getArmorDetailTexture?.() ?? null;
@@ -1021,6 +1314,9 @@ export function createWorldRenderer({
           isGlb: false,
           lastContourVisible: allowContours,
           lastHullVisible: allowContours,
+          lastX: bot.x ?? 0,
+          lastY: bot.y ?? 0,
+          lastZ: bot.z ?? 0,
         };
         botVisuals.set(botKey, entry);
 
@@ -1039,6 +1335,9 @@ export function createWorldRenderer({
       const by = bot.y ?? 0;
       const bz = bot.z;
       const yaw = bot.yaw ?? 0;
+      entry.lastX = bx;
+      entry.lastY = by;
+      entry.lastZ = bz;
 
       group.position.set(bx, by, bz);
       group.rotation.y = yaw;
@@ -1087,6 +1386,29 @@ export function createWorldRenderer({
           }
         }
 
+        // Compact 3D Team Marker over visible units for instant friend/foe recognition at distance
+        if (
+          glowPool.teamMarkers &&
+          teamMarkerIdx < MAX_BOT_INSTANCES &&
+          (!bot.cloaked || bot.team === activeSlotTeam) &&
+          !(bot.chassisId === 'mole_sapper' && bot.burrowed)
+        ) {
+          const markerOffset = (bot.chassisId === 'juggernaut' || bot.chassisId === 'heavy_mortar_walker')
+            ? 2.85
+            : (bot.chassisId === 'mine_dog' || bot.chassisId === 'leech')
+              ? 1.15
+              : 2.18;
+          _euler.set(0, timeAccum * 1.8 + i * 0.4, 0);
+          _quat.setFromEuler(_euler);
+          _pos.set(bx, by + markerOffset, bz);
+          _scale.set(1, 1.35, 1);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.teamMarkers.setMatrixAt(teamMarkerIdx, _m4);
+          _color.set(getTeamColor(bot.team));
+          glowPool.teamMarkers.setColorAt(teamMarkerIdx, _color);
+          teamMarkerIdx += 1;
+        }
+
         // Marked / Veteran overhead pip
         if ((bot.markedTimer > 0 || (bot.veteranRank ?? 0) > 0) && starIdx < MAX_BOT_INSTANCES) {
           _euler.set(0, yaw, 0);
@@ -1117,6 +1439,15 @@ export function createWorldRenderer({
 
     for (const [key, entry] of botVisuals.entries()) {
       if (!seenBots.has(key)) {
+        const deadMatch = activeBotsRef.find((b) => b && (b.id || '') === key && b.hp <= 0);
+        if (deadMatch) {
+          spawnBotExplosion({
+            x: entry.lastX,
+            y: entry.lastY,
+            z: entry.lastZ,
+            radius: CHASSIS_STATS[entry.chassisId]?.radius ?? 0.6,
+          });
+        }
         botsRoot?.remove(entry.group);
         disposeUnitGroup(entry.group);
         botVisuals.delete(key);
@@ -1126,6 +1457,11 @@ export function createWorldRenderer({
     glowPool.starMarkers.count = starIdx;
     glowPool.starMarkers.instanceMatrix.needsUpdate = true;
     if (glowPool.starMarkers.instanceColor) glowPool.starMarkers.instanceColor.needsUpdate = true;
+    if (glowPool.teamMarkers) {
+      glowPool.teamMarkers.count = teamMarkerIdx;
+      glowPool.teamMarkers.instanceMatrix.needsUpdate = true;
+      if (glowPool.teamMarkers.instanceColor) glowPool.teamMarkers.instanceColor.needsUpdate = true;
+    }
 
     // 2. Drops (5 Basis-Items bobbing pickups)
     let dropIdx = 0;
@@ -1441,6 +1777,93 @@ export function createWorldRenderer({
     if (solidPool.debris.instanceColor) solidPool.debris.instanceColor.needsUpdate = true;
     activeDebrisCount = debIdx;
     renderStats.activeDebris = debIdx;
+
+    // 9. 1-Draw-Call Muzzle Flashes (0.05s unlit MeshBasicMaterial)
+    if (glowPool.muzzleFlashes) {
+      let mfIdx = 0;
+      for (let i = muzzleFlashes.length - 1; i >= 0; i -= 1) {
+        const mf = muzzleFlashes[i];
+        mf.ttl -= dt;
+        if (mf.ttl <= 0) {
+          muzzleFlashes.splice(i, 1);
+          continue;
+        }
+        if (mfIdx >= MAX_MUZZLE_INSTANCES) continue;
+        const life = Math.max(0.25, mf.ttl / mf.maxTtl);
+        const s = mf.scale * (0.7 + 0.5 * life);
+        _pos.set(mf.x, mf.y, mf.z);
+        _dir.set(mf.dx, mf.dy, mf.dz).normalize();
+        _quat.setFromUnitVectors(_zAxis, _dir);
+        _scale.set(s, s, s);
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.muzzleFlashes.setMatrixAt(mfIdx, _m4);
+        _color.set(mf.color);
+        glowPool.muzzleFlashes.setColorAt(mfIdx, _color);
+        mfIdx += 1;
+      }
+      glowPool.muzzleFlashes.count = mfIdx;
+      glowPool.muzzleFlashes.instanceMatrix.needsUpdate = true;
+      if (glowPool.muzzleFlashes.instanceColor) glowPool.muzzleFlashes.instanceColor.needsUpdate = true;
+    }
+
+    // 10. 1-Draw-Call Bot Death Explosion Flashes
+    if (glowPool.explosionFlashes) {
+      let efIdx = 0;
+      for (let i = explosionFlashes.length - 1; i >= 0; i -= 1) {
+        const ef = explosionFlashes[i];
+        ef.age += dt;
+        if (ef.age >= ef.ttl) {
+          explosionFlashes.splice(i, 1);
+          continue;
+        }
+        if (efIdx >= MAX_EXPLOSION_FLASHES) continue;
+        const t = ef.age / ef.ttl;
+        const sc = ef.radius * (0.65 + t * 2.1) * (1 - t * 0.45);
+        _pos.set(ef.x, ef.y, ef.z);
+        _quat.identity();
+        _scale.setScalar(Math.max(0.05, sc));
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.explosionFlashes.setMatrixAt(efIdx, _m4);
+        _color.set(ef.color);
+        glowPool.explosionFlashes.setColorAt(efIdx, _color);
+        efIdx += 1;
+      }
+      glowPool.explosionFlashes.count = efIdx;
+      glowPool.explosionFlashes.instanceMatrix.needsUpdate = true;
+      if (glowPool.explosionFlashes.instanceColor) glowPool.explosionFlashes.instanceColor.needsUpdate = true;
+    }
+
+    // 11. 1-Draw-Call Rising Smoke Cloud Particles
+    if (solidPool.smoke) {
+      let smIdx = 0;
+      for (let i = 0; i < MAX_SMOKE_INSTANCES; i += 1) {
+        const sp = smokeParticles[i];
+        if (!sp) continue;
+        sp.age += dt;
+        if (sp.age >= sp.ttl) {
+          smokeParticles[i] = null;
+          continue;
+        }
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.z += sp.vz * dt;
+        sp.vx *= 0.96;
+        sp.vz *= 0.96;
+        const t = sp.age / sp.ttl;
+        const sc = sp.size * (0.65 + t * 1.4) * (t > 0.75 ? Math.max(0.05, (1 - t) * 4) : 1);
+        _pos.set(sp.x, sp.y, sp.z);
+        _quat.identity();
+        _scale.setScalar(sc);
+        _m4.compose(_pos, _quat, _scale);
+        solidPool.smoke.setMatrixAt(smIdx, _m4);
+        _color.set(sp.color);
+        solidPool.smoke.setColorAt(smIdx, _color);
+        smIdx += 1;
+      }
+      solidPool.smoke.count = smIdx;
+      solidPool.smoke.instanceMatrix.needsUpdate = true;
+      if (solidPool.smoke.instanceColor) solidPool.smoke.instanceColor.needsUpdate = true;
+    }
   }
 
   function updateChunkCulling() {
@@ -1505,6 +1928,9 @@ export function createWorldRenderer({
       palette = activeAtlas.applyColorblindPalette(opts.colorblind);
       clearBotVisuals();
     }
+    if (opts.arenaTheme) {
+      setArenaTheme(opts.arenaTheme);
+    }
     if (renderer) {
       const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -1547,22 +1973,22 @@ export function createWorldRenderer({
     });
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color('#94A3B8');
-    scene.fog = new THREE.FogExp2('#94A3B8', NORMAL_FOG_DENSITY);
+    scene.background = new THREE.Color(0x8ca6c2);
+    scene.fog = new THREE.FogExp2(0x8ca6c2, NORMAL_FOG_DENSITY);
 
     const w = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
     const h = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
     camera = new THREE.PerspectiveCamera(72, Math.max(0.5, w / Math.max(1, h)), 0.1, 280);
     camera.rotation.order = 'YXZ';
 
-    // Bright daylight rig (07_SPEC §2) — crisp contrast for chamfered armor bevels & comic outlines
-    hemiLight = new THREE.HemisphereLight(0xdce6f5, 0x475569, 1.15);
+    // 12:00-Uhr-Mittagslicht (DELTA_SPEC_v1.5 Paket A.1)
+    hemiLight = new THREE.HemisphereLight(0x9ec9f2, 0x5c6e84, 1.15);
     scene.add(hemiLight);
-    dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    dirLight = new THREE.DirectionalLight(0xfff8eb, 1.75);
     dirLight.position.set(18, 32, 24);
     dirLight.castShadow = false;
     scene.add(dirLight);
-    ambientLight = new THREE.AmbientLight(0xdce6f5, 0.12);
+    ambientLight = new THREE.AmbientLight(0x9ec9f2, 0.12);
     scene.add(ambientLight);
 
     // Attempt WebGL2 renderer creation gracefully (never fail in headless Node or software fallback)
@@ -1733,6 +2159,14 @@ export function createWorldRenderer({
     propsRoot = null;
     poolsRoot = null;
     chunkRoot = null;
+    ricochetPreviewLine = null;
+    ricochetPreviewPositions = null;
+    mortarArcLine = null;
+    mortarArcPositions = null;
+    mortarImpactRing = null;
+    muzzleFlashes.length = 0;
+    explosionFlashes.length = 0;
+    smokeParticles.fill(null);
     renderer?.dispose?.();
     renderer = null;
     scene = null;
@@ -1751,17 +2185,25 @@ export function createWorldRenderer({
     updateTile,
     setTopDownMode,
     setLighting,
+    setArenaTheme,
     isTopDownMode: () => topDownMode,
     setCameraTransform,
     setSceneEntities,
     setGraphicsOptions,
+    clampWallDecal,
     spawnDecal,
+    spawnCeilingDecal,
     spawnDebrisBurst,
+    spawnSmokeCloud,
+    spawnMuzzleFlash,
+    spawnBotExplosion,
     spawnWindowShatter,
     spawnWreckDebris,
     spawnTracer,
     spawnKillcamBeam,
     setRicochetPreview,
+    setMortarPreview,
+    clearMortarPreview,
     triggerScreenShake,
     triggerDomeImpact,
     triggerGroundSurge,

@@ -34,7 +34,7 @@ export const GROUND_EVENT_TYPES = Object.freeze(Object.keys(GROUND_EVENTS_CONFIG
 
 const SKY_RIG_PRESETS = Object.freeze({
   MORNING: { sky: 0xffb38a, ground: 0x3b332d, sun: 0xffd2a6, sunInt: 0.95, hemiInt: 0.65, fog: 0x7b6a64, fogDens: 0.015 },
-  DAY: { sky: 0xdce6f5, ground: 0x475569, sun: 0xffffff, sunInt: 0.95, hemiInt: 1.15, fog: 0x94a3b8, fogDens: 0.0055 },
+  DAY: { sky: 0x9ec9f2, ground: 0x5c6e84, sun: 0xfff8eb, sunInt: 1.75, hemiInt: 1.15, fog: 0x8ca6c2, fogDens: 0.005 },
   EVENING: { sky: 0xd9744c, ground: 0x2c2426, sun: 0xff9458, sunInt: 0.85, hemiInt: 0.55, fog: 0x5c3c3c, fogDens: 0.014 },
   NIGHT: { sky: 0x0f1828, ground: 0x0a0e14, sun: 0x6d8cc4, sunInt: 0.35, hemiInt: 0.3, fog: 0x0d1522, fogDens: 0.022 },
 });

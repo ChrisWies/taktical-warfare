@@ -37,15 +37,37 @@ export const ATLAS_SLOTS = Object.freeze({
   ICE_MUD: 15,
 });
 
-export const SEASON_PALETTES = Object.freeze({
-  INDUSTRIAL: Object.freeze({
-    floor: '#8C96A6',
-    floorLine: '#727D8E',
+export const ARENA_THEMES = Object.freeze({
+  ARMY_BLUE: Object.freeze({
+    floor: '#4B5F78',
+    floorLine: '#5E7591',
+    wall: '#5C7390',
+    wallTrim: '#3A4B61',
+    wallRail: '#89A1BE',
+    wallStripe: '#EAB308',
+    ceiling: '#3E5066',
+    lowWall: '#6B83A1',
+    lowWallTop: '#89A1BE',
+    sill: '#748BA8',
+    crate: '#8B6B40',
+    crateTrim: '#543D20',
+    column: '#586E8A',
+    pedestal: '#4A5D75',
+    breachBase: '#6E6666',
+    breachStripe: '#9E3B33',
+    fog: '#6D85A3',
+    skyTop: '#9EC9F2',
+    skyBottom: '#6D85A3',
+    hemiGround: '#5C6E84',
+  }),
+  TACTICAL_SLATE: Object.freeze({
+    floor: '#647082',
+    floorLine: '#545E6E',
     wall: '#788292',
-    wallTrim: '#545E6E',
+    wallTrim: '#4E5868',
     wallRail: '#A4AEBD',
     wallStripe: '#EAB308',
-    ceiling: '#697383',
+    ceiling: '#566070',
     lowWall: '#788292',
     lowWallTop: '#A4AEBD',
     sill: '#7E8898',
@@ -60,6 +82,56 @@ export const SEASON_PALETTES = Object.freeze({
     skyBottom: '#94A3B8',
     hemiGround: '#475569',
   }),
+  DESERT_SAND: Object.freeze({
+    floor: '#9E8262',
+    floorLine: '#856B4E',
+    wall: '#7D6448',
+    wallTrim: '#594530',
+    wallRail: '#C4A882',
+    wallStripe: '#FF9100',
+    ceiling: '#69533B',
+    lowWall: '#8E7355',
+    lowWallTop: '#B89B78',
+    sill: '#886E51',
+    crate: '#8B6239',
+    crateTrim: '#54391F',
+    column: '#765E44',
+    pedestal: '#5C4934',
+    breachBase: '#7D6448',
+    breachStripe: '#B84A2C',
+    fog: '#B59B7A',
+    skyTop: '#DCE6F5',
+    skyBottom: '#B59B7A',
+    hemiGround: '#6B563E',
+  }),
+  ARCTIC_ICE: Object.freeze({
+    floor: '#8CA3B5',
+    floorLine: '#728B9E',
+    wall: '#627B91',
+    wallTrim: '#3E5468',
+    wallRail: '#B8CEDE',
+    wallStripe: '#00E5FF',
+    ceiling: '#4D657A',
+    lowWall: '#7690A6',
+    lowWallTop: '#B9CAD9',
+    sill: '#829BAE',
+    crate: '#6E5640',
+    crateTrim: '#453528',
+    column: '#587288',
+    pedestal: '#445B6E',
+    breachBase: '#647687',
+    breachStripe: '#00B8D4',
+    fog: '#A6BED1',
+    skyTop: '#C9E2F5',
+    skyBottom: '#A6BED1',
+    hemiGround: '#546B7D',
+  }),
+});
+
+export const ARENA_THEME_IDS = Object.freeze(Object.keys(ARENA_THEMES));
+
+export const SEASON_PALETTES = Object.freeze({
+  INDUSTRIAL: ARENA_THEMES.ARMY_BLUE,
   SUMMER: Object.freeze({
     floor: '#6b6352',
     floorLine: '#575041',
@@ -883,6 +955,7 @@ function buildBlobShadowTexture(size = 64) {
 export function createTextureAtlas() {
   let presetId = USER_SETTINGS_DEFAULTS.graphics.preset;
   let seasonId = 'INDUSTRIAL';
+  let arenaThemeId = 'ARMY_BLUE';
   let colorblindId = USER_SETTINGS_DEFAULTS.graphics.colorblind;
   let texSize = GRAPHICS_PRESETS[presetId].textureSize;
   let albedoTexture = null;
@@ -918,7 +991,9 @@ export function createTextureAtlas() {
     disposeTextures();
     const preset = GRAPHICS_PRESETS[presetId] ?? GRAPHICS_PRESETS.standard;
     texSize = preset.textureSize;
-    const pal = SEASON_PALETTES[seasonId] ?? SEASON_PALETTES.INDUSTRIAL;
+    const pal = seasonId === 'INDUSTRIAL'
+      ? (ARENA_THEMES[arenaThemeId] ?? ARENA_THEMES.ARMY_BLUE)
+      : (SEASON_PALETTES[seasonId] ?? ARENA_THEMES.ARMY_BLUE);
     const armorSize = Math.min(256, texSize);
 
     armorDetailTexture = buildArmorDetailTexture(armorSize, preset.anisotropy ?? 1);
@@ -1011,7 +1086,18 @@ export function createTextureAtlas() {
   }
 
   function getSeasonPalette() {
-    return SEASON_PALETTES[seasonId] ?? SEASON_PALETTES.INDUSTRIAL;
+    if (seasonId === 'INDUSTRIAL') {
+      return ARENA_THEMES[arenaThemeId] ?? ARENA_THEMES.ARMY_BLUE;
+    }
+    return SEASON_PALETTES[seasonId] ?? ARENA_THEMES.ARMY_BLUE;
+  }
+
+  function setArenaTheme(nextThemeId) {
+    if (!(nextThemeId in ARENA_THEMES)) return getSeasonPalette();
+    arenaThemeId = nextThemeId;
+    seasonId = 'INDUSTRIAL';
+    buildMaps();
+    return getSeasonPalette();
   }
 
   function getCamoColor(camoId) {
@@ -1059,13 +1145,15 @@ export function createTextureAtlas() {
     return rec;
   }
 
-  function rebuild({ preset = presetId, season = seasonId } = {}) {
+  function rebuild({ preset = presetId, season = seasonId, arenaTheme = arenaThemeId } = {}) {
     if (preset in GRAPHICS_PRESETS) presetId = preset;
     if (season in SEASONS_CONFIG) seasonId = season;
+    if (arenaTheme in ARENA_THEMES) arenaThemeId = arenaTheme;
     buildMaps();
     return {
       presetId,
       seasonId,
+      arenaThemeId,
       texSize,
       albedoTexture,
       normalTexture,
@@ -1077,6 +1165,7 @@ export function createTextureAtlas() {
   function init(ctx = {}) {
     if (ctx.preset && ctx.preset in GRAPHICS_PRESETS) presetId = ctx.preset;
     if (ctx.season && ctx.season in SEASONS_CONFIG) seasonId = ctx.season;
+    if (ctx.arenaTheme && ctx.arenaTheme in ARENA_THEMES) arenaThemeId = ctx.arenaTheme;
     if (ctx.colorblind && ctx.colorblind in COLORBLIND_PALETTES) colorblindId = ctx.colorblind;
     buildMaps();
     return api;
@@ -1090,6 +1179,7 @@ export function createTextureAtlas() {
     return {
       presetId,
       seasonId,
+      arenaThemeId,
       colorblindId,
       texSize,
       scorchCount: scorchRecords.length,
@@ -1101,6 +1191,7 @@ export function createTextureAtlas() {
     if (!saved || typeof saved !== 'object') return;
     if (saved.presetId && saved.presetId in GRAPHICS_PRESETS) presetId = saved.presetId;
     if (saved.seasonId && saved.seasonId in SEASONS_CONFIG) seasonId = saved.seasonId;
+    if (saved.arenaThemeId && saved.arenaThemeId in ARENA_THEMES) arenaThemeId = saved.arenaThemeId;
     if (saved.colorblindId && saved.colorblindId in COLORBLIND_PALETTES) {
       colorblindId = saved.colorblindId;
     }
@@ -1121,6 +1212,7 @@ export function createTextureAtlas() {
     importState,
     dispose,
     rebuild,
+    setArenaTheme,
     getTileUV: (slot) => getTileUV(slot, texSize, albedoTexture ? albedoTexture.flipY : true),
     getAlbedoTexture: () => albedoTexture,
     getArmorDetailTexture: () => armorDetailTexture,
@@ -1133,6 +1225,7 @@ export function createTextureAtlas() {
     getActivePalette,
     getPresetId: () => presetId,
     getSeasonId: () => seasonId,
+    getArenaThemeId: () => arenaThemeId,
     getColorblindId: () => colorblindId,
     getTextureSize: () => texSize,
     getCamoColor,
@@ -1143,6 +1236,8 @@ export function createTextureAtlas() {
     onPaletteChange,
     hexToRgb,
     ATLAS_SLOTS,
+    ARENA_THEMES,
+    ARENA_THEME_IDS,
   };
   return api;
 }

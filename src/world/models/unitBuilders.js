@@ -43,16 +43,16 @@ export const ALL_UNIT_IDS = Object.freeze([
   'siege_tank',
 ]);
 export const CONTOUR_THRESHOLD_DEG = 20;
-export const CONTOUR_COLOR_HEX = '#0B0F17';
+export const CONTOUR_COLOR_HEX = '#18222E';
 export const INVERTED_HULL_SCALE = 1.035;
-export const ARMOR_SLATE_HEX = '#647082';
-export const ARMOR_HIGHLIGHT_HEX = '#738094';
-export const ALLY_VEST_HEX = '#647082';
-export const ENEMY_ARMOR_BASE_HEX = '#647082';
-export const ENEMY_VEST_HEX = '#647082';
-export const ENEMY_HIGHLIGHT_HEX = '#738094';
-export const FRAME_DARK_HEX = '#2B3340';
-export const WEAPON_METAL_HEX = '#222730';
+export const ARMOR_SLATE_HEX = '#5B7696';
+export const ARMOR_HIGHLIGHT_HEX = '#7492B5';
+export const ALLY_VEST_HEX = '#5B7696';
+export const ENEMY_ARMOR_BASE_HEX = '#5B7696';
+export const ENEMY_VEST_HEX = '#5B7696';
+export const ENEMY_HIGHLIGHT_HEX = '#7492B5';
+export const FRAME_DARK_HEX = '#334357';
+export const WEAPON_METAL_HEX = '#2A3442';
 export const CONTOUR_MAX_DIST_M = 40;
 export const UNIT_TEAM_EMISSIVES = Object.freeze({
   TEAM_BLUE: '#38BDF8',
@@ -65,7 +65,7 @@ const _sharedContourMat = new THREE.LineBasicMaterial({
   color: CONTOUR_COLOR_HEX,
 });
 const _sharedInvertedHullMat = new THREE.MeshBasicMaterial({
-  color: 0x0B0F17,
+  color: 0x18222E,
   side: THREE.BackSide,
 });
 
@@ -285,7 +285,7 @@ export function createUnitMaterials({
 } = {}) {
   const accentHex = resolveTeamAccentColor(team, palette);
   const baseHex = camoColor || ARMOR_SLATE_HEX;
-  const vestHex = camoColor || ARMOR_SLATE_HEX;
+  const vestHex = accentHex;
   const highlightHex = camoColor || ARMOR_HIGHLIGHT_HEX;
   const visorHex = accentHex;
 
@@ -553,8 +553,8 @@ function buildTacticalHelmet(headPivot, root, mats, showContours, {
   addPart(headPivot, createWedgeGeometry(width, height, depth, 0.62, 0.032), mats.armorHighlightMat, root, {
     pos: [0, height * 0.48, 0.01], outline: true, showContours,
   });
-  // Armored brow/crown crest plate
-  addPart(headPivot, createWedgeGeometry(width * 0.78, height * 0.32, depth * 0.78, 0.55, 0.02), mats.armorMat, root, {
+  // Armored brow/crown crest plate in team color
+  addPart(headPivot, createWedgeGeometry(width * 0.78, height * 0.32, depth * 0.78, 0.55, 0.02), mats.accentMat, root, {
     pos: [0, height * 0.86, 0.02], showContours,
   });
   // Chin / jaw guard
@@ -639,15 +639,15 @@ function buildMultiLayerPauldron(armPivot, root, mats, showContours, {
   addPart(armPivot, createChamferedBoxGeometry(w * 0.88, h * 0.78, d * 0.88, 0.02), mats.frameMat, root, {
     pos: [offset[0], offset[1] - 0.02, offset[2]], showContours,
   });
-  // Outer angled beveled pauldron plate
-  addPart(armPivot, createWedgeGeometry(w, h, d, 0.64, 0.025), mats.armorHighlightMat, root, {
+  // Outer angled beveled pauldron plate in team color
+  addPart(armPivot, createWedgeGeometry(w, h, d, 0.64, 0.025), mats.accentMat, root, {
     pos: [offset[0] + side * 0.02, offset[1] + 0.02, offset[2]],
     rot: [0, 0, side * -0.18],
     outline: true,
     showContours,
   });
-  // Narrow team accent strip along outer edge
-  addPart(armPivot, new THREE.BoxGeometry(0.032, 0.042, d * 0.78), mats.accentMat, root, {
+  // Contrasting highlight trim along outer edge
+  addPart(armPivot, new THREE.BoxGeometry(0.032, 0.042, d * 0.78), mats.armorHighlightMat, root, {
     pos: [offset[0] + side * (w * 0.54), offset[1] + 0.03, offset[2]],
     rot: [0, 0, side * -0.18],
     contour: false,
@@ -725,7 +725,7 @@ function buildScoutUnit(mats, showContours) {
   });
   // Layered angled chest armor plates + glowing core
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createWedgeGeometry(0.18, 0.18, 0.09, 0.60, 0.015), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.18, 0.18, 0.09, 0.60, 0.015), mats.vestMat, root, {
       pos: [side * 0.11, 0.38, -0.13], rot: [0, side * 0.15, 0], showContours,
     });
   }
@@ -810,7 +810,7 @@ function buildHunterUnit(mats, showContours) {
   });
   // Overlapping angled chest armor plates + central emissive core
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createWedgeGeometry(0.22, 0.22, 0.10, 0.58, 0.02), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.22, 0.22, 0.10, 0.58, 0.02), mats.vestMat, root, {
       pos: [side * 0.14, 0.41, -0.15], rot: [0, side * 0.14, 0], showContours,
     });
   }
@@ -893,7 +893,7 @@ function buildAegisUnit(mats, showContours) {
   });
   // Overlapping angled chest armor plates + collar + glowing reactor core
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createWedgeGeometry(0.30, 0.28, 0.13, 0.55, 0.025), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.30, 0.28, 0.13, 0.55, 0.025), mats.vestMat, root, {
       pos: [side * 0.19, 0.50, -0.20], rot: [0, side * 0.15, 0], showContours,
     });
   }
@@ -1087,7 +1087,7 @@ function buildMortarUnit(mats, showContours) {
     pos: [0, 0.27, 0], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createWedgeGeometry(0.24, 0.22, 0.12, 0.55, 0.02), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.24, 0.22, 0.12, 0.55, 0.02), mats.vestMat, root, {
       pos: [side * 0.16, 0.34, -0.22], rot: [0, side * 0.14, 0], showContours,
     });
   }
@@ -1356,7 +1356,7 @@ function buildEngiUnit(mats, showContours) {
     pos: [0, 0.30, 0], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.14, 0.16, 0.09, 0.015), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.14, 0.16, 0.09, 0.015), mats.vestMat, root, {
       pos: [side * 0.14, 0.26, -0.18], showContours,
     });
   }
@@ -1455,7 +1455,7 @@ function buildGhostUnit(mats, showContours) {
     pos: [0, 0.33, 0], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createWedgeGeometry(0.17, 0.19, 0.08, 0.60, 0.015), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.17, 0.19, 0.08, 0.60, 0.015), mats.vestMat, root, {
       pos: [side * 0.11, 0.39, -0.12], rot: [0, side * 0.14, 0], showContours,
     });
   }
@@ -1536,7 +1536,7 @@ function buildJuggernautUnit(mats, showContours) {
   });
   // Overlapping angled chest armor plates + collar cowling + reactor core
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createWedgeGeometry(0.46, 0.42, 0.20, 0.54, 0.03), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.46, 0.42, 0.20, 0.54, 0.03), mats.vestMat, root, {
       pos: [side * 0.29, 0.68, -0.34], rot: [0, side * 0.16, 0], outline: true, showContours,
     });
     // Glowing chest vent slats

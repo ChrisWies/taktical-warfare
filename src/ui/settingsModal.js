@@ -20,6 +20,8 @@ import {
   VOICE_PACKS_PRESETS,
 } from '../config/balanceConfig.js';
 import { formatComboLabel } from '../core/keybindManager.js';
+import { ARENA_THEME_IDS, textureAtlas } from '../world/textureAtlas.js';
+import { worldRenderer } from '../world/worldRenderer.js';
 
 const TABS = [
   { id: 'graphics', label: '1) GRAFIK & ANZEIGE' },
@@ -58,6 +60,14 @@ export function createSettingsModal() {
     document.documentElement.style.setProperty('--hud-scale', String(hudScale));
     const fpsEl = document.getElementById('tw-fps-counter');
     if (fpsEl) fpsEl.hidden = settings.graphics?.fpsCounter === false;
+    const themeId = settings.graphics?.arenaTheme ?? 'ARMY_BLUE';
+    if (ARENA_THEME_IDS.includes(themeId) && textureAtlas?.getArenaThemeId?.() !== themeId) {
+      if (worldRenderer?.setArenaTheme) {
+        worldRenderer.setArenaTheme(themeId);
+      } else {
+        textureAtlas?.setArenaTheme?.(themeId);
+      }
+    }
   }
 
   async function updateUserSettings(mutator) {
@@ -97,6 +107,20 @@ export function createSettingsModal() {
           <label class="tw-card">Farbenblind-Profil
             <select class="tw-select" data-set="graphics.colorblind">
               ${Object.keys(COLORBLIND_PALETTES).map((k) => `<option value="${k}" ${g.colorblind === k ? 'selected' : ''}>${k}</option>`).join('')}
+            </select>
+          </label>
+          <label class="tw-card">Arena-Farbtheme
+            <select class="tw-select" data-set="graphics.arenaTheme">
+              ${ARENA_THEME_IDS.map((k) => {
+                const labels = {
+                  ARMY_BLUE: 'ARMY_BLUE (Armeeblau Standard)',
+                  TACTICAL_SLATE: 'TACTICAL_SLATE (Schiefer-Grau)',
+                  DESERT_SAND: 'DESERT_SAND (Ocker / Sand)',
+                  ARCTIC_ICE: 'ARCTIC_ICE (Eis / Stahl)',
+                };
+                const currentTheme = g.arenaTheme ?? textureAtlas?.getArenaThemeId?.() ?? 'ARMY_BLUE';
+                return `<option value="${k}" ${currentTheme === k ? 'selected' : ''}>${labels[k] ?? k}</option>`;
+              }).join('')}
             </select>
           </label>
           <label class="tw-card">Partikel-Dichte
