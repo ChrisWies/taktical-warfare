@@ -179,6 +179,33 @@ export function createCombatHud() {
       els.weaponWheelGrid = wheel.querySelector('#tw-weapon-wheel-grid');
     }
 
+    if (!q('tw-drone-inspect-box')) {
+      const box = document.createElement('div');
+      box.id = 'tw-drone-inspect-box';
+      box.hidden = true;
+      box.style.cssText = 'position:fixed;left:50%;top:calc(50% + 26px);transform:translateX(-50%);min-width:210px;max-width:300px;background:rgba(13,17,23,0.94);border:1px solid #00d8ff;border-left:3px solid #00d8ff;padding:6px 10px;font-size:11px;font-weight:600;color:#e6edf3;pointer-events:none;z-index:28;box-shadow:0 4px 16px rgba(0,0,0,0.6);';
+      box.innerHTML = `
+        <div id="tw-drone-inspect-title" style="color:#00d8ff;font-size:12px;font-weight:700;"></div>
+        <div id="tw-drone-inspect-chip" style="color:#ffd600;margin-top:2px;"></div>
+        <div id="tw-drone-inspect-stats" style="color:#c9d1d9;font-size:10px;margin-top:2px;"></div>
+      `;
+      rootEl.appendChild(box);
+      els.droneInspectBox = box;
+      els.droneInspectTitle = box.querySelector('#tw-drone-inspect-title');
+      els.droneInspectChip = box.querySelector('#tw-drone-inspect-chip');
+      els.droneInspectStats = box.querySelector('#tw-drone-inspect-stats');
+    }
+
+    if (!q('tw-env-edit-banner')) {
+      const banner = document.createElement('div');
+      banner.id = 'tw-env-edit-banner';
+      banner.hidden = true;
+      banner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);background:rgba(13,17,23,0.94);border:1px solid #ffd600;padding:5px 12px;font-size:11px;font-weight:700;color:#ffd600;z-index:30;pointer-events:none;letter-spacing:0.4px;';
+      banner.textContent = 'UMWELT-BEARBEITUNG AKTIV · MAUS FREI · [ESC / F4] ZURÜCK INS SPIEL';
+      rootEl.appendChild(banner);
+      els.envEditBanner = banner;
+    }
+
     // 3. Test-mode exclusive left & right collapsible Environment Control Sidebars
     if (!q('tw-env-left')) {
       const left = document.createElement('aside');
@@ -187,7 +214,7 @@ export function createCombatHud() {
       left.style.cssText = 'position:fixed;left:12px;top:132px;width:228px;background:rgba(13,17,23,0.9);border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
       left.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <strong style="color:#00d8ff;font-size:10px;letter-spacing:0.6px;">UMWELT: ZEIT &amp; SAISON</strong>
+          <strong style="color:#00d8ff;font-size:10px;letter-spacing:0.6px;">UMWELT: ZEIT &amp; SAISON [F4]</strong>
           <button type="button" class="tw-btn" id="tw-env-left-toggle" style="padding:1px 6px;font-size:10px;">−</button>
         </div>
         <div id="tw-env-left-body" style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
@@ -599,9 +626,38 @@ export function createCombatHud() {
       els.pedestalHint.hidden = isDrone || !isNearInteractivePedestal(activeBot, ctx.arena);
     }
 
+    // Drone Pause Crosshair Inspection (own bots only)
+    if (els.droneInspectBox) {
+      const insp = ctx.inspectedBot;
+      if (insp) {
+        els.droneInspectBox.hidden = false;
+        if (els.droneInspectTitle) {
+          els.droneInspectTitle.textContent = `${insp.name || insp.id} · ${String(insp.chassisId || '').toUpperCase()}`;
+        }
+        if (els.droneInspectChip) {
+          els.droneInspectChip.textContent = insp.activeChipLabel ? `AKTIVER CHIP: ${insp.activeChipLabel}` : 'AKTIVER CHIP: P1 BEREIT';
+        }
+        if (els.droneInspectStats) {
+          const hpPct = insp.maxHp > 0 ? Math.round((insp.hp / insp.maxHp) * 100) : 100;
+          const ammoPct = Math.round((insp.ammoRatio ?? 1) * 100);
+          els.droneInspectStats.textContent = `HP ${hpPct}% · MUN ${ammoPct}%`;
+        }
+      } else {
+        els.droneInspectBox.hidden = true;
+      }
+    }
+
     // Test-mode exclusive Environment Sidebars
-    if (els.envLeft) els.envLeft.hidden = !isTestMode;
-    if (els.envRight) els.envRight.hidden = !isTestMode;
+    const envEditOpen = Boolean(ctx.envEditOpen && isTestMode);
+    if (els.envEditBanner) els.envEditBanner.hidden = !envEditOpen;
+    if (els.envLeft) {
+      els.envLeft.hidden = !isTestMode;
+      els.envLeft.style.boxShadow = envEditOpen ? '0 0 18px rgba(0,216,255,0.45)' : '';
+    }
+    if (els.envRight) {
+      els.envRight.hidden = !isTestMode;
+      els.envRight.style.boxShadow = envEditOpen ? '0 0 18px rgba(255,214,0,0.45)' : '';
+    }
     if (isTestMode && ctx.envState) {
       const env = ctx.envState;
       const hr = Number(env.clockHour ?? 12);

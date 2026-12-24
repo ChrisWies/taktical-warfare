@@ -609,14 +609,101 @@ export function createPossessionController({
         triggerAlarmOffer(0, bot, 'C_HP_BELOW');
       }
 
+      const getTeamHomeZone = (b) => {
+        if ((b.team === 'TEAM_BLUE' || b.ownerSlot === 0) && arena?.startZone) {
+          return {
+            cx: arena.startZone.cx,
+            cz: arena.startZone.cz,
+            x0: arena.startZone.x0,
+            z0: arena.startZone.z0,
+            x1: arena.startZone.x1,
+            z1: arena.startZone.z1,
+            radius: 4.5,
+          };
+        }
+        if (b.homePos && Number.isFinite(b.homePos.x) && Number.isFinite(b.homePos.z)) {
+          return { cx: b.homePos.x, cz: b.homePos.z, radius: 4.5 };
+        }
+        if (arena?.startZone && (b.team === 'TEAM_BLUE' || b.ownerSlot === 0)) {
+          return { cx: arena.startZone.cx, cz: arena.startZone.cz, radius: 4.5 };
+        }
+        return null;
+      };
+
+      const isBotInHomeZone = (b, home) => {
+        if (!home) return false;
+        if (Number.isFinite(home.x0) && Number.isFinite(home.x1) && Number.isFinite(home.z0) && Number.isFinite(home.z1)) {
+          return b.x >= home.x0 - 0.5 && b.x <= home.x1 + 0.5 && b.z >= home.z0 - 0.5 && b.z <= home.z1 + 0.5;
+        }
+        return Math.hypot(b.x - home.cx, b.z - home.cz) <= (home.radius ?? 4.5);
+      };
+
+      const rechargeBotAtHome = (b, stepDt) => {
+        if (b.maxHp > 0 && b.hp < b.maxHp) {
+          b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.10 * stepDt);
+        }
+        if (b.weaponStates && typeof b.weaponStates === 'object') {
+          let totalCur = 0;
+          let totalCap = 0;
+          for (const [wId, st] of Object.entries(b.weaponStates)) {
+            const def = getWeapon(st.id ?? wId);
+            if (!def || def.infiniteAmmo || !Number.isFinite(def.magSize)) continue;
+            const maxRes = Number.isFinite(def.maxReserve) ? def.maxReserve : 0;
+            const cap = Math.max(1, def.magSize + maxRes);
+            const cur = Math.max(0, Number(st.mag ?? 0) + (Number.isFinite(st.reserve) ? Number(st.reserve) : 0));
+            const add = cap * 0.10 * stepDt;
+            const nextTotal = Math.min(cap, cur + add);
+            const nextMag = Math.min(def.magSize, nextTotal);
+            const nextRes = Math.max(0, Math.min(maxRes, nextTotal - nextMag));
+            st.mag = nextMag;
+            if (Number.isFinite(st.reserve)) st.reserve = nextRes;
+            if (wId === (b.activeWeaponId ?? wId) || totalCap === 0) {
+              totalCur = nextTotal;
+              totalCap = cap;
+            }
+          }
+          if (totalCap > 0) {
+            b.ammoRatio = Math.max(0, Math.min(1, totalCur / totalCap));
+          }
+        }
+      };
+
+      const homeZone = getTeamHomeZone(bot);
+      const atHome = isBotInHomeZone(bot, homeZone);
+      if (atHome) {
+        rechargeBotAtHome(bot, dt);
+      }
+
+      const hpRatioNow = bot.maxHp > 0 ? bot.hp / bot.maxHp : 1;
+      const ammoRatioNow = bot.ammoRatio ?? 1;
+      const readyToReturn = hpRatioNow >= 0.80 && ammoRatioNow >= 0.80;
+
+      if (bot.isRechargingAtHome && readyToReturn) {
+        bot.isRechargingAtHome = false;
+        if (bot.directCommand?.type === 'RETREAT') {
+          bot.directCommand = null;
+        }
+      }
+
       const leader = getActive(bot.ownerSlot ?? 0);
       const cmd = bot.directCommand;
       const target = bot.aiTargetId ? botsMap.get(bot.aiTargetId) : null;
       const intent = activeBotManager?.getIntent?.(bot.id) ?? null;
+      const needsRetreat = Boolean(bot.isRechargingAtHome || hasPrio5Emergency(bot) || cmd?.type === 'RETREAT');
 
-      // Priority-5 Retreat check
-      if (hasPrio5Emergency(bot) && arena?.startZone) {
-        stepAutonomousMove(bot, arena.startZone.cx, arena.startZone.cz, dt, 1.15, allBots);
+      // Priority-5 / Retreat / Home-Feld Recharge check
+      if (needsRetreat && homeZone) {
+        if (atHome) {
+          if (!readyToReturn) {
+            bot.isRechargingAtHome = true;
+            bot.isMoving = false;
+          } else {
+            bot.isRechargingAtHome = false;
+            if (bot.directCommand?.type === 'RETREAT') bot.directCommand = null;
+          }
+        } else {
+          stepAutonomousMove(bot, homeZone.cx, homeZone.cz, dt, 1.15, allBots);
+        }
       } else if (cmd?.type === 'WAIT') {
         bot.isMoving = false;
       } else if (cmd?.type === 'FOLLOW' && leader) {
@@ -653,8 +740,6 @@ export function createPossessionController({
           bot.isMoving = false;
           bot.yaw = leader.yaw ?? bot.yaw;
         }
-      } else if (cmd?.type === 'RETREAT' && arena?.startZone) {
-        stepAutonomousMove(bot, arena.startZone.cx, arena.startZone.cz, dt, 1.15, allBots);
       } else if (cmd?.type === 'FLANK_LEFT' || cmd?.type === 'FLANK_RIGHT') {
         const ref = target ?? (leader ? { x: leader.x, z: leader.z - 6 } : null);
         if (ref) {

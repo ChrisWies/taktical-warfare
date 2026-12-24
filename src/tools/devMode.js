@@ -110,6 +110,7 @@ export function createDevMode({
     if (typeof document === 'undefined' || panelEl) return;
     const el = document.createElement('aside');
     el.className = 'tw-dev-panel tw-panel';
+    el.style.cssText = 'max-height:78vh;overflow-y:auto;';
     el.hidden = !visible;
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;">

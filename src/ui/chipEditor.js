@@ -17,6 +17,7 @@ import {
   PERF_CONFIG,
 } from '../config/balanceConfig.js';
 import { findPath2DBFS } from '../gameplay/aiWorker.js';
+import { careerManager } from '../gameplay/careerManager.js';
 import { TILE } from '../world/arenaRegistry.js';
 import { buildUnitModel, disposeUnitGroup } from '../world/models/unitBuilders.js';
 
@@ -755,6 +756,9 @@ export function createChipEditor() {
   let combatLocked = false;
   let initialized = false;
   let saveFlashMsg = '';
+  let botsList = [];
+  let infoRowKey = null;
+  let validationDetailOpen = false;
 
   // Live 3D Hologram Preview state
   let holoRenderer = null;
@@ -1076,14 +1080,24 @@ export function createChipEditor() {
       : '';
 
     const aceEntries = getRowEntries(stack, 'ACE');
+    const availableBots = botsList.length > 0 ? botsList : (botRef ? [botRef] : []);
 
     containerEl.innerHTML = `
       <div class="tw-panel tw-chip-header" style="margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           ${onBack ? '<button type="button" class="tw-btn" id="tw-chip-back">← Zurück</button>' : ''}
           <div>
-            <div style="font-size:13px;font-weight:800;letter-spacing:0.06em;color:var(--cyan);">
-              BOT-PROFIL: ${escapeHtml((botRef.chassisId ?? 'HUNTER').toUpperCase())} ${escapeHtml(botRef.version ?? 'v1.2')}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div style="font-size:13px;font-weight:800;letter-spacing:0.06em;color:var(--cyan);">
+                BOT-PROFIL: ${escapeHtml((botRef.chassisId ?? 'HUNTER').toUpperCase())} ${escapeHtml(botRef.version ?? 'v1.2')}
+              </div>
+              <select class="tw-select" id="tw-chip-bot-select" aria-label="Bot auswählen" style="padding:3px 8px;font-size:11px;">
+                ${availableBots.map((b, i) => `
+                  <option value="${escapeHtml(b.id ?? String(i))}" ${(b.id && b.id === botRef.id) || b === botRef ? 'selected' : ''}>
+                    ${escapeHtml(b.name ?? `Bot ${i + 1}`)} (${escapeHtml(String(b.chassisId ?? 'scout').toUpperCase())})
+                  </option>
+                `).join('')}
+              </select>
             </div>
             <div style="font-size:10px;color:var(--muted);">${escapeHtml(botRef.name ?? 'Bot')} · Sterne: ${'★'.repeat(botRef.veteranStars ?? 0) || '—'}</div>
           </div>
@@ -1187,6 +1201,7 @@ export function createChipEditor() {
                       <button type="button" class="tw-btn" data-swap-prio="${row.prio}:${row.prio + 1}" title="Mit PRIO ${row.prio + 1} tauschen" style="padding:2px 6px;" ${row.prio >= 5 || combatLocked ? 'disabled' : ''}>↑</button>
                       <button type="button" class="tw-btn" data-swap-prio="${row.prio}:${row.prio - 1}" title="Mit PRIO ${row.prio - 1} tauschen" style="padding:2px 6px;" ${row.prio <= 1 || combatLocked ? 'disabled' : ''}>↓</button>
                       <button type="button" class="tw-btn tw-btn-danger" data-clear-row="${row.targetKey}" title="Alle Chips in ${row.label} leeren (Zeile bleibt erhalten)" style="padding:2px 6px;font-size:10px;" ${entries.length === 0 || combatLocked ? 'disabled' : ''}>Leeren</button>
+                      <button type="button" class="tw-btn${infoRowKey === row.targetKey ? ' tw-btn-primary' : ''}" data-prio-info="${row.targetKey}" title="Chip-Erklärung &amp; Gesamtverhalten anzeigen" style="padding:2px 6px;font-size:10px;">?</button>
                     </div>
                   </div>
                   <div class="tw-prio-row-body">
@@ -1226,6 +1241,41 @@ export function createChipEditor() {
               <span class="tw-badge is-mark">GADGET: ${escapeHtml(botRef.gadgetId ?? 'NONE')}</span>
             </div>
           </div>
+
+          ${infoRowKey ? (() => {
+            const rowMeta = PRIORITY_ROWS.find((r) => r.targetKey === infoRowKey);
+            const rowEnts = getRowEntries(stack, infoRowKey);
+            const behaviorLines = PRIORITY_ROWS.map((r) => {
+              const ents = getRowEntries(stack, r.targetKey);
+              if (ents.length === 0) return `• ${r.label} (${r.role}): Leer — wird übersprungen.`;
+              const desc = ents.map(({ slot }) => {
+                const cDef = CHIP_CATALOG[slot.chipId];
+                const conds = (slot.conditions ?? []).join(' & ');
+                return conds ? `Wenn ${conds}: ${cDef?.shortDesc ?? slot.chipId}` : (cDef?.shortDesc ?? slot.chipId);
+              }).join(' | ');
+              return `• ${r.label}: ${desc}`;
+            });
+            return `
+              <div class="tw-card" style="border-left:3px solid #00d8ff;padding:8px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="color:#00d8ff;font-size:12px;">${escapeHtml(rowMeta?.label ?? infoRowKey)} — CHIP-ERKLÄRUNG</strong>
+                  <button type="button" class="tw-btn" data-prio-info="${infoRowKey}" style="padding:1px 6px;font-size:10px;">✕</button>
+                </div>
+                ${rowEnts.length === 0
+                  ? '<div class="tw-muted" style="font-size:11px;">Diese Prioritätszeile ist aktuell leer.</div>'
+                  : rowEnts.map(({ slot }) => {
+                    const cDef = CHIP_CATALOG[slot.chipId];
+                    return `<div style="font-size:11px;"><strong>${escapeHtml(slot.chipId)}:</strong> ${escapeHtml(cDef?.shortDesc ?? '—')}</div>`;
+                  }).join('')}
+                <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:6px;margin-top:2px;">
+                  <strong style="color:#ffd600;font-size:11px;">GESAMTVERHALTEN DES BOTS (PRIO 5 → 1):</strong>
+                  <div style="display:flex;flex-direction:column;gap:3px;margin-top:4px;font-size:10px;color:#c9d1d9;">
+                    ${behaviorLines.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+                  </div>
+                </div>
+              </div>
+            `;
+          })() : ''}
 
           ${!inspectedDef ? '<div class="tw-card-desc">Wähle einen Chip im Stapel oder links in der Bibliothek für Details &amp; Parameter.</div>' : `
             <div class="tw-card">
@@ -1277,9 +1327,33 @@ export function createChipEditor() {
           `}
 
           ${budgetWarn}
-          <div class="tw-badge ${totalErrors === 0 ? 'is-ok' : 'is-danger'}" style="justify-content:center;padding:6px;font-weight:700;">
-            ${totalErrors === 0 ? 'STACK VALIDATED - 0 ERRORS' : `${totalErrors} VALIDATION ERROR(S)`}
-          </div>
+          <button type="button" id="tw-chip-validation-badge" class="tw-badge ${totalErrors === 0 ? 'is-ok' : 'is-danger'}" style="justify-content:center;padding:6px;font-weight:700;width:100%;cursor:${totalErrors > 0 ? 'pointer' : 'default'};">
+            ${totalErrors === 0 ? 'STACK VALIDATED - 0 ERRORS' : `${totalErrors} VALIDATION ERROR(S) — KLICKEN FÜR LÖSUNG`}
+          </button>
+          ${validationDetailOpen && totalErrors > 0 ? (() => {
+            const allErrs = [];
+            for (const arr of diagnostics.values()) {
+              for (const er of arr) allErrs.push(er);
+            }
+            return `
+              <div class="tw-card" style="border-left:3px solid #ff3d00;padding:8px;display:flex;flex-direction:column;gap:6px;">
+                <strong style="color:#ff5c77;font-size:11px;">FEHLER- &amp; LÖSUNGS-ERKLÄRUNG</strong>
+                ${allErrs.map((er) => {
+                  const code = String(er?.code ?? '');
+                  let solution = 'Prüfe Kompatibilität (Chassis/Rolle) und kombiniere Bedingungen mit einer Aktion.';
+                  if (code.includes('BUDGET')) solution = 'Entferne teure Chips oder tausche gegen günstigere Varianten (z. B. 1 PT), bis das Command-Budget passt.';
+                  else if (code.includes('NO_MOVE') || code.includes('NO_ACTION')) solution = 'Füge mindestens einen Aktions-Chip (z. B. A_ATTACK, A_FOLLOW oder A_COVER) in PRIO 1–4 ein.';
+                  else if (code.includes('ACE')) solution = 'Erst ab 3 Veteran-Sternen verfügbar — verschiebe den Chip in PRIO 1–5.';
+                  return `
+                    <div style="font-size:10px;border-bottom:1px solid rgba(255,255,255,0.08);padding-bottom:4px;">
+                      <div style="color:#ff8a80;font-weight:700;">${escapeHtml(er?.code || 'FEHLER')}: ${escapeHtml(er?.label || 'Unstimmige Chip-Kombination')}</div>
+                      <div style="color:#c9d1d9;">Lösung: ${escapeHtml(solution)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `;
+          })() : ''}
           ${saveFlashMsg ? `<div class="tw-badge is-info" style="justify-content:center;">${escapeHtml(saveFlashMsg)}</div>` : ''}
           <button type="button" class="tw-btn tw-btn-primary" id="tw-chip-save" style="padding:8px;" ${combatLocked ? 'disabled' : ''}>[ÄNDERUNGEN SPEICHERN]</button>
         </div>
@@ -1337,6 +1411,19 @@ export function createChipEditor() {
       if (e.target.closest?.('#tw-chip-save')) {
         await (onSave?.(botRef) ?? onChange?.(botRef));
         saveFlashMsg = 'Gespeichert';
+        render();
+        return;
+      }
+      if (e.target.closest?.('#tw-chip-validation-badge')) {
+        validationDetailOpen = !validationDetailOpen;
+        render();
+        return;
+      }
+      const infoBtn = e.target.closest?.('[data-prio-info]');
+      if (infoBtn) {
+        e.stopPropagation();
+        const rk = infoBtn.getAttribute('data-prio-info');
+        infoRowKey = infoRowKey === rk ? null : rk;
         render();
         return;
       }
@@ -1487,6 +1574,23 @@ export function createChipEditor() {
     });
 
     el.addEventListener('change', (e) => {
+      if (e.target.id === 'tw-chip-bot-select') {
+        const val = e.target.value;
+        const available = botsList.length > 0 ? botsList : (botRef ? [botRef] : []);
+        const nextBot = available.find((b, i) => (b.id ?? String(i)) === val) ?? available[0];
+        if (nextBot && nextBot !== botRef) {
+          botRef = nextBot;
+          ensureBotDefaults(botRef);
+          selectedSlotIdx = botRef.chipStack?.length > 0 ? 0 : -1;
+          selectedCondIdx = null;
+          previewLibChipId = null;
+          infoRowKey = null;
+          validationDetailOpen = false;
+          saveFlashMsg = '';
+          render();
+        }
+        return;
+      }
       if (e.target.id === 'tw-chip-env-reflex' && botRef && !combatLocked) {
         botRef.envReflex = e.target.value;
         onChange?.(botRef);
@@ -1623,6 +1727,12 @@ export function createChipEditor() {
     init(ctx = {}) {
       containerEl = ctx.container ?? null;
       botRef = ctx.bot ?? null;
+      const roster = careerManager?.getState?.()?.squadState?.roster;
+      botsList = Array.isArray(ctx.bots) && ctx.bots.length > 0
+        ? ctx.bots
+        : (Array.isArray(roster) && roster.length > 0 ? roster : (botRef ? [botRef] : []));
+      infoRowKey = null;
+      validationDetailOpen = false;
       if (Array.isArray(ctx.unlockedChips)) unlockedChips = new Set(ctx.unlockedChips);
       combatLocked = Boolean(ctx.combatLocked);
       onChange = ctx.onChange ?? null;

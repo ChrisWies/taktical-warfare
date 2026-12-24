@@ -125,6 +125,7 @@ function createBotEntity({
     x,
     y: 0,
     z,
+    homePos: { x, z },
     yaw,
     pitch: 0,
     radius: stats.radius,
@@ -437,9 +438,11 @@ async function bootstrap() {
   let hangarOrbit = false;
   let matchTimeSec = 0;
   let soloPaused = false;
+  let envEditOpen = false;
   let lastRebooting = false;
   let tabOpenedAtMs = 0;
   let wasPointerLockedBeforeTab = false;
+  let wasPointerLockedBeforeEnv = false;
 
   function syncCombatInputState() {
     const modalOpen = Boolean(uiManager.hasBlockingModalOpen?.());
@@ -448,13 +451,36 @@ async function bootstrap() {
     const rebooting = possessionController.getSlotState?.(0)?.phase === 'REBOOTING';
     const visorOpen = Boolean(commandPost.isTabVisorOpen?.());
     const inCombat = uiManager.getCurrentLevel?.() === 3;
-    const combatActive = inCombat && !modalOpen && !soloPaused && !testPanelOpen && !weaponWheelOpen && !rebooting;
+    const combatActive = inCombat && !modalOpen && !soloPaused && !envEditOpen && !testPanelOpen && !weaponWheelOpen && !rebooting;
     inputRouter.setActiveContext(visorOpen ? 'TAB_VISOR' : combatActive ? 'EGO' : 'MENU');
     playerController.setInputSuppressed(!combatActive);
     audioEngine.setMusicContext?.(inCombat ? 'combat' : 'menu');
     if (!combatActive) {
       playerController.releasePointerLockProgrammatically();
     }
+  }
+
+  function setEnvEditOpen(next, { relock = true } = {}) {
+    const flag = Boolean(next);
+    if (flag === envEditOpen) return;
+    if (flag) {
+      wasPointerLockedBeforeEnv = Boolean(typeof document !== 'undefined' && document.pointerLockElement);
+      envEditOpen = true;
+      playerController.releasePointerLockProgrammatically();
+      syncCombatInputState();
+      return;
+    }
+    envEditOpen = false;
+    syncCombatInputState();
+    if (relock && wasPointerLockedBeforeEnv && uiManager.getCurrentLevel?.() === 3 && !soloPaused && canvas?.requestPointerLock) {
+      try {
+        const res = canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {
+        // Ignore rejected pointer lock requests without user gesture.
+      }
+    }
+    wasPointerLockedBeforeEnv = false;
   }
 
   function openTabVisor() {
@@ -499,6 +525,10 @@ async function bootstrap() {
     playerController.releasePointerLockProgrammatically();
     replayRecorder.stopRecording();
     modeManager.abortMatch();
+    bots = [];
+    botMap.clear();
+    worldRenderer.setSceneEntities({ bots: [], drops: [], wrecks: [], domes: [] });
+    worldRenderer.setHangarMode(true, { squad: buildPlayerSquadConfig(careerManager.getState()) });
     uiManager.setTabVisorOpen(false);
     uiManager.setScreen(1);
     syncCombatInputState();
@@ -711,16 +741,27 @@ async function bootstrap() {
       if (action === 'selectReboot') possessionController.selectRebootTarget(payload, 0);
       if (action === 'abortBattle') abortBattle();
       if (action === 'weaponWheelToggled') syncCombatInputState();
-      if (action === 'envSetTime') environmentSystem.setTimeOfDay(payload);
+      if (action === 'envSetTime') {
+        environmentSystem.setTimeOfDay(payload);
+        environmentSystem.update(0.016, { bots: [], itemsSystem });
+      }
       if (action === 'envToggleTimeFlow') {
         const curPreset = environmentSystem.exportState?.()?.timeFlowPreset ?? 'STATIC';
         environmentSystem.setTimeFlowPreset(curPreset === 'STATIC' ? 'TACTICAL_CYCLE' : 'STATIC');
+        environmentSystem.update(0.016, { bots: [], itemsSystem });
       }
-      if (action === 'envSetSeason') environmentSystem.setSeason(payload);
-      if (action === 'envSetWeather') environmentSystem.setWeather(payload);
+      if (action === 'envSetSeason') {
+        environmentSystem.setSeason(payload);
+        environmentSystem.update(0.016, { bots: [], itemsSystem });
+      }
+      if (action === 'envSetWeather') {
+        environmentSystem.setWeather(payload);
+        environmentSystem.update(0.016, { bots: [], itemsSystem });
+      }
       if (action === 'envSetWind') {
         const curWind = environmentSystem.getWindVec();
         environmentSystem.setWindVec(curWind.angleRad ?? 0.3, payload, curWind.dynamic);
+        environmentSystem.update(0.016, { bots: [], itemsSystem });
       }
       if (action === 'envTriggerEvent') {
         const active = possessionController.getActive(0);
@@ -732,6 +773,7 @@ async function bootstrap() {
         } else {
           environmentSystem.triggerAirEvent(payload, { x: tx, z: tz });
         }
+        environmentSystem.update(0.016, { bots: [], itemsSystem });
       }
       if (action === 'exportBackup') {
         const result = await backupVault.createBackup({ compress: true });
@@ -819,6 +861,8 @@ async function bootstrap() {
       arenaTestPanel.setOpen(false);
       syncCombatInputState();
     },
+    isEnvEditOpen: () => envEditOpen,
+    onCloseEnvEdit: () => setEnvEditOpen(false, { relock: true }),
     isStatsConsoleOpen: () => combatHud.isStatsOpen?.(),
     onCloseStatsConsole: () => combatHud.toggleStatsConsole?.(false),
   });
@@ -935,6 +979,12 @@ async function bootstrap() {
         if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
         else commandPost.requestCeasefire('TEAM_BLUE', 'Commander');
       }
+      if (evt.code === 'F4' && !evt.ctrlKey && !evt.metaKey && !evt.altKey && uiManager.getCurrentLevel?.() === 3 && modeManager.getActiveSession()?.mode === 'test_mode') {
+        evt.preventDefault();
+        if (!evt.repeat) {
+          setEnvEditOpen(!envEditOpen, { relock: true });
+        }
+      }
     });
     window.addEventListener('keyup', (evt) => {
       if (evt.code === 'Tab' && commandPost.isTabVisorOpen()) {
@@ -962,7 +1012,8 @@ async function bootstrap() {
       lastTs = now;
 
       commandPost.update(dt, { environmentSystem });
-      const simFrozen = commandPost.isSimulationFrozen() || soloPaused || playerController.isDroneFrozen();
+      const inCombatLevel = uiManager.getCurrentLevel?.() === 3;
+      const simFrozen = !inCombatLevel || commandPost.isSimulationFrozen() || soloPaused || envEditOpen || playerController.isDroneFrozen();
       const simDt = simFrozen ? 0 : dt;
       matchTimeSec += simDt;
 
@@ -973,7 +1024,7 @@ async function bootstrap() {
       }
 
       inputRouter.update(simDt);
-      environmentSystem.update(simDt, { bots, itemsSystem });
+      environmentSystem.update(envEditOpen ? dt : simDt, { bots: envEditOpen ? [] : bots, itemsSystem });
 
       const activeBotBeforeTick = possessionController.getActive(0);
       const activeBotIdBeforeTick = activeBotBeforeTick?.id ?? '';
@@ -1029,6 +1080,49 @@ async function bootstrap() {
       const dronePose = playerController.isDroneMode()
         ? { ...playerController.getDronePos(), yaw: playerController.exportState().yaw }
         : null;
+
+      let inspectedBot = null;
+      if (playerController.isDroneMode() && (playerController.isDroneFrozen() || commandPost.isSimulationFrozen())) {
+        const cam = worldRenderer.getCamera?.();
+        if (cam) {
+          cam.updateMatrixWorld();
+          const me = cam.matrixWorld.elements;
+          const fx = -me[8];
+          const fy = -me[9];
+          const fz = -me[10];
+          const fLen = Math.hypot(fx, fy, fz) || 1;
+          const dirX = fx / fLen;
+          const dirY = fy / fLen;
+          const dirZ = fz / fLen;
+          let bestDist = Infinity;
+          for (const b of bots) {
+            if (!b || b.hp <= 0 || (b.team !== 'TEAM_BLUE' && b.ownerSlot !== 0)) continue;
+            const bx = b.x - cam.position.x;
+            const by = (b.y ?? 0) + 0.9 - cam.position.y;
+            const bz = b.z - cam.position.z;
+            const proj = bx * dirX + by * dirY + bz * dirZ;
+            if (proj < 0.5 || proj > 110) continue;
+            const px = bx - dirX * proj;
+            const py = by - dirY * proj;
+            const pz = bz - dirZ * proj;
+            const perp = Math.hypot(px, py, pz);
+            const hitR = Math.max(0.85, (b.radius ?? 0.5) * 1.55);
+            if (perp <= hitR && proj < bestDist) {
+              bestDist = proj;
+              inspectedBot = {
+                id: b.id,
+                name: b.name,
+                chassisId: b.chassisId,
+                hp: b.hp,
+                maxHp: b.maxHp,
+                ammoRatio: b.ammoRatio ?? 1,
+                activeChipLabel: b.activeChipLabel || '',
+              };
+            }
+          }
+        }
+      }
+
       combatHud.update(dt, {
         arena: currentArena,
         activeBot,
@@ -1045,6 +1139,8 @@ async function bootstrap() {
         emergencyEject,
         funkEnergy: energyNow,
         isTestMode,
+        envEditOpen,
+        inspectedBot,
         dronePose,
         envState: isTestMode ? environmentSystem.exportState() : null,
       });

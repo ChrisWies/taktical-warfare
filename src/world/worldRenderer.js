@@ -413,8 +413,8 @@ export function createWorldRenderer({
     ricochetPreviewLine.frustumCulled = false;
     poolsRoot.add(ricochetPreviewLine);
 
-    // Compact 3D Team Marker Pool (1 draw call over visible units)
-    const teamMarkerGeo = new THREE.OctahedronGeometry(0.14, 0);
+    // Compact 3D Team HP Bar Pool (1 draw call over visible units)
+    const teamMarkerGeo = new THREE.BoxGeometry(0.92, 0.075, 0.06);
     poolGeos.push(teamMarkerGeo);
     glowPool.teamMarkers = new THREE.InstancedMesh(teamMarkerGeo, glowMat, MAX_BOT_INSTANCES);
     glowPool.teamMarkers.name = 'tw_team_markers';
@@ -1386,7 +1386,7 @@ export function createWorldRenderer({
           }
         }
 
-        // Compact 3D Team Marker over visible units for instant friend/foe recognition at distance
+        // Thin 3D Team-Colored HP Bar over visible units (Blue = Friend, Red = Enemy 1, Gold = Enemy 2)
         if (
           glowPool.teamMarkers &&
           teamMarkerIdx < MAX_BOT_INSTANCES &&
@@ -1398,10 +1398,12 @@ export function createWorldRenderer({
             : (bot.chassisId === 'mine_dog' || bot.chassisId === 'leech')
               ? 1.15
               : 2.18;
-          _euler.set(0, timeAccum * 1.8 + i * 0.4, 0);
+          const hpRatio = bot.maxHp > 0 ? Math.max(0.06, Math.min(1, bot.hp / bot.maxHp)) : 1;
+          const camYaw = camera?.rotation?.y ?? 0;
+          _euler.set(0, camYaw, 0);
           _quat.setFromEuler(_euler);
           _pos.set(bx, by + markerOffset, bz);
-          _scale.set(1, 1.35, 1);
+          _scale.set(hpRatio, 1, 1);
           _m4.compose(_pos, _quat, _scale);
           glowPool.teamMarkers.setMatrixAt(teamMarkerIdx, _m4);
           _color.set(getTeamColor(bot.team));

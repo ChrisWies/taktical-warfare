@@ -39,6 +39,7 @@ import { minimap } from './minimap.js';
 import { generateCoachTips, selectMvpAwards } from './mvpPodium.js';
 import { settingsModal } from './settingsModal.js';
 import { tooltipManager } from './tooltipManager.js';
+import { createUnitGalleryModal } from './unitGalleryModal.js';
 import { workshopView } from './workshopView.js';
 
 export const MAIN_NAV_BUTTONS = Object.freeze([
@@ -60,7 +61,6 @@ const MODE_TILES = [
   { id: 'league', title: 'Liga', size: 'Bracket', slots: '1v1 Baum', control: 'Drohne (PS)', desc: 'Gewertete Brackets (Bronze–Heavy) & Saison-Rangliste.' },
   { id: 'training_gen', title: 'Trainings-Generator', size: '40/60/80', slots: 'Auto-Match', control: 'Fokus-Übung', desc: 'Dynamisches Trainings-Szenario nach Fokus & Seed.' },
   { id: 'custom_campaign', title: 'Custom / Herausforderungen / Mini-Kampagnen', size: '20–200', slots: '3–5 Stufen', control: 'Szenario', desc: 'Eigene .arena.json & .campaign.json.' },
-  { id: 'test_mode', title: 'Testmodus (Groß-Arenen)', size: '100–400', slots: '5v5–100v100', control: 'Sandbox [Strg+E]', desc: 'Große Arenen (200x200, 300x300, 400x400) für große Einheitenverbände & Sandbox.' },
 ];
 
 const QUICK_DOCTRINE_LOADOUTS = [
@@ -214,6 +214,152 @@ export function createUiManager() {
   let currentFps = 60;
   let ctxRef = {};
   let initialized = false;
+  let unitGalleryModal = null;
+  let skirmishPreviewEl = null;
+  let sessionEndedEl = null;
+
+  function ensureUnitGalleryModal() {
+    if (!unitGalleryModal) {
+      unitGalleryModal = createUnitGalleryModal({
+        audioEngine: ctxRef.audioEngine,
+        onClose: () => ctxRef.onOverlayStateChange?.(),
+      });
+    }
+    return unitGalleryModal;
+  }
+
+  function closeSkirmishPreviewModal() {
+    if (!skirmishPreviewEl) return;
+    skirmishPreviewEl.remove();
+    skirmishPreviewEl = null;
+    ctxRef.onOverlayStateChange?.();
+  }
+
+  function openSkirmishPreviewModal() {
+    if (typeof document === 'undefined') return;
+    closeSkirmishPreviewModal();
+    const wrap = document.createElement('div');
+    wrap.className = 'tw-modal-backdrop';
+    wrap.id = 'tw-skirmish-preview-modal';
+    wrap.innerHTML = `
+      <div class="tw-panel tw-modal" style="width:min(760px,95vw);padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <strong style="color:#00d8ff;font-size:15px;">ARENA-DUELL / TEAM-SKIRMISH [VORSCHAU]</strong>
+            <div class="tw-muted" style="font-size:11px;">Konfigurations-Vorschau für kommende Mehrteam- &amp; Duell-Modi</div>
+          </div>
+          <button type="button" class="tw-btn" id="tw-skirmish-close">✕ Schließen [ESC]</button>
+        </div>
+
+        <div class="tw-badge is-mark" style="padding:8px 10px;font-size:11px;">
+          VORSCHAU-HINWEIS: Reines UI-Mockup — noch keine Match-Start-Logik hinterlegt.
+        </div>
+
+        <div class="tw-skirmish-preview-grid">
+          <div class="tw-card" style="padding:10px;display:flex;flex-direction:column;gap:8px;">
+            <strong style="font-size:12px;color:#00d8ff;">TEAM-AUFTEILUNG</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;" id="tw-skirmish-teams">
+              ${['1v1', '2v2', '3v3', '3v2', '4v1', '5v1'].map((t, idx) => `
+                <button type="button" class="tw-tab-btn${idx === 1 ? ' is-active' : ''}" data-sk-team="${t}">${t}</button>
+              `).join('')}
+            </div>
+
+            <strong style="font-size:12px;color:#00d8ff;margin-top:4px;">ARENA-TYP &amp; GRÖSSE</strong>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="tw-tab-btn is-active" data-sk-type="labyrinth" style="flex:1;">Labyrinth</button>
+              <button type="button" class="tw-tab-btn" data-sk-type="random" style="flex:1;">Zufalls-Arena</button>
+            </div>
+            <select class="tw-select" aria-label="Skirmish Arena-Größe">
+              <option value="40">40 x 40 (Kompakt)</option>
+              <option value="60" selected>60 x 60 (Standard)</option>
+              <option value="80">80 x 80 (Groß)</option>
+              <option value="120">120 x 120 (Taktisch)</option>
+            </select>
+          </div>
+
+          <div class="tw-card" style="padding:10px;display:flex;flex-direction:column;gap:8px;">
+            <strong style="font-size:12px;color:#ffd600;">UMWELT &amp; EVENTS</strong>
+            <label class="tw-check-inline"><input type="checkbox" checked /> Winter / Schnee (Schneesturm)</label>
+            <label class="tw-check-inline"><input type="checkbox" checked /> Dynamischer Wind (Ballistik)</label>
+            <label class="tw-check-inline"><input type="checkbox" /> Periodisches Bombardement</label>
+            <label class="tw-check-inline"><input type="checkbox" /> Erdbeben / Tektonik</label>
+            <label class="tw-check-inline"><input type="checkbox" /> EMP-Störwellen</label>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span class="tw-muted" id="tw-skirmish-summary" style="font-size:11px;">Gewählt: 2v2 · Labyrinth · 60 x 60</span>
+          <button type="button" class="tw-btn" id="tw-skirmish-ok">Vorschau schließen</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    skirmishPreviewEl = wrap;
+    ctxRef.onOverlayStateChange?.();
+
+    let selTeam = '2v2';
+    let selType = 'Labyrinth';
+    const updateSummary = () => {
+      const s = wrap.querySelector('#tw-skirmish-summary');
+      const sz = wrap.querySelector('select')?.value ?? '60';
+      if (s) s.textContent = `Gewählt: ${selTeam} · ${selType} · ${sz} x ${sz} (Vorschau)`;
+    };
+
+    wrap.addEventListener('click', (ev) => {
+      if (ev.target === wrap || ev.target.closest?.('#tw-skirmish-close') || ev.target.closest?.('#tw-skirmish-ok')) {
+        closeSkirmishPreviewModal();
+        return;
+      }
+      const tBtn = ev.target.closest?.('[data-sk-team]');
+      if (tBtn) {
+        wrap.querySelectorAll('[data-sk-team]').forEach((b) => b.classList.remove('is-active'));
+        tBtn.classList.add('is-active');
+        selTeam = tBtn.getAttribute('data-sk-team') || '2v2';
+        updateSummary();
+        return;
+      }
+      const tyBtn = ev.target.closest?.('[data-sk-type]');
+      if (tyBtn) {
+        wrap.querySelectorAll('[data-sk-type]').forEach((b) => b.classList.remove('is-active'));
+        tyBtn.classList.add('is-active');
+        selType = tyBtn.getAttribute('data-sk-type') === 'random' ? 'Zufalls-Arena' : 'Labyrinth';
+        updateSummary();
+      }
+    });
+    wrap.querySelector('select')?.addEventListener('change', updateSummary);
+  }
+
+  async function exitGameSession() {
+    try {
+      await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+    } catch {
+      // ignore save errors on exit
+    }
+    try {
+      window.close();
+    } catch {
+      // Browser may block window.close() for non-script-opened tabs
+    }
+    if (typeof document !== 'undefined' && !sessionEndedEl) {
+      const el = document.createElement('div');
+      el.className = 'tw-session-ended';
+      el.innerHTML = `
+        <div class="tw-panel tw-session-ended-card">
+          <strong style="color:#00d8ff;font-size:18px;">SITZUNG BEENDET</strong>
+          <p style="color:#c9d1d9;font-size:13px;margin:0;">
+            Dein Commander-Profil wurde gespeichert. Du kannst dieses Browser-Tab jetzt sicher schließen.
+          </p>
+          <button type="button" class="tw-btn tw-btn-primary" id="tw-session-resume-btn">Zurück zum Hauptmenü</button>
+        </div>
+      `;
+      document.body.appendChild(el);
+      sessionEndedEl = el;
+      el.querySelector('#tw-session-resume-btn')?.addEventListener('click', () => {
+        el.remove();
+        sessionEndedEl = null;
+      });
+    }
+  }
 
   function getMeta() {
     return ctxRef.state?.getSlice?.('meta') ?? {};
@@ -287,12 +433,19 @@ export function createUiManager() {
     const defaultStage = Math.min(10, doneCount + 1);
     const trophyCount = (meta.unlockedTrophies ?? []).length;
 
+    const ac = meta.activeContracts ?? {};
+    const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
+    const openContracts = allContracts.filter((c) => !c.claimed);
+    const claimedCount = allContracts.length - openContracts.length;
+    const today = new Date().toISOString().slice(0, 10);
+    const canReroll = ac.lastRerollDate !== today;
+
     startEl.innerHTML = `
       <div class="tw-start-layout">
         <div class="tw-panel tw-start-hero${hangarPhotoMode ? ' is-photo-mode' : ''}">
           <div class="tw-start-logo-row">
             <h1 class="tw-start-logo">${BRANDING.START_SCREEN_LOGO}</h1>
-            <span class="tw-badge is-info">v1.4-final</span>
+            <span class="tw-badge is-info">v1.5</span>
           </div>
           <div class="tw-start-sub">${BRANDING.START_SCREEN_SUBLINE}</div>
           <nav class="tw-main-nav" aria-label="Hauptmenü">
@@ -308,37 +461,17 @@ export function createUiManager() {
                 <span class="tw-nav-arrow">${b.primary ? '&gt;&gt;' : '→'}</span>
               </button>
             `).join('')}
+            <button type="button" class="tw-nav-btn" id="tw-skirmish-preview-btn">
+              <span class="tw-nav-btn-left">
+                <span class="tw-nav-icon-box">${getNavIconSvg('radar')}</span>
+                <span>
+                  <span>Arena-Duell / Team-Skirmish [VORSCHAU]</span>
+                  <span class="tw-nav-sub">1v1–5v1, Labyrinth, Größe &amp; Umwelt-Vorschau</span>
+                </span>
+              </span>
+              <span class="tw-nav-arrow">→</span>
+            </button>
           </nav>
-
-          <div class="tw-testmode-card" id="tw-menu-testmode">
-            <div class="tw-onboarding-head">
-              <strong style="color:var(--mark);">TESTMODUS // GROSS-ARENEN &amp; SANDBOX</strong>
-              <span class="tw-badge is-mark">[Strg+E]</span>
-            </div>
-            <div class="tw-testmode-controls">
-              <select class="tw-select" id="tw-testmode-size" aria-label="Arena-Größe" style="flex:1;min-width:105px;">
-                <option value="100">100 x 100</option>
-                <option value="200" selected>200 x 200</option>
-                <option value="300">300 x 300</option>
-                <option value="400">400 x 400</option>
-              </select>
-              <select class="tw-select" id="tw-testmode-units" aria-label="Einheitenverband" style="flex:1;min-width:95px;">
-                <option value="5">5 vs 5</option>
-                <option value="15" selected>15 vs 15</option>
-                <option value="30">30 vs 30</option>
-                <option value="50">50 vs 50</option>
-                <option value="100">100 vs 100</option>
-              </select>
-              <select class="tw-select" id="tw-testmode-layout" aria-label="Layout" style="flex:1;min-width:105px;">
-                <option value="semi">Semi-Arena</option>
-                <option value="hex">Hex-Festung</option>
-              </select>
-            </div>
-            <label class="tw-check-inline">
-              <input type="checkbox" id="tw-testmode-spectator" /> Als Leitstand / Drohne starten
-            </label>
-            <button type="button" class="tw-btn tw-btn-gold" id="tw-testmode-start">&gt;&gt; TESTMODUS STARTEN</button>
-          </div>
 
           <div class="tw-onboarding-card">
             <div class="tw-onboarding-head">
@@ -350,44 +483,76 @@ export function createUiManager() {
                 ${Array.from({ length: 10 }, (_, idx) => `<option value="${idx + 1}"${idx + 1 === defaultStage ? ' selected' : ''}>Stufe ${idx + 1}</option>`).join('')}
               </select>
               <button type="button" class="tw-btn tw-btn-primary" id="tw-bootcamp-start" style="flex:1;">&gt;&gt; BOOTCAMP STARTEN</button>
-              ${!isBootcampSkipped && doneCount < 10 ? '<button type="button" class="tw-btn" id="tw-bootcamp-skip">Bootcamp überspringen</button>' : ''}
+              ${!isBootcampSkipped && doneCount < 10 ? '<button type="button" class="tw-btn" id="tw-bootcamp-skip">Überspringen</button>' : ''}
             </div>
           </div>
-          ${(() => {
-            const ac = meta.activeContracts ?? {};
-            const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
-            if (allContracts.length === 0) return '';
-            const openContracts = allContracts.filter((c) => !c.claimed);
-            const claimedCount = allContracts.length - openContracts.length;
-            const today = new Date().toISOString().slice(0, 10);
-            const canReroll = ac.lastRerollDate !== today;
-            return `
-              <div class="tw-panel tw-contracts-box">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;flex-shrink:0;">
-                  <strong style="font-size:11px;">TACTICAL_CONTRACTS (${openContracts.length} OFFEN${claimedCount > 0 ? ` · ${claimedCount}✓` : ''})</strong>
-                  <span class="tw-badge is-info">${canReroll ? '1x REROLL FREI' : 'REROLL GENUTZT'}</span>
-                </div>
-                <div class="tw-contracts-scroll">
-                  ${openContracts.length === 0
-                    ? '<div class="tw-muted" style="font-size:11px;">Alle aktiven Aufträge eingesammelt ✓</div>'
-                    : openContracts.map((c) => `
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;">
-                      <span>${c.isWeekly ? '[W]' : '[D]'} ${c.label} (${c.progress}/${c.target}) · +${c.scrapReward}S</span>
-                      <div style="display:flex;gap:3px;flex-shrink:0;">
-                        ${!c.isWeekly && canReroll && !c.completed ? `<button type="button" class="tw-btn" data-contract-reroll="${c.uid}" style="padding:2px 6px;font-size:10px;">↻</button>` : ''}
-                        ${c.completed && !c.claimed ? `<button type="button" class="tw-btn tw-btn-ok" data-contract-claim="${c.uid}" style="padding:2px 6px;font-size:10px;">EINLÖSEN</button>` : ''}
-                      </div>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-            `;
-          })()}
+
+          <button type="button" class="tw-btn tw-btn-danger" id="tw-exit-game-btn" style="margin-top:10px;width:100%;">[SPIEL BEENDEN]</button>
         </div>
 
-        <div class="tw-hangar-stage-tag">
-          <span class="tw-badge is-info">LIVE-3D-HANGAR // EINSATZBEREIT</span>
-          ${hangarPhotoMode ? '<span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span> <button type="button" class="tw-btn tw-btn-gold" id="tw-hangar-snap">📷 FOTO (PNG)</button>' : ''}
+        <div class="tw-start-center-col">
+          <section class="tw-panel tw-start-testmode-panel" id="tw-menu-testmode" aria-label="Testmodus">
+            <div class="tw-onboarding-head">
+              <strong style="color:var(--mark);">TESTMODUS // GROSS-ARENEN &amp; SANDBOX</strong>
+              <span class="tw-badge is-mark">[Strg+E · F4 Umwelt]</span>
+            </div>
+            <div class="tw-testmode-controls" style="margin-top:6px;">
+              <select class="tw-select" id="tw-testmode-size" aria-label="Arena-Größe" style="flex:1;min-width:98px;">
+                <option value="100">100 x 100</option>
+                <option value="200" selected>200 x 200</option>
+                <option value="300">300 x 300</option>
+                <option value="400">400 x 400</option>
+              </select>
+              <select class="tw-select" id="tw-testmode-units" aria-label="Einheitenverband" style="flex:1;min-width:92px;">
+                <option value="5">5 vs 5</option>
+                <option value="15" selected>15 vs 15</option>
+                <option value="30">30 vs 30</option>
+                <option value="50">50 vs 50</option>
+                <option value="100">100 vs 100</option>
+              </select>
+              <select class="tw-select" id="tw-testmode-layout" aria-label="Layout" style="flex:1;min-width:98px;">
+                <option value="semi">Semi-Arena</option>
+                <option value="hex">Hex-Festung</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <label class="tw-check-inline">
+                <input type="checkbox" id="tw-testmode-spectator" /> Als Leitstand / Drohne starten
+              </label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="tw-btn" id="tw-live-gallery-open">[LIVE-GALERIE]</button>
+                <button type="button" class="tw-btn tw-btn-gold" id="tw-testmode-start">&gt;&gt; TESTMODUS STARTEN</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="tw-start-right-col">
+          <div class="tw-hangar-stage-tag" style="pointer-events:auto;">
+            <span class="tw-badge is-info">LIVE-3D-HANGAR // EINSATZBEREIT</span>
+            ${hangarPhotoMode ? '<span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span> <button type="button" class="tw-btn tw-btn-gold" id="tw-hangar-snap">📷 FOTO (PNG)</button>' : ''}
+          </div>
+          <aside class="tw-panel tw-start-contracts-panel" aria-label="Quests und Aufträge">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0;">
+              <strong style="font-size:12px;color:#00d8ff;">QUESTS // TACTICAL_CONTRACTS (${openContracts.length} OFFEN${claimedCount > 0 ? ` · ${claimedCount}✓` : ''})</strong>
+              <span class="tw-badge is-info">${canReroll ? '1x REROLL FREI' : 'REROLL GENUTZT'}</span>
+            </div>
+            <div class="tw-contracts-scroll">
+              ${allContracts.length === 0
+                ? '<div class="tw-muted" style="font-size:11px;">Keine aktiven Aufträge geladen.</div>'
+                : openContracts.length === 0
+                  ? '<div class="tw-muted" style="font-size:11px;">Alle aktiven Aufträge eingesammelt ✓</div>'
+                  : openContracts.map((c) => `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;padding:4px 6px;background:rgba(22,27,34,0.85);border:1px solid rgba(255,255,255,0.08);border-radius:4px;">
+                    <span>${c.isWeekly ? '[W]' : '[D]'} ${c.label} (${c.progress}/${c.target}) · +${c.scrapReward}S</span>
+                    <div style="display:flex;gap:3px;flex-shrink:0;">
+                      ${!c.isWeekly && canReroll && !c.completed ? `<button type="button" class="tw-btn" data-contract-reroll="${c.uid}" style="padding:2px 6px;font-size:10px;">↻</button>` : ''}
+                      ${c.completed && !c.claimed ? `<button type="button" class="tw-btn tw-btn-ok" data-contract-claim="${c.uid}" style="padding:2px 6px;font-size:10px;">EINLÖSEN</button>` : ''}
+                    </div>
+                  </div>
+                `).join('')}
+            </div>
+          </aside>
         </div>
       </div>
 
@@ -2050,6 +2215,19 @@ export function createUiManager() {
         ctxRef.onOverlayStateChange?.();
         return;
       }
+      if (e.target.id === 'tw-live-gallery-open') {
+        ensureUnitGalleryModal().open();
+        ctxRef.onOverlayStateChange?.();
+        return;
+      }
+      if (e.target.closest?.('#tw-skirmish-preview-btn')) {
+        openSkirmishPreviewModal();
+        return;
+      }
+      if (e.target.id === 'tw-exit-game-btn') {
+        await exitGameSession();
+        return;
+      }
       if (e.target.id === 'tw-testmode-start') {
         const arenaSize = parseInt(shellEl.querySelector('#tw-testmode-size')?.value ?? '200', 10) || 200;
         const unitsPerSide = parseInt(shellEl.querySelector('#tw-testmode-units')?.value ?? '15', 10) || 15;
@@ -2227,6 +2405,16 @@ export function createUiManager() {
         return;
       }
       if (evt.code === 'Escape') {
+        if (unitGalleryModal?.isOpen?.()) {
+          evt.preventDefault();
+          unitGalleryModal.close();
+          return;
+        }
+        if (skirmishPreviewEl) {
+          evt.preventDefault();
+          closeSkirmishPreviewModal();
+          return;
+        }
         if (postMatchModalOpen && postMatchCloseFn) {
           evt.preventDefault();
           postMatchCloseFn();
@@ -2248,6 +2436,11 @@ export function createUiManager() {
           evt.preventDefault();
           ctxRef.onCloseArenaTest?.();
           ctxRef.onOverlayStateChange?.();
+          return;
+        }
+        if (ctxRef.isEnvEditOpen?.()) {
+          evt.preventDefault();
+          ctxRef.onCloseEnvEdit?.();
           return;
         }
         if (tabVisorOpen) {

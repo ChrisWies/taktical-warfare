@@ -525,15 +525,18 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     }
 
     if (cmd === 'A_RETREAT') {
+      if ((bot.team === 'TEAM_BLUE' || bot.ownerSlot === 0) && arena?.startZone) {
+        return { hold: false, speedMult: 1.15, goal: clampGoal(arena.startZone.cx, arena.startZone.cz) };
+      }
+      if (bot.homePos && Number.isFinite(bot.homePos.x) && Number.isFinite(bot.homePos.z)) {
+        return { hold: false, speedMult: 1.15, goal: clampGoal(bot.homePos.x, bot.homePos.z) };
+      }
       if (enemyPos) {
         const distM = Number(params.distM) || 8;
         const dx = bot.x - enemyPos.x;
         const dz = bot.z - enemyPos.z;
         const d = Math.hypot(dx, dz) || 1;
         return { hold: false, speedMult: 1.15, goal: clampGoal(bot.x + (dx / d) * distM, bot.z + (dz / d) * distM) };
-      }
-      if (arena?.startZone) {
-        return { hold: false, speedMult: 1.15, goal: clampGoal(arena.startZone.cx, arena.startZone.cz) };
       }
       return { hold: true, speedMult: 1.0, goal: null };
     }
