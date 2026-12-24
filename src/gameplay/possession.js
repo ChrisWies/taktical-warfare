@@ -26,6 +26,10 @@ export const DIRECT_COMMANDS = Object.freeze([
   'COVER_ME',
   'FLANK_LEFT',
   'FLANK_RIGHT',
+  'FLANK_FRONT_LEFT',
+  'FLANK_FRONT_RIGHT',
+  'FLANK_BACK_LEFT',
+  'FLANK_BACK_RIGHT',
   'RETREAT',
 ]);
 
@@ -319,6 +323,10 @@ export function createPossessionController({
         COVER_ME: 'cmd_guard',
         FLANK_LEFT: 'cmd_flank',
         FLANK_RIGHT: 'cmd_flank',
+        FLANK_FRONT_LEFT: 'cmd_flank',
+        FLANK_FRONT_RIGHT: 'cmd_flank',
+        FLANK_BACK_LEFT: 'cmd_flank',
+        FLANK_BACK_RIGHT: 'cmd_flank',
         RETREAT: 'cmd_retreat',
       };
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: cmdAudioMap[normalized] ?? 'command_ack' });
@@ -477,9 +485,29 @@ export function createPossessionController({
     );
   }
 
+  function findWalkableAround(cx, cz, baseAngle, dist, rBot, offsets = [0, 0.55, -0.55, 1.1, -1.1, 1.7, -1.7, Math.PI]) {
+    for (const off of offsets) {
+      const a = baseAngle + off;
+      const tx = cx + Math.sin(a) * dist;
+      const tz = cz + Math.cos(a) * dist;
+      if (isPosWalkable(tx, tz, rBot)) return { x: tx, z: tz };
+    }
+    return null;
+  }
+
   function stepAutonomousMove(bot, goalX, goalZ, dt, speedMult = 1.0, allBots = []) {
-    const dx = goalX - bot.x;
-    const dz = goalZ - bot.z;
+    if (bot._detour && bot._detour.ttl > 0) {
+      bot._detour.ttl -= dt;
+      const dDetour = Math.hypot(bot._detour.x - bot.x, bot._detour.z - bot.z);
+      if (dDetour < 0.45 || bot._detour.ttl <= 0) {
+        bot._detour = null;
+      }
+    }
+    const targetX = bot._detour ? bot._detour.x : goalX;
+    const targetZ = bot._detour ? bot._detour.z : goalZ;
+
+    const dx = targetX - bot.x;
+    const dz = targetZ - bot.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.35) {
       bot.isMoving = false;
@@ -496,19 +524,45 @@ export function createPossessionController({
     if (isPosWalkable(nx, bot.z, r)) bot.x = nx;
     if (isPosWalkable(bot.x, nz, r)) bot.z = nz;
 
-    // Anti-stuck perpendicular nudge when blocked on corners
+    // Anti-stuck detour search around obstacles after short blocked interval
     const moved = Math.hypot(bot.x - startX, bot.z - startZ);
-    if (dist > 0.5 && moved < 0.04) {
+    if (dist > 0.5 && moved < 0.03) {
       bot._stuckTimer = (bot._stuckTimer ?? 0) + dt;
-      if (bot._stuckTimer >= 0.55) {
-        const px = -dz / dist;
-        const pz = dx / dist;
-        const sign = ((bot.id?.length ?? 0) + Math.floor(simTime)) % 2 === 0 ? 1 : -1;
-        const dodgeX = bot.x + px * sign * step;
-        const dodgeZ = bot.z + pz * sign * step;
-        if (isPosWalkable(dodgeX, bot.z, r)) bot.x = dodgeX;
-        if (isPosWalkable(bot.x, dodgeZ, r)) bot.z = dodgeZ;
-        bot._stuckTimer = 0.25;
+      if (bot._stuckTimer >= 0.35) {
+        const goalAngle = Math.atan2(dx, dz);
+        const sign = bot._detourSign ?? (((bot.id?.length ?? 0) % 2 === 0) ? 1 : -1);
+        bot._detourSign = -sign;
+        const angles = [
+          sign * (Math.PI / 3),
+          -sign * (Math.PI / 3),
+          sign * (Math.PI / 2),
+          -sign * (Math.PI / 2),
+          sign * ((2 * Math.PI) / 3),
+          -sign * ((2 * Math.PI) / 3),
+        ];
+        let picked = null;
+        for (const aOff of angles) {
+          const a = goalAngle + aOff;
+          const midX = bot.x + Math.sin(a) * 1.2;
+          const midZ = bot.z + Math.cos(a) * 1.2;
+          const farX = bot.x + Math.sin(a) * 2.6;
+          const farZ = bot.z + Math.cos(a) * 2.6;
+          if (isPosWalkable(midX, midZ, r) && isPosWalkable(farX, farZ, r)) {
+            picked = { x: farX, z: farZ, ttl: 1.1 };
+            break;
+          }
+        }
+        if (picked) {
+          bot._detour = picked;
+        } else {
+          const px = -dz / dist;
+          const pz = dx / dist;
+          const dodgeX = bot.x + px * sign * step;
+          const dodgeZ = bot.z + pz * sign * step;
+          if (isPosWalkable(dodgeX, bot.z, r)) bot.x = dodgeX;
+          if (isPosWalkable(bot.x, dodgeZ, r)) bot.z = dodgeZ;
+        }
+        bot._stuckTimer = 0;
       }
     } else {
       bot._stuckTimer = 0;
@@ -720,46 +774,64 @@ export function createPossessionController({
         const total = Math.max(1, followers.length);
         const arcRad = (140 * Math.PI) / 180;
         const frac = total === 1 ? 0 : (idx / (total - 1)) * 2 - 1; // [-1 .. +1]
-        // Interleave shield bots toward center/front-side
         const offsetAngle = frac * (arcRad * 0.5);
         const formAngle = (leader.yaw ?? 0) + offsetAngle;
         const ring = Math.floor(idx / 5);
-        const formRadius = Math.max(
-          (leader.radius ?? 0.5) + (bot.radius ?? 0.5) + 1.5,
-          3.2 + ring * 2.2,
-        );
-        const gx = leader.x - Math.sin(formAngle) * formRadius;
-        const gz = leader.z - Math.cos(formAngle) * formRadius;
+        const minSafeDist = (leader.radius ?? 0.5) + (bot.radius ?? 0.5) + 1.0;
+        const formRadius = Math.max(minSafeDist + 0.5, 3.2 + ring * 2.2);
         const rBot = Math.min(0.26, (bot.radius ?? 0.35) * 0.72);
-        const destX = isPosWalkable(gx, gz, rBot) ? gx : leader.x;
-        const destZ = isPosWalkable(gx, gz, rBot) ? gz : leader.z;
-        const d = Math.hypot(destX - bot.x, destZ - bot.z);
-        if (d > 0.65) {
-          stepAutonomousMove(bot, destX, destZ, dt, 1.05, allBots);
+        // Back direction from leader yaw: (-sin(formAngle), -cos(formAngle)) = (sin(formAngle + PI), cos(formAngle + PI))
+        const spot = findWalkableAround(leader.x, leader.z, formAngle + Math.PI, formRadius, rBot);
+        if (spot) {
+          const d = Math.hypot(spot.x - bot.x, spot.z - bot.z);
+          if (d > 0.65) {
+            stepAutonomousMove(bot, spot.x, spot.z, dt, 1.05, allBots);
+          } else {
+            bot.isMoving = false;
+            bot.yaw = leader.yaw ?? bot.yaw;
+          }
         } else {
           bot.isMoving = false;
           bot.yaw = leader.yaw ?? bot.yaw;
         }
-      } else if (cmd?.type === 'FLANK_LEFT' || cmd?.type === 'FLANK_RIGHT') {
-        const ref = target ?? (leader ? { x: leader.x, z: leader.z - 6 } : null);
+      } else if (
+        cmd?.type === 'FLANK_LEFT'
+        || cmd?.type === 'FLANK_RIGHT'
+        || cmd?.type === 'FLANK_FRONT_LEFT'
+        || cmd?.type === 'FLANK_FRONT_RIGHT'
+        || cmd?.type === 'FLANK_BACK_LEFT'
+        || cmd?.type === 'FLANK_BACK_RIGHT'
+      ) {
+        const ref = leader ?? target;
         if (ref) {
-          const sign = cmd.type === 'FLANK_LEFT' ? -1 : 1;
-          stepAutonomousMove(bot, ref.x + sign * 5.0, ref.z, dt, 1.1, allBots);
+          const lYaw = leader?.yaw ?? 0;
+          const fwdX = -Math.sin(lYaw);
+          const fwdZ = -Math.cos(lYaw);
+          const rightX = Math.cos(lYaw);
+          const rightZ = -Math.sin(lYaw);
+          const isBack = cmd.type === 'FLANK_BACK_LEFT' || cmd.type === 'FLANK_BACK_RIGHT';
+          const isLeft = cmd.type === 'FLANK_LEFT' || cmd.type === 'FLANK_FRONT_LEFT' || cmd.type === 'FLANK_BACK_LEFT';
+          const fwdSign = isBack ? -1 : 1;
+          const sideSign = isLeft ? -1 : 1;
+          const gx = ref.x + fwdX * fwdSign * 5.0 + rightX * sideSign * 4.5;
+          const gz = ref.z + fwdZ * fwdSign * 5.0 + rightZ * sideSign * 4.5;
+          stepAutonomousMove(bot, gx, gz, dt, 1.1, allBots);
         }
       } else if (cmd?.type === 'COVER_ME' && leader) {
-        // Position 1.0m in front of leader along leader's look direction
+        // Position 1.0m surface-gap in front of leader along leader's look direction without colliding/pushing
         const lYaw = leader.yaw ?? cmd.anchor?.yaw ?? 0;
-        const fwdX = -Math.sin(lYaw);
-        const fwdZ = -Math.cos(lYaw);
         const frontDist = (leader.radius ?? 0.5) + (bot.radius ?? 0.5) + 1.0;
-        const gx = leader.x + fwdX * frontDist;
-        const gz = leader.z + fwdZ * frontDist;
         const rBot = Math.min(0.26, (bot.radius ?? 0.35) * 0.72);
-        const destX = isPosWalkable(gx, gz, rBot) ? gx : leader.x;
-        const destZ = isPosWalkable(gx, gz, rBot) ? gz : leader.z;
-        const d = Math.hypot(destX - bot.x, destZ - bot.z);
-        if (d > 0.65) {
-          stepAutonomousMove(bot, destX, destZ, dt, 1.1, allBots);
+        // Forward vector (-sin(lYaw), -cos(lYaw)) corresponds to angle (lYaw + PI) in (sin(a), cos(a))
+        const spot = findWalkableAround(leader.x, leader.z, lYaw + Math.PI, frontDist, rBot, [0, 0.55, -0.55, 1.1, -1.1, 1.7, -1.7]);
+        if (spot) {
+          const d = Math.hypot(spot.x - bot.x, spot.z - bot.z);
+          if (d > 0.55) {
+            stepAutonomousMove(bot, spot.x, spot.z, dt, 1.1, allBots);
+          } else {
+            bot.isMoving = false;
+            bot.yaw = lYaw;
+          }
         } else {
           bot.isMoving = false;
           bot.yaw = lYaw;

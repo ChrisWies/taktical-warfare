@@ -117,6 +117,7 @@ export function createDefaultProfileData(createdAt = 0) {
       seed: 0,
       resupplyPoints: [],
       weatherConfig: {},
+      testAllWeapons: false,
     },
     onboardingState: {
       bootcampCompleted: [false, false, false, false, false, false, false, false, false, false],
@@ -170,7 +171,7 @@ export function createDefaultProfileData(createdAt = 0) {
       telemetry: {},
     },
     versionState: { botVersions: {} },
-    devOverride: {},
+    devOverride: { testAllWeapons: false },
   };
 }
 
@@ -204,6 +205,7 @@ function createInitialSlices() {
       ceasefire: false,
       winner: null,
       teams: [],
+      testAllWeapons: false,
     },
     entities: createInitialEntities(),
     command: {
@@ -264,6 +266,11 @@ export function createStore(bus = defaultEventBus) {
       }
     } else if (patchOrFn && typeof patchOrFn === 'object') {
       store[sliceName] = { ...prev, ...patchOrFn };
+    }
+    if (sliceName === 'match' && (metaTag === 'mode_start' || metaTag === 'match_reset' || metaTag === 'mode_abort')) {
+      store.match.testAllWeapons = false;
+      if (store.meta?.runState) store.meta.runState.testAllWeapons = false;
+      if (store.meta?.devOverride) store.meta.devOverride.testAllWeapons = false;
     }
     notifySlice(sliceName, metaTag);
     return store[sliceName];

@@ -364,6 +364,8 @@ async function bootstrap() {
         uiManager.getCurrentLevel?.() === 3
         && !uiManager.hasBlockingModalOpen?.()
         && !arenaTestPanel.isOpen?.()
+        && !envEditOpen
+        && !combatHud.isWeaponWheelOpen?.()
         && !soloPaused
       ) {
         uiManager.openBattlePause?.();
@@ -515,7 +517,9 @@ async function bootstrap() {
 
   function abortBattle() {
     soloPaused = false;
+    envEditOpen = false;
     wasPointerLockedBeforeTab = false;
+    wasPointerLockedBeforeEnv = false;
     playerController.setDroneFrozen(false);
     playerController.setDroneMode(false);
     arenaTestPanel.setOpen(false);
@@ -713,6 +717,7 @@ async function bootstrap() {
       }
       return res;
     },
+    onAbortBattle: () => abortBattle(),
     onOpenChange: () => syncCombatInputState(),
   });
 
@@ -863,6 +868,8 @@ async function bootstrap() {
     },
     isEnvEditOpen: () => envEditOpen,
     onCloseEnvEdit: () => setEnvEditOpen(false, { relock: true }),
+    isWeaponWheelOpen: () => combatHud.isWeaponWheelOpen?.(),
+    onCloseWeaponWheel: () => combatHud.toggleWeaponWheel?.(false),
     isStatsConsoleOpen: () => combatHud.isStatsOpen?.(),
     onCloseStatsConsole: () => combatHud.toggleStatsConsole?.(false),
   });

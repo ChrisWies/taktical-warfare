@@ -170,7 +170,10 @@ export function createArenaTestPanel() {
       <div class="tw-atest-head">
         <strong style="color:var(--mark);">ARENA TEST-MODUS [Strg + E]</strong>
         <span id="tw-atest-arena-meta" class="tw-muted" style="font-size:10px;">Arena: —</span>
-        <button type="button" class="tw-btn" id="tw-atest-close" style="padding:2px 8px;">X</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="tw-btn tw-btn-danger" id="tw-atest-abort" style="padding:2px 8px;font-size:10px;">TESTMODUS BEENDEN</button>
+          <button type="button" class="tw-btn" id="tw-atest-close" style="padding:2px 8px;">X</button>
+        </div>
       </div>
 
       <div class="tw-atest-cheats">
@@ -303,6 +306,11 @@ export function createArenaTestPanel() {
       const target = evt.target;
       if (target.id === 'tw-atest-close') {
         setOpen(false);
+        return;
+      }
+      if (target.id === 'tw-atest-abort') {
+        setOpen(false);
+        ctxRef.onAbortBattle?.();
         return;
       }
       if (target.id === 'tw-atest-god') {

@@ -19,7 +19,7 @@ test('DEFAULT preset has zero intra-context keybind conflicts', () => {
   assert.deepEqual(km.findPresetConflicts('DEFAULT'), []);
   assert.equal(km.getLabel('RELOAD'), 'R');
   assert.equal(km.getLabel('INTERACT'), 'E');
-  assert.equal(km.getLabel('POSSESSION_UPLINK'), 'F');
+  assert.equal(km.getLabel('POSSESSION_UPLINK'), 'J');
   assert.equal(km.getLabel('TACTICAL_VISOR'), 'TAB');
   assert.equal(km.getLabel('DEV_MODE'), 'F2');
   km.dispose();

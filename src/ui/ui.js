@@ -2455,6 +2455,11 @@ export function createUiManager() {
           ctxRef.onOverlayStateChange?.();
           return;
         }
+        if (ctxRef.isWeaponWheelOpen?.()) {
+          evt.preventDefault();
+          ctxRef.onCloseWeaponWheel?.();
+          return;
+        }
         if (ctxRef.isStatsConsoleOpen?.()) {
           evt.preventDefault();
           ctxRef.onCloseStatsConsole?.();

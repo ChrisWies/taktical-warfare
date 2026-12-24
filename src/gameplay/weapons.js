@@ -10,6 +10,7 @@
 import { CHASSIS_STATS, PERF_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { state } from '../core/state.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
 
@@ -151,13 +152,42 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     for (const k of Object.keys(stats)) stats[k] = 0;
   }
 
+  function getChassisAllowedWeapons(bot) {
+    const base = CHASSIS_STATS[bot?.chassisId]?.defaultWeapons;
+    if (Array.isArray(base) && base.length > 0) {
+      return [...new Set([...base, 'CLUB'])];
+    }
+    if (Array.isArray(bot?.weaponLoadout) && bot.weaponLoadout.length > 0) {
+      return [...new Set([...bot.weaponLoadout, 'CLUB'])];
+    }
+    return ['PISTOL', 'CLUB'];
+  }
+
+  function isTestAllWeaponsActive() {
+    const meta = state.getSlice?.('meta');
+    const match = state.getSlice?.('match');
+    const runMode = meta?.runState?.mode ?? match?.mode;
+    const isTestMode = runMode === 'testarena' || runMode === 'FIRING_RANGE' || runMode === 'test_mode';
+    if (!isTestMode) return false;
+    return Boolean(meta?.runState?.testAllWeapons || meta?.devOverride?.testAllWeapons || match?.testAllWeapons);
+  }
+
+  function isWeaponAllowedForBot(bot, weaponId, { allowTestAll = isTestAllWeaponsActive() } = {}) {
+    if (!weaponId || !getWeapon(weaponId)) return false;
+    if (weaponId === 'EMERGENCY_PISTOL') return true;
+    if (allowTestAll) return true;
+    return getChassisAllowedWeapons(bot).includes(weaponId);
+  }
+
   function initBotWeapons(bot, weaponIds = null) {
-    const ids = weaponIds ?? CHASSIS_STATS[bot.chassisId]?.defaultWeapons ?? ['PISTOL'];
+    const hasCustom = Array.isArray(weaponIds) && weaponIds.length > 0;
+    const ids = hasCustom ? weaponIds : (CHASSIS_STATS[bot.chassisId]?.defaultWeapons ?? ['PISTOL']);
     const states = {};
     for (const id of ids) {
       if (getWeapon(id)) states[id] = createWeaponState(id);
     }
     if (!states.CLUB) states.CLUB = createWeaponState('CLUB');
+    bot._customLoadout = hasCustom;
     bot.weaponStates = states;
     bot.weaponLoadout = [...new Set([...ids, 'CLUB'])];
     bot.activeWeaponId = ids[0] ?? 'PISTOL';
@@ -168,13 +198,15 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     return bot;
   }
 
-  function ensureBotWeapon(bot, weaponId) {
-    if (!getWeapon(weaponId)) return false;
+  function ensureBotWeapon(bot, weaponId, opts = {}) {
+    if (!bot || !getWeapon(weaponId)) return false;
+    if (opts.enforceChassis && !isWeaponAllowedForBot(bot, weaponId, opts)) return false;
     if (!bot.weaponStates) bot.weaponStates = {};
     if (!bot.weaponStates[weaponId]) {
       bot.weaponStates[weaponId] = createWeaponState(weaponId);
-      if (!Array.isArray(bot.weaponLoadout)) bot.weaponLoadout = [];
-      if (!bot.weaponLoadout.includes(weaponId)) bot.weaponLoadout.push(weaponId);
+      if (opts.allowTestAll && Array.isArray(bot.weaponLoadout) && !bot.weaponLoadout.includes(weaponId)) {
+        bot.weaponLoadout.push(weaponId);
+      }
     }
     bot.activeWeaponId = weaponId;
     bot.usingEmergencyPistol = false;
@@ -627,8 +659,15 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     return null;
   }
 
-  function resolveActiveWeaponDef(bot) {
-    const baseId = bot.activeWeaponId ?? 'PISTOL';
+  function resolveActiveWeaponDef(bot, opts = {}) {
+    let baseId = bot.activeWeaponId ?? getChassisAllowedWeapons(bot)[0] ?? 'PISTOL';
+    if (!bot._customLoadout && !isWeaponAllowedForBot(bot, baseId, opts)) {
+      const allowed = getChassisAllowedWeapons(bot);
+      baseId = allowed[0] ?? 'PISTOL';
+      bot.activeWeaponId = baseId;
+      if (!bot.weaponStates) bot.weaponStates = {};
+      if (!bot.weaponStates[baseId]) bot.weaponStates[baseId] = createWeaponState(baseId);
+    }
     const wState = bot.weaponStates?.[baseId];
     const baseDef = getWeapon(baseId);
     if (baseDef && wState && !baseDef.infiniteAmmo && Number.isFinite(baseDef.magSize)) {
@@ -1214,6 +1253,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     dispose,
     initBotWeapons,
     ensureBotWeapon,
+    getChassisAllowedWeapons,
+    isWeaponAllowedForBot,
     resolveActiveWeaponDef,
     startReload,
     prefilterTargets,

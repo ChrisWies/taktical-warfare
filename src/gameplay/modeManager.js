@@ -558,6 +558,7 @@ export function createModeManager() {
       activeSession = {
         mode: 'test_mode',
         sandbox: true,
+        startAsSpectator: Boolean(options.startAsSpectator),
         arenaId,
         arenaSize: size,
         unitsPerSide,

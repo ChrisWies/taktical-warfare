@@ -10,6 +10,7 @@ import { CHASSIS_STATS, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.j
 import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { keybindManager as defaultKeybindManager } from '../core/keybindManager.js';
+import { state } from '../core/state.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
 import { getHexMetrics, hexNormDist } from '../world/mazeGenerator.js';
@@ -152,7 +153,44 @@ export function createPlayerController({
   let mortarRangeOffset = 0;
   let latestBots = [];
   let latestTestMode = false;
+  let currentFov = 72;
+  let sniperScopeActive = false;
+  let testWeaponToast = '';
+  let testWeaponToastTimer = 0;
   let listenersBound = false;
+
+  function isInTestArenaMode() {
+    const runMode = state.getSlice?.('meta')?.runState?.mode;
+    const sessionMode = modeManager?.getActiveSession?.()?.mode;
+    return Boolean(
+      latestTestMode
+      || sessionMode === 'test_mode'
+      || runMode === 'testarena'
+      || runMode === 'FIRING_RANGE'
+      || runMode === 'test_mode'
+      || arena?.id === 'firing_range'
+      || arena?.name === 'FIRING_RANGE',
+    );
+  }
+
+  function isTestAllWeaponsEnabled() {
+    if (!isInTestArenaMode()) return false;
+    const meta = state.getSlice?.('meta');
+    const match = state.getSlice?.('match');
+    return Boolean(meta?.runState?.testAllWeapons || meta?.devOverride?.testAllWeapons || match?.testAllWeapons);
+  }
+
+  function enforceChassisWeapon(bot) {
+    if (!bot || isTestAllWeaponsEnabled()) return;
+    const allowed = weapons?.getChassisAllowedWeapons?.(bot)
+      ?? [...new Set([...(CHASSIS_STATS[bot.chassisId]?.defaultWeapons ?? ['PISTOL']), 'CLUB'])];
+    if (!allowed.includes(bot.activeWeaponId) && bot.activeWeaponId !== 'EMERGENCY_PISTOL') {
+      const fallbackId = allowed[0] ?? 'PISTOL';
+      bot.activeWeaponId = fallbackId;
+      bot.usingEmergencyPistol = false;
+      weapons?.ensureBotWeapon?.(bot, fallbackId, { allowTestAll: false });
+    }
+  }
   let unsubFrame = null;
   let latestFrame = null;
 
@@ -258,6 +296,7 @@ export function createPlayerController({
     for (let i = 0; i < bots.length; i += 1) {
       const other = bots[i];
       if (!other || other.id === bot.id || other.hp <= 0) continue;
+      if (other.directCommand?.type === 'FOLLOW' || other.directCommand?.type === 'COVER_ME') continue;
       if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
       let minD = r + (other.radius ?? CHASSIS_STATS[other.chassisId]?.radius ?? 0.5) + 1.0;
       const dx = bot.x - other.x;
@@ -363,14 +402,18 @@ export function createPlayerController({
   function selectWeaponById(weaponId) {
     const bot = getActiveBot();
     if (!bot || !weapons?.ensureBotWeapon) return false;
-    const ok = weapons.ensureBotWeapon(bot, weaponId);
+    const ok = weapons.ensureBotWeapon(bot, weaponId, {
+      enforceChassis: true,
+      allowTestAll: isTestAllWeaponsEnabled(),
+    });
     if (ok) activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_switch' });
     return ok;
   }
 
   function handleMouseMove(evt) {
     if (!pointerLocked || inputSuppressed) return;
-    const sens = 0.0022 * mouseSens;
+    const fovScale = Math.max(0.2, Math.min(1.0, currentFov / 72));
+    const sens = 0.0022 * mouseSens * fovScale;
     yaw -= (evt.movementX || 0) * sens;
     const dy = (evt.movementY || 0) * sens * (invertY ? -1 : 1);
     pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch - dy));
@@ -420,7 +463,7 @@ export function createPlayerController({
   }
 
   function handleContextMenu(evt) {
-    if (pointerLocked && droneMode) {
+    if (pointerLocked) {
       evt.preventDefault();
     }
   }
@@ -535,10 +578,11 @@ export function createPlayerController({
       return;
     }
 
-    const isTest = Boolean(latestTestMode || modeManager?.getActiveSession?.()?.mode === 'test_mode');
-    const weaponList = isTest
+    const allowAllTestWeapons = isTestAllWeaponsEnabled();
+    const weaponList = allowAllTestWeapons
       ? Object.keys(WEAPONS_REGISTRY).filter((id) => id !== 'EMERGENCY_PISTOL')
-      : (Array.isArray(activeBot.weaponLoadout) ? activeBot.weaponLoadout : []);
+      : (weapons?.getChassisAllowedWeapons?.(activeBot)
+        ?? [...new Set([...(CHASSIS_STATS[activeBot.chassisId]?.defaultWeapons ?? ['PISTOL']), 'CLUB'])]);
     if (weaponList.length <= 1) return;
 
     const dir = delta > 0 ? 1 : -1;
@@ -547,11 +591,7 @@ export function createPlayerController({
       ? (curIdx + dir + weaponList.length) % weaponList.length
       : 0;
     const nextId = weaponList[nextIdx];
-    if (isTest) {
-      selectWeaponById(nextId);
-    } else {
-      switchWeaponSlot(nextIdx);
-    }
+    selectWeaponById(nextId);
   }
 
   function handleKeyDown(evt) {
@@ -589,6 +629,29 @@ export function createPlayerController({
       return;
     }
 
+    // Test mode F5 toggle: unlock/lock all weapons in testarena / FIRING_RANGE / test_mode
+    if (evt.code === 'F5' && !evt.ctrlKey && !evt.altKey && !evt.metaKey && isInTestArenaMode()) {
+      evt.preventDefault();
+      if (!evt.repeat) {
+        const nextVal = !isTestAllWeaponsEnabled();
+        state.updateSlice?.('match', (prev) => ({ ...prev, testAllWeapons: nextVal }), 'test_all_weapons_toggle');
+        state.updateSlice?.('meta', (prev) => ({
+          ...prev,
+          runState: { ...(prev?.runState ?? {}), testAllWeapons: nextVal },
+          devOverride: { ...(prev?.devOverride ?? {}), testAllWeapons: nextVal },
+        }), 'test_all_weapons_toggle');
+        const bot = getActiveBot();
+        if (!nextVal && bot) {
+          enforceChassisWeapon(bot);
+        }
+        testWeaponToast = nextVal
+          ? 'TEST-WAFFEN: ALLE FREIGESCHALTET [F5]'
+          : 'TEST-WAFFEN: NUR CHASSIS-WAFFEN [F5]';
+        testWeaponToastTimer = 2.4;
+      }
+      return;
+    }
+
     // Skip robot-only controls while in Drone Observer mode
     if (droneMode) return;
 
@@ -623,20 +686,30 @@ export function createPlayerController({
       return;
     }
 
-    // Flank chord J+1 / J+2 (or legacy F+1 / F+2) + single-tap J
+    // Flank chord F+1 (Vorne Links), F+2 (Vorne Rechts), F+3 (Hinten Links), F+4 (Hinten Rechts)
     const isLegacy = activeKeybinds?.getPreset?.() === 'LEGACY_CMD';
-    if (evt.code === 'KeyJ' || (isLegacy && evt.code === 'KeyF')) {
+    if (evt.code === 'KeyF') {
       flankChordActive = true;
       return;
     }
     if (flankChordActive && evt.code === 'Digit1') {
       flankChordActive = false;
-      issueSquadOrTargetedCommand('FLANK_LEFT');
+      issueSquadOrTargetedCommand('FLANK_FRONT_LEFT');
       return;
     }
     if (flankChordActive && evt.code === 'Digit2') {
       flankChordActive = false;
-      issueSquadOrTargetedCommand('FLANK_RIGHT');
+      issueSquadOrTargetedCommand('FLANK_FRONT_RIGHT');
+      return;
+    }
+    if (flankChordActive && evt.code === 'Digit3') {
+      flankChordActive = false;
+      issueSquadOrTargetedCommand('FLANK_BACK_LEFT');
+      return;
+    }
+    if (flankChordActive && evt.code === 'Digit4') {
+      flankChordActive = false;
+      issueSquadOrTargetedCommand('FLANK_BACK_RIGHT');
       return;
     }
 
@@ -651,8 +724,8 @@ export function createPlayerController({
       }
     }
 
-    // Possession Uplink key (Default: KeyF, Legacy: KeyB)
-    if (activeKeybinds?.isActionTriggered?.('POSSESSION_UPLINK', evt.code, 'EGO') || evt.code === 'KeyF') {
+    // Possession Uplink / Bot-Sprung key (Default: KeyJ, Legacy: KeyB)
+    if (activeKeybinds?.isActionTriggered?.('POSSESSION_UPLINK', evt.code, 'EGO') || (!isLegacy && evt.code === 'KeyJ')) {
       if (!isLegacy || evt.code === 'KeyB') {
         const bots = possession?.getOwnLivingBots?.(localSlot) ?? [];
         triggerUplinkAction(bots);
@@ -674,10 +747,7 @@ export function createPlayerController({
   function handleKeyUp(evt) {
     if (evt.code === 'ArrowUp') arrowUpHeld = false;
     if (evt.code === 'ArrowDown') arrowDownHeld = false;
-    if (evt.code === 'KeyJ' || evt.code === 'KeyF') {
-      if (flankChordActive && evt.code === 'KeyJ') {
-        issueSquadOrTargetedCommand('FLANK_LEFT');
-      }
+    if (evt.code === 'KeyF') {
       flankChordActive = false;
     }
   }
@@ -764,6 +834,10 @@ export function createPlayerController({
 
     if (hitFlashTimer > 0) hitFlashTimer = Math.max(0, hitFlashTimer - dt);
     if (hitMarkerTimer > 0) hitMarkerTimer = Math.max(0, hitMarkerTimer - dt);
+    if (testWeaponToastTimer > 0) {
+      testWeaponToastTimer = Math.max(0, testWeaponToastTimer - dt);
+      if (testWeaponToastTimer === 0) testWeaponToast = '';
+    }
 
     const camDt = Number.isFinite(ctx.realDt) ? ctx.realDt : dt;
     const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed);
@@ -822,6 +896,7 @@ export function createPlayerController({
 
     const bot = getActiveBot();
     if (!bot) return;
+    enforceChassisWeapon(bot);
 
     const botIsDrone = isDroneBot(bot);
     if (botIsDrone && (!Number.isFinite(bot.y) || bot.y < DRONE_MIN_Y)) {
@@ -972,9 +1047,24 @@ export function createPlayerController({
       if (interactTimer === 0) interactTarget = null;
     }
 
-    const activeWpn = weapons?.resolveActiveWeaponDef?.(bot)?.def;
+    const activeWpnResolved = weapons?.resolveActiveWeaponDef?.(bot);
+    const activeWpn = activeWpnResolved?.def;
+    const activeWpnState = activeWpnResolved?.state;
     const isMortarWpn = Boolean(activeWpn?.indirectArc);
     const canFire = Boolean(weapons?.fireWeapon && (pointerLocked || ctx.allowUnlockedFire));
+    const canSniperScope = !botIsDrone
+      && !topDownActive
+      && activeWpn?.id === 'SNIPER_RIFLE'
+      && isAds
+      && !((activeWpnState?.reloadTimer ?? 0) > 0);
+    sniperScopeActive = canSniperScope;
+    const targetFov = canSniperScope ? 20 : 72;
+    currentFov += (targetFov - currentFov) * Math.min(1, dt * 14);
+    if (!topDownActive) {
+      worldRenderer?.setCameraFov?.(currentFov);
+    } else {
+      worldRenderer?.setCameraFov?.(72);
+    }
 
     // Mortar: hold LMB to preview 3D parabola + distance-dependent scatter ring; release LMB to fire
     if (isMortarWpn && canFire) {
@@ -1187,6 +1277,9 @@ export function createPlayerController({
       topDownActive,
       droneMode,
       droneFrozen,
+      sniperScoped: sniperScopeActive,
+      testWeaponToast: testWeaponToastTimer > 0 ? testWeaponToast : '',
+      testAllWeapons: isTestAllWeaponsEnabled(),
       droneAltitude: Number(dronePos.y.toFixed(1)),
       droneMaxAltitude: DRONE_MAX_Y,
     }),

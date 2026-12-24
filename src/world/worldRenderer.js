@@ -2588,6 +2588,15 @@ export function createWorldRenderer({
     camera.rotation.z = 0;
   }
 
+  function setCameraFov(fovDeg = 72) {
+    if (!camera) return;
+    const nextFov = Math.max(12, Math.min(110, Number(fovDeg) || 72));
+    if (Math.abs(camera.fov - nextFov) > 0.05) {
+      camera.fov = nextFov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
   function setGraphicsOptions(opts = {}) {
     let rebuildTex = false;
     if (opts.preset && opts.preset in GRAPHICS_PRESETS && opts.preset !== presetId) {
@@ -2902,6 +2911,7 @@ export function createWorldRenderer({
     triggerGroundSurge,
     setWeatherEffect,
     setHangarMode,
+    setCameraFov,
     handleResize,
     getArena: () => arena,
     getCamera: () => camera,

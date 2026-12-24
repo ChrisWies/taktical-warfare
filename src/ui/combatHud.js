@@ -7,7 +7,9 @@
  * and toggleable Stats-Console (F3 / Backquote).
  */
 
-import { getWeapon } from '../config/weaponsRegistry.js';
+import { CHASSIS_STATS } from '../config/balanceConfig.js';
+import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
+import { state } from '../core/state.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
 import { TILE } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
@@ -119,6 +121,19 @@ export function createCombatHud() {
         els.ammoBar = bar;
         els.ammoFill = fill;
       }
+      if (!q('tw-cooldown-bar') && els.ammoBar) {
+        const cdBar = document.createElement('div');
+        cdBar.id = 'tw-cooldown-bar';
+        cdBar.hidden = true;
+        cdBar.style.cssText = 'width:100%;height:4px;background:rgba(255,255,255,0.12);border-radius:2px;overflow:hidden;margin:0 0 6px;';
+        const cdFill = document.createElement('div');
+        cdFill.id = 'tw-cooldown-fill';
+        cdFill.style.cssText = 'width:100%;height:100%;background:#00e676;transition:width 0.04s linear;';
+        cdBar.appendChild(cdFill);
+        els.ammoBar.insertAdjacentElement('afterend', cdBar);
+        els.cooldownBar = cdBar;
+        els.cooldownFill = cdFill;
+      }
       if (!q('tw-btn-weapon-wheel')) {
         const btn = document.createElement('button');
         btn.id = 'tw-btn-weapon-wheel';
@@ -178,6 +193,25 @@ export function createCombatHud() {
       rootEl.appendChild(wheel);
       els.weaponWheel = wheel;
       els.weaponWheelGrid = wheel.querySelector('#tw-weapon-wheel-grid');
+    }
+
+    if (!q('tw-sniper-scope')) {
+      const scope = document.createElement('div');
+      scope.id = 'tw-sniper-scope';
+      scope.hidden = true;
+      scope.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;pointer-events:none;z-index:22;';
+      scope.innerHTML = `
+        <div style="position:relative;width:min(76vh,76vw);height:min(76vh,76vw);border-radius:50%;box-shadow:0 0 0 9999px rgba(3,6,12,0.94), inset 0 0 36px rgba(0,0,0,0.85);border:2px solid rgba(0,216,255,0.7);">
+          <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(0,216,255,0.72);transform:translateX(-50%);"></div>
+          <div style="position:absolute;top:50%;left:0;right:0;height:1px;background:rgba(0,216,255,0.72);transform:translateY(-50%);"></div>
+          <div style="position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;border:1.5px solid #ff3b5c;transform:translate(-50%,-50%);"></div>
+          <div style="position:absolute;left:50%;top:50%;width:44%;height:9px;border-left:1px solid rgba(0,216,255,0.55);border-right:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
+          <div style="position:absolute;left:50%;top:50%;width:9px;height:44%;border-top:1px solid rgba(0,216,255,0.55);border-bottom:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
+          <div style="position:absolute;bottom:8%;left:50%;transform:translateX(-50%);font-family:monospace;font-size:11px;font-weight:700;color:#00d8ff;letter-spacing:1px;background:rgba(3,6,12,0.75);padding:2px 8px;border-radius:3px;">ZIELFERNROHR // 3.6x</div>
+        </div>
+      `;
+      rootEl.appendChild(scope);
+      els.sniperScope = scope;
     }
 
     if (!q('tw-drone-inspect-box')) {
@@ -439,9 +473,18 @@ export function createCombatHud() {
     if (!els.weaponWheelGrid) return;
     const activeBot = lastCtx.activeBot ?? null;
     const isTestMode = Boolean(lastCtx.isTestMode);
-    const list = isTestMode
-      ? Array.from(new Set([...(activeBot?.weaponLoadout ?? []), ...P1_AVAILABLE_WEAPONS]))
-      : (activeBot?.weaponLoadout?.length ? activeBot.weaponLoadout : P1_AVAILABLE_WEAPONS);
+    const meta = state.getSlice?.('meta');
+    const match = state.getSlice?.('match');
+    const allowAll = Boolean(
+      isTestMode && (lastCtx.feedback?.testAllWeapons || meta?.runState?.testAllWeapons || meta?.devOverride?.testAllWeapons || match?.testAllWeapons),
+    );
+    const chassisList = CHASSIS_STATS[activeBot?.chassisId]?.defaultWeapons;
+    const baseList = Array.isArray(chassisList) && chassisList.length > 0
+      ? [...new Set([...chassisList, 'CLUB'])]
+      : (activeBot?.weaponLoadout?.length ? activeBot.weaponLoadout : ['PISTOL', 'CLUB']);
+    const list = allowAll
+      ? Object.keys(WEAPONS_REGISTRY).filter((id) => id !== 'EMERGENCY_PISTOL')
+      : baseList;
     const activeId = activeBot?.activeWeaponId ?? '';
     els.weaponWheelGrid.innerHTML = list.map((wId) => {
       const def = getWeapon(wId);
@@ -533,8 +576,14 @@ export function createCombatHud() {
       }
     }
 
-    // Dynamic crosshair spread & hit marker
+    // Dynamic crosshair spread, circular sniper scope & hit marker
+    const isScoped = Boolean(feedback.sniperScoped) && !isDrone;
+    if (els.sniperScope) {
+      els.sniperScope.hidden = !isScoped;
+      els.sniperScope.style.display = isScoped ? 'flex' : 'none';
+    }
     if (els.crosshair) {
+      els.crosshair.hidden = isScoped;
       const bloom = isDrone ? 10 : Math.round((activeBot?.spreadBloom ?? 0) * 180 + 6);
       els.crosshair.style.setProperty('--spread', `${bloom}px`);
       els.crosshair.classList.toggle('is-drone', isDrone);
@@ -547,7 +596,7 @@ export function createCombatHud() {
       els.pointerHint.hidden = Boolean(feedback.pointerLocked);
       els.pointerHint.textContent = isDrone
         ? 'DROHNEN-MODUS: Klick für Maus-Steuerung · Linksklick / W = Flug zum Zielkreuz · Rechtsklick / S = Zurück · [SPACE] Einfrieren · [C] Einsteigen · [T] Top-Down'
-        : 'Klick auf 3D-Szene für PointerLock · WASD · [C] Leitstand/Drohne · [T] Top-Down · F Uplink · Q/X/H/J+1-2/G Befehle';
+        : 'Klick auf 3D-Szene für PointerLock · WASD · [C] Leitstand/Drohne · [T] Top-Down · J Bot-Sprung · Q/X/H/F+1-4/G Befehle';
     }
 
     // Active bot HP / Shield OR Drone Observer telemetry
@@ -630,6 +679,7 @@ export function createCombatHud() {
       if (els.weaponName) els.weaponName.textContent = 'DROHNEN-STEUERUNG';
       if (els.weaponAmmo) els.weaponAmmo.textContent = 'LMB: FLUG · SPACE: FREEZE';
       if (els.ammoBar) els.ammoBar.hidden = true;
+      if (els.cooldownBar) els.cooldownBar.hidden = true;
       if (els.weaponFallback) els.weaponFallback.hidden = true;
     } else {
       if (els.weaponName) els.weaponName.textContent = weaponDef?.name ?? '—';
@@ -650,6 +700,21 @@ export function createCombatHud() {
             const pct = Math.max(0, Math.min(100, ((weaponState?.mag ?? 0) / Math.max(1, weaponDef.magSize)) * 100));
             els.ammoFill.style.width = `${pct.toFixed(1)}%`;
           }
+        }
+      }
+      if (els.cooldownBar && els.cooldownFill) {
+        const isFallback = Boolean(activeBot?.usingEmergencyPistol);
+        const cdTotal = isFallback
+          ? (weaponDef?.cooldownSec ?? 2.0)
+          : (1 / Math.max(0.1, weaponDef?.fireRate ?? 10));
+        if (weaponDef && cdTotal > 0.25) {
+          const cdRem = Math.max(0, isFallback ? (activeBot?.emergencyCooldown ?? 0) : (weaponState?.cooldown ?? 0));
+          const readyPct = Math.max(0, Math.min(100, (1 - cdRem / cdTotal) * 100));
+          els.cooldownBar.hidden = false;
+          els.cooldownFill.style.width = `${readyPct.toFixed(1)}%`;
+          els.cooldownFill.style.background = cdRem > 0.01 ? '#ffd600' : '#00e676';
+        } else {
+          els.cooldownBar.hidden = true;
         }
       }
       if (els.weaponFallback) {
@@ -854,11 +919,12 @@ export function createCombatHud() {
       }
     }
 
-    // Toast (command ack / Prio-5 emergency refusal / hit-cancel)
+    // Toast (F5 test weapon toggle / command ack / Prio-5 emergency refusal / hit-cancel)
     if (els.toast) {
-      if (slotState?.commandToast?.text) {
+      const toastMsg = feedback.testWeaponToast || slotState?.commandToast?.text || '';
+      if (toastMsg) {
         els.toast.hidden = false;
-        els.toast.textContent = slotState.commandToast.text;
+        els.toast.textContent = toastMsg;
       } else {
         els.toast.hidden = true;
       }
