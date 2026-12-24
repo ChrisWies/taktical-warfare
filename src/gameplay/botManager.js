@@ -590,7 +590,8 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     if (cmd === 'A_FIRE' && enemyPos) {
       const wDef = bot.activeWeaponId ? getWeapon(bot.activeWeaponId) : null;
       const optimalRange = wDef?.optimalRange ?? 16;
-      if (sensorCtx.hasLos && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) {
+      const canIndirectFire = Boolean(wDef?.indirectArc) && sensorCtx.nearestEnemyDist <= optimalRange * 0.95;
+      if ((sensorCtx.hasLos && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) || canIndirectFire) {
         return { hold: true, speedMult: 1.0, goal: null };
       }
       return { hold: false, speedMult: 1.0, goal: enemyPos };
@@ -753,6 +754,101 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     chipDiagnostics.clear();
   }
 
+  const BARREL_EXTEND_CHASSIS = new Set(['siege_tank', 'light_apc']);
+  const MIN_SURFACE_GAP = 1.0;
+  const TANK_BARREL_EXTEND = 1.1;
+
+  function isBotPosWalkable(x, z, r) {
+    if (!arena?.grid) return true;
+    const checkR = Math.min(0.4, r * 0.65);
+    return (
+      isWalkableCell(Math.floor(x - checkR), Math.floor(z - checkR)) &&
+      isWalkableCell(Math.floor(x + checkR), Math.floor(z - checkR)) &&
+      isWalkableCell(Math.floor(x - checkR), Math.floor(z + checkR)) &&
+      isWalkableCell(Math.floor(x + checkR), Math.floor(z + checkR))
+    );
+  }
+
+  function enforceUnitSpacing(allBots) {
+    if (!Array.isArray(allBots) || allBots.length === 0) return;
+
+    // 1. Tank barrel-tip wall clearance (+1.1m in barrel direction for siege_tank & light_apc)
+    if (arena?.grid) {
+      for (let i = 0; i < allBots.length; i += 1) {
+        const bot = allBots[i];
+        if (!bot || bot.hp <= 0 || bot.isPlayerControlled) continue;
+        if (!BARREL_EXTEND_CHASSIS.has(bot.chassisId)) continue;
+        const yaw = bot.yaw ?? 0;
+        const fwdX = -Math.sin(yaw);
+        const fwdZ = -Math.cos(yaw);
+        const r = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.9;
+        const tipX = bot.x + fwdX * (r + TANK_BARREL_EXTEND);
+        const tipZ = bot.z + fwdZ * (r + TANK_BARREL_EXTEND);
+        const gx = Math.floor(tipX);
+        const gz = Math.floor(tipZ);
+        if (!isWalkableCell(gx, gz)) {
+          const backX = bot.x - fwdX * 0.22;
+          const backZ = bot.z - fwdZ * 0.22;
+          if (isBotPosWalkable(backX, bot.z, r)) bot.x = backX;
+          if (isBotPosWalkable(bot.x, backZ, r)) bot.z = backZ;
+        }
+      }
+    }
+
+    // 2. Pairwise 1.0m surface gap (dist >= rA + rB + 1.0m) + barrel tip vs unit check
+    for (let i = 0; i < allBots.length; i += 1) {
+      const a = allBots[i];
+      if (!a || a.hp <= 0) continue;
+      const rA = a.radius ?? CHASSIS_STATS[a.chassisId]?.radius ?? 0.5;
+      const aHasBarrel = BARREL_EXTEND_CHASSIS.has(a.chassisId);
+      const aFwdX = aHasBarrel ? -Math.sin(a.yaw ?? 0) : 0;
+      const aFwdZ = aHasBarrel ? -Math.cos(a.yaw ?? 0) : 0;
+
+      for (let j = i + 1; j < allBots.length; j += 1) {
+        const b = allBots[j];
+        if (!b || b.hp <= 0) continue;
+        if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.0) continue;
+        const rB = b.radius ?? CHASSIS_STATS[b.chassisId]?.radius ?? 0.5;
+        const bHasBarrel = BARREL_EXTEND_CHASSIS.has(b.chassisId);
+
+        let minDist = rA + rB + MIN_SURFACE_GAP;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (aHasBarrel && dist > 0.001) {
+          const dotA = (dx * aFwdX + dz * aFwdZ) / dist;
+          if (dotA > 0.35) minDist += TANK_BARREL_EXTEND * dotA;
+        }
+        if (bHasBarrel && dist > 0.001) {
+          const bFwdX = -Math.sin(b.yaw ?? 0);
+          const bFwdZ = -Math.cos(b.yaw ?? 0);
+          const dotB = (-dx * bFwdX - dz * bFwdZ) / dist;
+          if (dotB > 0.35) minDist += TANK_BARREL_EXTEND * dotB;
+        }
+
+        if (dist < minDist) {
+          const overlap = minDist - dist;
+          const nx = dist > 0.001 ? dx / dist : 1;
+          const nz = dist > 0.001 ? dz / dist : 0;
+          const push = Math.min(0.28, overlap * 0.45);
+          if (!a.isPlayerControlled) {
+            const ax = a.x - nx * push;
+            const az = a.z - nz * push;
+            if (isBotPosWalkable(ax, a.z, rA)) a.x = ax;
+            if (isBotPosWalkable(a.x, az, rA)) a.z = az;
+          }
+          if (!b.isPlayerControlled) {
+            const bx = b.x + nx * push;
+            const bz = b.z + nz * push;
+            if (isBotPosWalkable(bx, b.z, rB)) b.x = bx;
+            if (isBotPosWalkable(b.x, bz, rB)) b.z = bz;
+          }
+        }
+      }
+    }
+  }
+
   function update(dt, ctx = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     simTime += dt;
@@ -786,6 +882,9 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
       evaluateClusters(allBots, clusterEvalAccum);
       clusterEvalAccum = 0;
     }
+
+    // 3. Enforce >=1.0m surface spacing and +1.1m tank barrel clearance
+    enforceUnitSpacing(allBots);
   }
 
   function exportState() {
@@ -832,6 +931,7 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     setSlotDisconnected,
     isSlotDisconnected: (slotId) => disconnectedSlots.has(slotId),
     notifyLowWallFlattened,
+    enforceUnitSpacing,
     getClusters: () => clusters.slice(),
     getClusterLinks: () => clusterLinks.slice(),
     getIntent: (botId) => lastIntents.get(botId) ?? null,

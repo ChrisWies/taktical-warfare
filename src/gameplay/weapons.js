@@ -71,8 +71,9 @@ export function intersectRayCylinder(origin, dir, bot, maxDist = Infinity) {
   const radius = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
   const cx = bot.x;
   const cz = bot.z;
-  const baseY = bot.y ?? 0;
-  const topY = baseY + BOT_HEIGHT;
+  const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone';
+  const baseY = isDrone ? Math.max(0, (bot.y ?? 4.0) - 0.5) : (bot.y ?? 0);
+  const topY = isDrone ? (bot.y ?? 4.0) + 0.5 : baseY + BOT_HEIGHT;
   const ox = origin.x - cx;
   const oz = origin.z - cz;
   const a = dir.x * dir.x + dir.z * dir.z;
@@ -187,7 +188,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       stats.prefilterTested += 1;
       const dx = c.x - origin.x;
       const dz = c.z - origin.z;
-      const dy = (c.y ?? 0) + 0.9 - origin.y;
+      const isDrone = c.chassisId === 'spotter_drone' || c.chassisId === 'cargo_drone';
+      const dy = (c.y ?? 0) + (isDrone ? 0 : 0.9) - origin.y;
       const radius = c.radius ?? CHASSIS_STATS[c.chassisId]?.radius ?? 0.5;
       const dist = Math.hypot(dx, dy, dz);
       if (dist > maxRange + radius) {
@@ -226,18 +228,27 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     // Limit by floor / ceiling intersection first
     let planeLimit = maxDist;
     let planeNormal = null;
+    let planeIsCeiling = false;
     if (!ignoreFloorCeiling) {
-      if (dy < -1e-6) {
+      if (dy < -1e-6 && origin.y > 0) {
         const tFloor = (0 - origin.y) / dy;
         if (tFloor >= 0 && tFloor < planeLimit) {
           planeLimit = tFloor;
           planeNormal = { x: 0, y: 1, z: 0 };
+          planeIsCeiling = false;
         }
-      } else if (dy > 1e-6) {
+      } else if (dy > 1e-6 && origin.y < CEILING_Y) {
         const tCeil = (CEILING_Y - origin.y) / dy;
         if (tCeil >= 0 && tCeil < planeLimit) {
-          planeLimit = tCeil;
-          planeNormal = { x: 0, y: -1, z: 0 };
+          const cx = Math.floor(origin.x + dx * tCeil);
+          const cz = Math.floor(origin.z + dz * tCeil);
+          const hasCeil = cz >= 0 && cz < height && cx >= 0 && cx < width
+            && (arena?.ceilingMask?.[cz]?.[cx] === 1 || grid[cz][cx] === TILE.CEILING);
+          if (hasCeil) {
+            planeLimit = tCeil;
+            planeNormal = { x: 0, y: -1, z: 0 };
+            planeIsCeiling = true;
+          }
         }
       }
     }
@@ -304,7 +315,10 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
               return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
             }
           } else if (props.blocksProjectile) {
-            return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+            const tileHeight = props.height ?? 3.0;
+            if (hy <= tileHeight + 0.05) {
+              return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
+            }
           }
         }
       }
@@ -325,15 +339,17 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     }
 
     if (planeNormal && planeLimit < maxDist) {
+      const hitPt = { x: origin.x + dx * planeLimit, y: origin.y + dy * planeLimit, z: origin.z + dz * planeLimit };
       return {
         hit: true,
-        tile: TILE.FLOOR,
-        gx: Math.floor(origin.x + dx * planeLimit),
-        gz: Math.floor(origin.z + dz * planeLimit),
+        tile: planeIsCeiling ? TILE.CEILING : TILE.FLOOR,
+        gx: Math.floor(hitPt.x),
+        gz: Math.floor(hitPt.z),
         t: planeLimit,
-        point: { x: origin.x + dx * planeLimit, y: origin.y + dy * planeLimit, z: origin.z + dz * planeLimit },
+        point: hitPt,
         normal: planeNormal,
-        isPlane: true,
+        isPlane: !planeIsCeiling,
+        isCeiling: planeIsCeiling,
       };
     }
 
@@ -477,10 +493,37 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     onTileChanged?.(gx, gz, nextTile);
   }
 
-  function resolveTileHit(hit, weaponDef, shooter, onTileChanged = null) {
-    if (!hit?.hit || hit.outOfBounds || hit.isPlane || !arena?.grid) return;
+  function resolveTileHit(hit, weaponDef, shooter, onTileChanged = null, opts = {}) {
+    if (!hit?.hit || hit.outOfBounds || hit.isPlane || !arena?.grid) return null;
     const { gx, gz, tile } = hit;
     const key = tileKey(gx, gz);
+
+    if (hit.isCeiling || tile === TILE.CEILING) {
+      if (!opts.skipDecal) {
+        const decalScale = 0.95 * (0.88 + Math.random() * 0.24);
+        if (worldRenderer?.spawnCeilingDecal) {
+          worldRenderer.spawnCeilingDecal({
+            x: hit.point.x,
+            z: hit.point.z,
+            y: 2.98,
+            color: weaponDef.bounces > 0 ? '#78f2ff' : '#ffffff',
+            scale: decalScale,
+          });
+        } else {
+          worldRenderer?.spawnDecal?.({
+            x: hit.point.x,
+            y: 2.98,
+            z: hit.point.z,
+            nx: 0,
+            ny: -1,
+            nz: 0,
+            color: weaponDef.bounces > 0 ? '#78f2ff' : '#ffffff',
+            scale: decalScale,
+          });
+        }
+      }
+      return { ceilingHit: true };
+    }
 
     if (tile === TILE.WINDOW) {
       mutateTile(gx, gz, TILE.SILL, onTileChanged);
@@ -554,7 +597,9 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       return { damagedJammer: true, hp: nextHp };
     }
 
-    // Bullet hole decal on wall/solid surface
+    if (opts.skipDecal) return null;
+
+    // Bullet hole decal on wall/solid surface (with edge clamp)
     const wId = String(weaponDef.id || '').toUpperCase();
     const baseScale = wId === 'RAILGUN'
       ? 1.5
@@ -566,7 +611,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
             ? 0.72
             : 0.95;
     const decalScale = baseScale * (0.88 + Math.random() * 0.24);
-    worldRenderer?.spawnDecal?.({
+    const decalPayload = {
       x: hit.point.x,
       y: hit.point.y,
       z: hit.point.z,
@@ -575,7 +620,9 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       nz: hit.normal.z,
       color: weaponDef.bounces > 0 ? '#78f2ff' : (wId === 'RAILGUN' ? '#ffcc88' : '#ffffff'),
       scale: decalScale,
-    });
+    };
+    const clamped = worldRenderer?.clampWallDecal?.(decalPayload);
+    worldRenderer?.spawnDecal?.(clamped ? { ...decalPayload, ...clamped } : decalPayload);
     return null;
   }
 
@@ -627,7 +674,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     let curOrigin = { ...origin };
     let remaining = maxRange;
     let curDamage = weaponDef.damage * damageMult;
-    const maxBounces = weaponDef.bounces ?? 0;
+    const baseBounces = weaponDef.bounces ?? 0;
+    const maxBounces = baseBounces > 0 ? baseBounces : (weaponDef.id !== 'CLUB' && !weaponDef.indirectArc ? 1 : 0);
     const hitResults = [];
     const piercedIds = new Set();
 
@@ -735,13 +783,18 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       if (stoppedOnEntity || domeBlockedStop) break;
       if (!worldHit.hit) break;
 
-      // 5. World tile effect
-      const tileEffect = resolveTileHit(worldHit, weaponDef, shooter, onTileChanged);
+      // 5. World tile effect (skip decal on 1x TILE.WALL ricochet bounce)
+      const baseBounces = weaponDef.bounces ?? 0;
+      const canReflect = baseBounces > 0
+        ? (worldHit.isPlane || Boolean(TILE_PROPERTIES[worldHit.tile]?.reflectsRicochet))
+        : (worldHit.tile === TILE.WALL && !worldHit.outOfBounds && bounce < maxBounces);
+      const willBounce = bounce < maxBounces && canReflect;
+      const skipDecalOnWallBounce = willBounce && baseBounces === 0 && worldHit.tile === TILE.WALL;
+      const tileEffect = resolveTileHit(worldHit, weaponDef, shooter, onTileChanged, { skipDecal: skipDecalOnWallBounce });
       hitResults.push({ type: 'tile', tile: worldHit.tile, gx: worldHit.gx, gz: worldHit.gz, bounce, ...tileEffect });
 
-      // Ricochet reflection (max 3x bounces for LASER)
-      const canReflect = worldHit.isPlane || Boolean(TILE_PROPERTIES[worldHit.tile]?.reflectsRicochet);
-      if (bounce < maxBounces && canReflect && !tileEffect?.destroyedLowWall && !tileEffect?.shattered) {
+      // Ricochet reflection (LASER 3x, standard projectiles 1x on TILE.WALL)
+      if (willBounce && !tileEffect?.destroyedLowWall && !tileEffect?.shattered) {
         remaining -= worldHit.t;
         const dot = curDir.x * worldHit.normal.x + curDir.y * worldHit.normal.y + curDir.z * worldHit.normal.z;
         curDir = {
@@ -762,6 +815,182 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     }
 
     return hitResults;
+  }
+
+  function computeMortarArc(origin, dir, weaponDef = getWeapon('MORTAR'), opts = {}) {
+    const g = 18.0;
+    const grid = opts.grid ?? arena?.grid;
+    const splashRadius = weaponDef?.id === 'HEAVY_MORTAR' ? 4.5 : 3.2;
+    const maxRange = weaponDef?.optimalRange ?? 35;
+
+    let vx = 0;
+    let vy = 0;
+    let vz = 0;
+    let estTime = 1.6;
+
+    if (opts.targetPos) {
+      const dx = opts.targetPos.x - origin.x;
+      const dy = (opts.targetPos.y ?? 0) - origin.y;
+      const dz = opts.targetPos.z - origin.z;
+      const horizDist = Math.max(2.0, Math.min(maxRange * 1.15, Math.hypot(dx, dz)));
+      const scale = Math.hypot(dx, dz) > 0.001 ? horizDist / Math.hypot(dx, dz) : 0;
+      estTime = Math.max(0.85, Math.min(2.4, horizDist / 14.0));
+      vx = (dx * scale) / estTime;
+      vz = (dz * scale) / estTime;
+      vy = (dy + 0.5 * g * estTime * estTime) / estTime;
+    } else {
+      const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
+      const ndx = dir.x / len;
+      const ndy = dir.y / len;
+      const ndz = dir.z / len;
+      const v0 = Math.min(26, Math.max(13, maxRange * 0.52));
+      const horiz = Math.hypot(ndx, ndz) || 0.001;
+      const elev = Math.max(0.42, Math.min(1.15, ndy + 0.55));
+      const speedH = v0 * Math.cos(elev);
+      vx = (ndx / horiz) * speedH;
+      vz = (ndz / horiz) * speedH;
+      vy = Math.max(7.2, v0 * Math.sin(elev));
+      estTime = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * Math.max(0.1, origin.y)))) / g;
+    }
+
+    const steps = 28;
+    const dtStep = Math.max(0.04, (estTime * 1.15) / steps);
+    const points = [{ x: origin.x, y: origin.y, z: origin.z }];
+    let impactPos = { x: origin.x, y: 0, z: origin.z };
+    let flightTime = 0;
+
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i * dtStep;
+      const px = origin.x + vx * t;
+      const py = origin.y + vy * t - 0.5 * g * t * t;
+      const pz = origin.z + vz * t;
+
+      if (grid) {
+        const gx = Math.floor(px);
+        const gz = Math.floor(pz);
+        const h = grid.length;
+        const w = grid[0]?.length ?? 0;
+        if (gz < 0 || gz >= h || gx < 0 || gx >= w) {
+          impactPos = { x: Math.max(1, Math.min(w - 1, px)), y: Math.max(0, py), z: Math.max(1, Math.min(h - 1, pz)) };
+          points.push(impactPos);
+          flightTime = t;
+          break;
+        }
+        const tile = grid[gz][gx];
+        const hasCeil = arena?.ceilingMask?.[gz]?.[gx] === 1 || tile === TILE.CEILING;
+        if (hasCeil && py >= CEILING_Y && vy > 0) {
+          impactPos = { x: px, y: CEILING_Y, z: pz };
+          points.push(impactPos);
+          flightTime = t;
+          break;
+        }
+        const props = TILE_PROPERTIES[tile];
+        const tileH = props?.height ?? 3.0;
+        if (props?.blocksProjectile && tile !== TILE.LOW_WALL && tile !== TILE.HIGH_WALL && py <= tileH) {
+          impactPos = { x: px, y: Math.max(0, py), z: pz };
+          points.push(impactPos);
+          flightTime = t;
+          break;
+        }
+      }
+
+      if (py <= 0) {
+        const prev = points[points.length - 1];
+        const frac = prev.y > 0 ? prev.y / Math.max(0.001, prev.y - py) : 1;
+        impactPos = {
+          x: prev.x + (px - prev.x) * frac,
+          y: 0,
+          z: prev.z + (pz - prev.z) * frac,
+        };
+        points.push(impactPos);
+        flightTime = t;
+        break;
+      }
+
+      points.push({ x: px, y: py, z: pz });
+      impactPos = { x: px, y: py, z: pz };
+      flightTime = t;
+    }
+
+    return { points, impactPos, flightTime, splashRadius };
+  }
+
+  function fireMortarShot(shooter, origin, dir, weaponDef, ctx = {}) {
+    const spread = ctx.spreadOverride !== undefined ? ctx.spreadOverride : (weaponDef.spread ?? 0.08);
+    let targetPos = ctx.targetPos ? { ...ctx.targetPos } : null;
+    if (targetPos && spread > 0) {
+      targetPos.x += (Math.random() - 0.5) * spread * 14;
+      targetPos.z += (Math.random() - 0.5) * spread * 14;
+    }
+    const arc = computeMortarArc(origin, dir, weaponDef, { targetPos });
+    const impact = arc.impactPos;
+    const radius = arc.splashRadius;
+    const damageMult = ctx.damageMult ?? 1.0;
+
+    // Render parabolic tracer segments
+    for (let i = 0; i < arc.points.length - 1; i += 2) {
+      const a = arc.points[i];
+      const b = arc.points[Math.min(arc.points.length - 1, i + 2)];
+      worldRenderer?.spawnTracer?.(a, b, weaponDef.tracerColor ?? '#ff9100', 0.25, 0.75);
+    }
+
+    worldRenderer?.spawnBotExplosion?.({
+      x: impact.x,
+      y: Math.max(0.2, impact.y),
+      z: impact.z,
+      color: weaponDef.tracerColor ?? '#ff9100',
+      radius: radius * 0.55,
+    });
+    worldRenderer?.spawnDebrisBurst?.({
+      x: impact.x,
+      y: Math.max(0.3, impact.y),
+      z: impact.z,
+      count: 12,
+      color: '#ff9100',
+      speed: 4.8,
+    });
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+
+    const hits = [];
+    const bots = ctx.bots ?? [];
+    for (const target of bots) {
+      if (!target || target.hp <= 0) continue;
+      const d = Math.hypot(target.x - impact.x, (target.y ?? 0) - impact.y, target.z - impact.z);
+      if (d <= radius) {
+        const falloff = Math.max(0.35, 1 - 0.55 * (d / radius));
+        const dmgRes = applyDamageToBot(
+          target,
+          weaponDef.damage * damageMult * falloff,
+          shooter,
+          impact,
+          weaponDef.id,
+          false,
+          ctx.onDeath,
+        );
+        if (dmgRes.damage > 0) ctx.onBotDamaged?.(target, dmgRes.damage);
+        stats.shotsHit += 1;
+        hits.push({ type: 'bot', botId: target.id, splash: true, ...dmgRes });
+      }
+    }
+
+    if (arena?.grid) {
+      const gx = Math.floor(impact.x);
+      const gz = Math.floor(impact.z);
+      if (gz >= 0 && gz < arena.height && gx >= 0 && gx < arena.width) {
+        const tile = arena.grid[gz][gx];
+        if (tile === TILE.LOW_WALL || tile === TILE.CRATE || tile === TILE.WINDOW) {
+          const tileEffect = resolveTileHit(
+            { hit: true, tile, gx, gz, point: impact, normal: { x: 0, y: 1, z: 0 } },
+            weaponDef,
+            shooter,
+            ctx.onTileChanged,
+          );
+          if (tileEffect) hits.push({ type: 'tile', tile, gx, gz, ...tileEffect });
+        }
+      }
+    }
+
+    return hits;
   }
 
   function fireWeapon(shooter, origin, dir, ctx = {}) {
@@ -804,6 +1033,15 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
 
     const spreadScale = (ctx.isAds ? 0.4 : 1.0) * (ctx.isCrouching ? 0.72 : 1.0);
     const effectiveSpread = (def.spread + (shooter.spreadBloom ?? 0)) * spreadScale;
+
+    if (def.indirectArc) {
+      const hits = fireMortarShot(shooter, origin, dir, def, {
+        ...ctx,
+        spreadOverride: ctx.spreadOverride ?? effectiveSpread,
+      });
+      return { fired: true, weaponId: def.id, isFallback, hits };
+    }
+
     const pellets = def.pellets ?? 1;
     const hits = [];
 
@@ -916,6 +1154,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     castVoxelDDA,
     checkLineOfSight,
     computeRicochetPath,
+    computeMortarArc,
     checkAegisDeflection,
     intersectRaySphere,
     intersectRayCylinder,

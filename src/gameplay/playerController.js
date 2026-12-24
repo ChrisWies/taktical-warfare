@@ -7,11 +7,12 @@
  */
 
 import { CHASSIS_STATS, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.js';
-import { getWeapon } from '../config/weaponsRegistry.js';
+import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { keybindManager as defaultKeybindManager } from '../core/keybindManager.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { getHexMetrics, hexNormDist } from '../world/mazeGenerator.js';
+import { modeManager } from './modeManager.js';
 import { aimDirFromYawPitch } from './weapons.js';
 import { inputRouter as defaultInputRouter } from './inputRouter.js';
 
@@ -25,11 +26,14 @@ const JUMP_VEL = 6.3;
 const PITCH_LIMIT = 1.43;
 const TOPDOWN_WALL_TOP_Y = 3.2;
 
-export const DRONE_MIN_Y = 0.8;
-export const DRONE_MAX_Y = 10.0;
+export const DRONE_MIN_Y = 3.0;
+export const DRONE_MAX_Y = 50.0;
 export const DRONE_BORDER_MARGIN = 8.0;
 const DRONE_BASE_SPEED = 11.5;
 const DRONE_BOOST_MULT = 1.85;
+const DRONE_ALT_SPEED = 12.0;
+const BARREL_EXTEND_CHASSIS = new Set(['siege_tank', 'light_apc']);
+const TANK_BARREL_EXTEND = 1.1;
 
 export function clampDronePosition(pos, arena) {
   const arenaW = arena?.width ?? 40;
@@ -141,6 +145,11 @@ export function createPlayerController({
   let interactTarget = null;
   let pedestalCompleted = false;
   let flankChordActive = false;
+  let arrowUpHeld = false;
+  let arrowDownHeld = false;
+  let mortarCharging = false;
+  let latestBots = [];
+  let latestTestMode = false;
   let listenersBound = false;
   let unsubFrame = null;
   let latestFrame = null;
@@ -154,6 +163,10 @@ export function createPlayerController({
 
   function getActiveBot() {
     return possession?.getActive?.(localSlot) ?? null;
+  }
+
+  function isDroneBot(bot) {
+    return Boolean(bot && (bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone'));
   }
 
   function isCellSolid(gx, gz) {
@@ -203,25 +216,87 @@ export function createPlayerController({
       }
     }
 
+    if (BARREL_EXTEND_CHASSIS.has(bot.chassisId)) {
+      const bYaw = bot.yaw ?? yaw;
+      const fwdX = -Math.sin(bYaw);
+      const fwdZ = -Math.cos(bYaw);
+      const tipX = x + fwdX * (r + TANK_BARREL_EXTEND);
+      const tipZ = z + fwdZ * (r + TANK_BARREL_EXTEND);
+      const tGx = Math.floor(tipX);
+      const tGz = Math.floor(tipZ);
+      if (isCellSolid(tGx, tGz)) {
+        const nearestX = Math.max(tGx, Math.min(tGx + 1, tipX));
+        const nearestZ = Math.max(tGz, Math.min(tGz + 1, tipZ));
+        const dx = tipX - nearestX;
+        const dz = tipZ - nearestZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.32) {
+          const push = 0.32 - dist;
+          if (dist > 1e-6) {
+            x += (dx / dist) * push;
+            z += (dz / dist) * push;
+          } else {
+            x -= fwdX * 0.32;
+            z -= fwdZ * 0.32;
+          }
+        }
+      }
+    }
+
     bot.x = Math.max(1 + r, Math.min(arena.width - 1 - r, x));
     bot.z = Math.max(1 + r, Math.min(arena.height - 1 - r, z));
   }
 
   function applySoftBotSeparation(bot, bots) {
     if (cheats.noclip) return;
-    const r = bot.radius ?? 0.5;
+    const r = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
+    const hasBarrel = BARREL_EXTEND_CHASSIS.has(bot.chassisId);
+    const fwdX = hasBarrel ? -Math.sin(bot.yaw ?? yaw) : 0;
+    const fwdZ = hasBarrel ? -Math.cos(bot.yaw ?? yaw) : 0;
     for (let i = 0; i < bots.length; i += 1) {
       const other = bots[i];
       if (!other || other.id === bot.id || other.hp <= 0) continue;
-      const minD = r + (other.radius ?? 0.5);
+      if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
+      let minD = r + (other.radius ?? CHASSIS_STATS[other.chassisId]?.radius ?? 0.5) + 1.0;
       const dx = bot.x - other.x;
       const dz = bot.z - other.z;
       const d = Math.hypot(dx, dz);
+      if (hasBarrel && d > 0.001) {
+        const dot = ((-dx) * fwdX + (-dz) * fwdZ) / d;
+        if (dot > 0.35) minD += TANK_BARREL_EXTEND * dot;
+      }
       if (d > 0.001 && d < minD) {
-        const push = (minD - d) * 0.35;
+        const push = (minD - d) * 0.4;
         resolveCylinderGridCollision(bot, bot.x + (dx / d) * push, bot.z + (dz / d) * push);
       }
     }
+  }
+
+  function findCrosshairAlly(activeBot, bots, maxDist = 25.0) {
+    if (!activeBot || !Array.isArray(bots) || bots.length === 0) return null;
+    const originY = isDroneBot(activeBot) ? (activeBot.y ?? 4.0) : (activeBot.y ?? 0) + currentEyeHeight;
+    const eyeOrigin = { x: activeBot.x, y: originY, z: activeBot.z };
+    const dir = aimDirFromYawPitch(yaw, pitch);
+    let best = null;
+    let bestT = maxDist;
+    for (let i = 0; i < bots.length; i += 1) {
+      const b = bots[i];
+      if (!b || b.hp <= 0 || b.ownerSlot !== localSlot || b.id === activeBot.id) continue;
+      const hit = weapons?.intersectRayCylinder?.(eyeOrigin, dir, b, bestT);
+      if (hit && hit.t <= bestT) {
+        const targetY = isDroneBot(b) ? (b.y ?? 4.0) : (b.y ?? 0) + 1.0;
+        const losOk = !weapons?.checkLineOfSight || weapons.checkLineOfSight(
+          eyeOrigin,
+          { x: b.x, y: targetY, z: b.z },
+          { grid: arena?.grid },
+        );
+        if (losOk) {
+          bestT = hit.t;
+          best = b;
+        }
+      }
+    }
+    return best;
   }
 
   function findAimedAlly(activeBot, bots) {
@@ -417,9 +492,74 @@ export function createPlayerController({
     return { ok: false, reason: res.reason ?? 'no_living_bots', droneMode: true };
   }
 
+  function issueSquadOrTargetedCommand(cmdType, botsList = latestBots) {
+    const activeBot = getActiveBot();
+    const aimed = activeBot ? findCrosshairAlly(activeBot, botsList, 25.0) : null;
+    const anchor = activeBot
+      ? { x: activeBot.x, z: activeBot.z, yaw }
+      : { x: dronePos.x, z: dronePos.z, yaw };
+    return possession?.command?.(
+      cmdType,
+      { ...(aimed ? { botId: aimed.id } : {}), anchor },
+      localSlot,
+    );
+  }
+
+  function handleWheel(evt) {
+    if (inputSuppressed) return;
+    if (evt.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes((evt.target.tagName || '').toUpperCase())) return;
+    const activeBot = getActiveBot();
+    const delta = evt.deltaY || 0;
+    if (Math.abs(delta) < 1e-4) return;
+
+    if (droneMode || isDroneBot(activeBot)) {
+      if (pointerLocked || droneMode || isDroneBot(activeBot)) evt.preventDefault?.();
+      const step = -Math.sign(delta) * Math.max(0.5, Math.min(2.5, Math.abs(delta) * 0.015));
+      if (droneMode) {
+        dronePos = clampDronePosition({ ...dronePos, y: dronePos.y + step }, arena);
+      } else if (activeBot) {
+        const curY = Number.isFinite(activeBot.y) ? activeBot.y : (CHASSIS_STATS[activeBot.chassisId]?.flightAltitude ?? 4.0);
+        activeBot.y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, curY + step));
+      }
+      return;
+    }
+
+    if (!activeBot || topDownActive) return;
+    if (pointerLocked) evt.preventDefault?.();
+
+    const isTest = Boolean(latestTestMode || modeManager?.getActiveSession?.()?.mode === 'test_mode');
+    const weaponList = isTest
+      ? Object.keys(WEAPONS_REGISTRY).filter((id) => id !== 'EMERGENCY_PISTOL')
+      : (Array.isArray(activeBot.weaponLoadout) ? activeBot.weaponLoadout : []);
+    if (weaponList.length <= 1) return;
+
+    const dir = delta > 0 ? 1 : -1;
+    const curIdx = weaponList.indexOf(activeBot.activeWeaponId);
+    const nextIdx = curIdx >= 0
+      ? (curIdx + dir + weaponList.length) % weaponList.length
+      : 0;
+    const nextId = weaponList[nextIdx];
+    if (isTest) {
+      selectWeaponById(nextId);
+    } else {
+      switchWeaponSlot(nextIdx);
+    }
+  }
+
   function handleKeyDown(evt) {
     if (inputSuppressed) return;
     if (evt.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes((evt.target.tagName || '').toUpperCase())) return;
+
+    if (evt.code === 'ArrowUp') {
+      arrowUpHeld = true;
+      if (droneMode || isDroneBot(getActiveBot())) evt.preventDefault?.();
+      return;
+    }
+    if (evt.code === 'ArrowDown') {
+      arrowDownHeld = true;
+      if (droneMode || isDroneBot(getActiveBot())) evt.preventDefault?.();
+      return;
+    }
 
     // Toggle Commander/Drone Observer mode (KeyC)
     if (evt.code === 'KeyC' && !evt.ctrlKey && !evt.altKey && !evt.metaKey) {
@@ -475,7 +615,7 @@ export function createPlayerController({
       return;
     }
 
-    // Flank chord J+1 / J+2 (or legacy F+1 / F+2)
+    // Flank chord J+1 / J+2 (or legacy F+1 / F+2) + single-tap J
     const isLegacy = activeKeybinds?.getPreset?.() === 'LEGACY_CMD';
     if (evt.code === 'KeyJ' || (isLegacy && evt.code === 'KeyF')) {
       flankChordActive = true;
@@ -483,12 +623,12 @@ export function createPlayerController({
     }
     if (flankChordActive && evt.code === 'Digit1') {
       flankChordActive = false;
-      possession?.command?.('FLANK_LEFT', {}, localSlot);
+      issueSquadOrTargetedCommand('FLANK_LEFT');
       return;
     }
     if (flankChordActive && evt.code === 'Digit2') {
       flankChordActive = false;
-      possession?.command?.('FLANK_RIGHT', {}, localSlot);
+      issueSquadOrTargetedCommand('FLANK_RIGHT');
       return;
     }
 
@@ -524,7 +664,12 @@ export function createPlayerController({
   }
 
   function handleKeyUp(evt) {
+    if (evt.code === 'ArrowUp') arrowUpHeld = false;
+    if (evt.code === 'ArrowDown') arrowDownHeld = false;
     if (evt.code === 'KeyJ' || evt.code === 'KeyF') {
+      if (flankChordActive && evt.code === 'KeyJ') {
+        issueSquadOrTargetedCommand('FLANK_LEFT');
+      }
       flankChordActive = false;
     }
   }
@@ -537,6 +682,7 @@ export function createPlayerController({
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('wheel', handleWheel, { passive: false });
     canvasEl?.addEventListener?.('click', handleCanvasClick);
     canvasEl?.addEventListener?.('contextmenu', handleContextMenu);
     unsubFrame = activeRouter?.onCommandFrame?.((frame) => {
@@ -553,6 +699,7 @@ export function createPlayerController({
     window.removeEventListener('mouseup', handleMouseUp);
     window.removeEventListener('keydown', handleKeyDown);
     window.removeEventListener('keyup', handleKeyUp);
+    window.removeEventListener('wheel', handleWheel);
     canvasEl?.removeEventListener?.('click', handleCanvasClick);
     canvasEl?.removeEventListener?.('contextmenu', handleContextMenu);
     unsubFrame?.();
@@ -602,6 +749,8 @@ export function createPlayerController({
   function update(dt = 0, ctx = {}) {
     if (ctx.arena) arena = ctx.arena;
     const allBots = ctx.bots ?? [];
+    latestBots = allBots;
+    if (typeof ctx.testMode === 'boolean') latestTestMode = ctx.testMode;
     const domes = ctx.domes ?? [];
     const frame = latestFrame ?? activeRouter?.getLatestFrame?.() ?? null;
 
@@ -613,33 +762,31 @@ export function createPlayerController({
 
     if (droneMode) {
       worldRenderer?.setRicochetPreview?.([]);
+      worldRenderer?.clearMortarPreview?.();
+      mortarCharging = false;
       if (!suppressed) {
-        const flyFwd = (droneLmbHeld && (pointerLocked || ctx.allowUnlockedDroneMove))
-          || (Boolean(frame?.fire) && Boolean(ctx.allowUnlockedDroneMove))
-          || ((frame?.moveVec?.[1] ?? 0) > 0);
-        const flyBack = (droneRmbHeld && (pointerLocked || ctx.allowUnlockedDroneMove))
-          || ((frame?.moveVec?.[1] ?? 0) < 0);
+        const moveY = frame?.moveVec?.[1] ?? 0;
         const strafe = frame?.moveVec?.[0] ?? 0;
         const boost = Boolean(frame?.sprint) ? DRONE_BOOST_MULT : 1.0;
 
-        const aimDir = aimDirFromYawPitch(yaw, pitch);
+        // Horizontal movement via WASD only; mouse only pans camera
+        const fwdX = -Math.sin(yaw);
+        const fwdZ = -Math.cos(yaw);
         const rightX = Math.cos(yaw);
         const rightZ = -Math.sin(yaw);
-        const fwdSign = (flyFwd ? 1 : 0) - (flyBack ? 1 : 0);
 
-        let vx = aimDir.x * fwdSign + rightX * strafe;
-        let vy = aimDir.y * fwdSign;
-        let vz = aimDir.z * fwdSign + rightZ * strafe;
-        const mag = Math.hypot(vx, vy, vz);
-        if (mag > 1) {
-          vx /= mag;
-          vy /= mag;
-          vz /= mag;
+        let vx = fwdX * moveY + rightX * strafe;
+        let vz = fwdZ * moveY + rightZ * strafe;
+        const magH = Math.hypot(vx, vz);
+        if (magH > 1) {
+          vx /= magH;
+          vz /= magH;
         }
+        const altDir = (arrowUpHeld ? 1 : 0) - (arrowDownHeld ? 1 : 0);
         const step = DRONE_BASE_SPEED * boost * camDt;
         dronePos = clampDronePosition({
           x: dronePos.x + vx * step,
-          y: dronePos.y + vy * step,
+          y: dronePos.y + altDir * DRONE_ALT_SPEED * camDt,
           z: dronePos.z + vz * step,
         }, arena);
       }
@@ -667,6 +814,11 @@ export function createPlayerController({
     const bot = getActiveBot();
     if (!bot) return;
 
+    const botIsDrone = isDroneBot(bot);
+    if (botIsDrone && (!Number.isFinite(bot.y) || bot.y < DRONE_MIN_Y)) {
+      bot.y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0));
+    }
+
     // Sync cheats onto active bot
     bot.godMode = cheats.godMode;
     bot.infAmmo = cheats.infAmmo;
@@ -678,7 +830,9 @@ export function createPlayerController({
       bot.isMoving = false;
       bot.yaw = yaw;
       bot.pitch = pitch;
-      const eyeOrigin = { x: bot.x, y: (bot.y ?? 0) + currentEyeHeight, z: bot.z };
+      mortarCharging = false;
+      worldRenderer?.clearMortarPreview?.();
+      const eyeOrigin = { x: bot.x, y: botIsDrone ? bot.y : (bot.y ?? 0) + currentEyeHeight, z: bot.z };
       if (topDownActive) {
         applyTopDownCamera();
       } else {
@@ -688,7 +842,7 @@ export function createPlayerController({
     }
 
     if (frame?.squadCmd) {
-      possession?.command?.(frame.squadCmd, {}, localSlot);
+      issueSquadOrTargetedCommand(frame.squadCmd, allBots);
     }
 
     const moveX = frame?.moveVec?.[0] ?? 0;
@@ -724,26 +878,41 @@ export function createPlayerController({
     const stepDist = Math.hypot(stepX, stepZ);
     const substeps = Math.max(1, Math.ceil(stepDist / 0.25));
     for (let s = 0; s < substeps; s += 1) {
-      resolveCylinderGridCollision(bot, bot.x + stepX / substeps, bot.z + stepZ / substeps);
+      if (botIsDrone && (bot.y ?? 4.0) > 3.1) {
+        const r = bot.radius ?? 0.5;
+        bot.x = Math.max(1 + r, Math.min((arena?.width ?? 40) - 1 - r, bot.x + stepX / substeps));
+        bot.z = Math.max(1 + r, Math.min((arena?.height ?? 40) - 1 - r, bot.z + stepZ / substeps));
+      } else {
+        resolveCylinderGridCollision(bot, bot.x + stepX / substeps, bot.z + stepZ / substeps);
+      }
     }
     applySoftBotSeparation(bot, allBots);
 
-    // Jump & gravity
-    if (frame?.jump && onGround && !slotState?.alertOffer) {
-      velY = JUMP_VEL;
+    // Jump & gravity (disabled for controlled drones: ArrowUp/ArrowDown + wheel hold altitude fixed)
+    if (botIsDrone) {
+      const altDir = (arrowUpHeld ? 1 : 0) - (arrowDownHeld ? 1 : 0);
+      if (altDir !== 0) {
+        bot.y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, bot.y + altDir * DRONE_ALT_SPEED * dt));
+      }
+      velY = 0;
       onGround = false;
-    }
-    if (!onGround || cheats.noclip) {
-      if (cheats.noclip) {
-        velY = 0;
-        onGround = true;
-      } else {
-        velY -= GRAVITY * dt;
-        bot.y = (bot.y ?? 0) + velY * dt;
-        if (bot.y <= 0) {
-          bot.y = 0;
+    } else {
+      if (frame?.jump && onGround && !slotState?.alertOffer) {
+        velY = JUMP_VEL;
+        onGround = false;
+      }
+      if (!onGround || cheats.noclip) {
+        if (cheats.noclip) {
           velY = 0;
           onGround = true;
+        } else {
+          velY -= GRAVITY * dt;
+          bot.y = (bot.y ?? 0) + velY * dt;
+          if (bot.y <= 0) {
+            bot.y = 0;
+            velY = 0;
+            onGround = true;
+          }
         }
       }
     }
@@ -753,7 +922,7 @@ export function createPlayerController({
     bot.isMoving = Math.hypot(velX, velZ) > 0.25;
     if (bot.isMoving) {
       bot.walkPhase = (bot.walkPhase ?? 0) + dt * (isSprinting ? 13 : 9);
-      if (onGround) {
+      if (onGround && !botIsDrone) {
         footstepTimer -= dt;
         if (footstepTimer <= 0) {
           activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'step_player' });
@@ -767,7 +936,7 @@ export function createPlayerController({
     const targetEye = isCrouching ? EYE_CROUCH : EYE_STAND;
     currentEyeHeight += (targetEye - currentEyeHeight) * Math.min(1, dt * 12);
 
-    const eyeOrigin = { x: bot.x, y: (bot.y ?? 0) + currentEyeHeight, z: bot.z };
+    const eyeOrigin = { x: bot.x, y: botIsDrone ? bot.y : (bot.y ?? 0) + currentEyeHeight, z: bot.z };
     const aimDir = aimDirFromYawPitch(yaw, pitch);
 
     // Interact [E] -> 2.0s Pedestal channel
@@ -788,27 +957,64 @@ export function createPlayerController({
       if (interactTimer === 0) interactTarget = null;
     }
 
-    // Firing via CommandFrame (only while pointer locked OR explicitly injected in tests)
-    if (frame?.fire && weapons?.fireWeapon && (pointerLocked || ctx.allowUnlockedFire)) {
-      const res = weapons.fireWeapon(bot, eyeOrigin, aimDir, {
-        bots: allBots,
-        domes,
-        isAds,
-        isCrouching,
-        onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
-        onBotDamaged: (hitBot, dmg) => {
-          if (hitBot.id === bot.id) notifyDamaged(dmg);
-          else hitMarkerTimer = 0.14;
-        },
-        onTileChanged: ctx.onTileChanged,
-      });
-      if (res.fired) {
-        const wDef = getWeapon(res.weaponId);
-        if (wDef?.id === 'RAILGUN' || wDef?.id === 'SHOTGUN') {
-          worldRenderer?.triggerScreenShake?.(wDef.id === 'RAILGUN' ? 0.12 : 0.08, 0.1);
+    const activeWpn = weapons?.resolveActiveWeaponDef?.(bot)?.def;
+    const isMortarWpn = Boolean(activeWpn?.indirectArc);
+    const canFire = Boolean(weapons?.fireWeapon && (pointerLocked || ctx.allowUnlockedFire));
+
+    // Mortar: hold LMB to preview 3D parabola + impact ring; release LMB to fire
+    if (isMortarWpn && canFire) {
+      if (frame?.fire) {
+        mortarCharging = true;
+        const arc = weapons?.computeMortarArc?.(eyeOrigin, aimDir, activeWpn);
+        if (arc) {
+          worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.splashRadius, '#ff9100');
         }
-        if (res.hits?.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
+      } else if (mortarCharging) {
+        mortarCharging = false;
+        worldRenderer?.clearMortarPreview?.();
+        const res = weapons.fireWeapon(bot, eyeOrigin, aimDir, {
+          bots: allBots,
+          domes,
+          isAds,
+          isCrouching,
+          onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
+          onBotDamaged: (hitBot, dmg) => {
+            if (hitBot.id === bot.id) notifyDamaged(dmg);
+            else hitMarkerTimer = 0.14;
+          },
+          onTileChanged: ctx.onTileChanged,
+        });
+        if (res.fired && res.hits?.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
           hitMarkerTimer = 0.16;
+        }
+      }
+    } else {
+      if (mortarCharging) {
+        mortarCharging = false;
+        worldRenderer?.clearMortarPreview?.();
+      }
+      // Standard Firing via CommandFrame
+      if (frame?.fire && canFire) {
+        const res = weapons.fireWeapon(bot, eyeOrigin, aimDir, {
+          bots: allBots,
+          domes,
+          isAds,
+          isCrouching,
+          onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
+          onBotDamaged: (hitBot, dmg) => {
+            if (hitBot.id === bot.id) notifyDamaged(dmg);
+            else hitMarkerTimer = 0.14;
+          },
+          onTileChanged: ctx.onTileChanged,
+        });
+        if (res.fired) {
+          const wDef = getWeapon(res.weaponId);
+          if (wDef?.id === 'RAILGUN' || wDef?.id === 'SHOTGUN') {
+            worldRenderer?.triggerScreenShake?.(wDef.id === 'RAILGUN' ? 0.12 : 0.08, 0.1);
+          }
+          if (res.hits?.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
+            hitMarkerTimer = 0.16;
+          }
         }
       }
     }
@@ -816,7 +1022,6 @@ export function createPlayerController({
     if (frame?.reload) weapons?.startReload?.(bot);
 
     // Live 3x Ricochet preview line when equipping LASER
-    const activeWpn = weapons?.resolveActiveWeaponDef?.(bot)?.def;
     if (activeWpn && (activeWpn.bounces ?? 0) > 0 && !topDownActive && weapons?.computeRicochetPath) {
       const preview = weapons.computeRicochetPath(eyeOrigin, aimDir, activeWpn.optimalRange, activeWpn.bounces);
       worldRenderer?.setRicochetPreview?.(preview.points);
@@ -893,6 +1098,10 @@ export function createPlayerController({
       droneLmbHeld = false;
       droneRmbHeld = false;
       flankChordActive = false;
+      arrowUpHeld = false;
+      arrowDownHeld = false;
+      mortarCharging = false;
+      worldRenderer?.clearMortarPreview?.();
       interactTimer = 0;
       activeRouter?.resetTransientInput?.();
       releasePointerLockProgrammatically();

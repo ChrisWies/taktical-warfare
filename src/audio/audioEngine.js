@@ -16,6 +16,112 @@ import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { state as defaultState } from '../core/state.js';
 import { adaptiveSynthScore as defaultAdaptiveScore } from './adaptiveSynthScore.js';
 
+const PAKET_B_AUDIO_ENTRIES = Object.freeze({
+  bot_explode: Object.freeze({
+    category: 'combat',
+    channel: 'sfx',
+    loop: false,
+    voiceCap: null,
+    synth: Object.freeze({
+      wave: 'sawtooth',
+      freqStart: 135,
+      freqEnd: 28,
+      duration: 0.48,
+      gain: 0.36,
+      noise: true,
+      filterFreq: 520,
+      detune: 0,
+    }),
+  }),
+  cmd_wait: Object.freeze({
+    category: 'comms',
+    channel: 'voiceSynth',
+    loop: false,
+    voiceCap: null,
+    synth: Object.freeze({
+      wave: 'triangle',
+      freqStart: 520,
+      freqEnd: 440,
+      duration: 0.14,
+      gain: 0.2,
+      noise: false,
+      filterFreq: null,
+      detune: 0,
+    }),
+  }),
+  cmd_follow: Object.freeze({
+    category: 'comms',
+    channel: 'voiceSynth',
+    loop: false,
+    voiceCap: null,
+    synth: Object.freeze({
+      wave: 'sine',
+      freqStart: 540,
+      freqEnd: 760,
+      duration: 0.14,
+      gain: 0.2,
+      noise: false,
+      filterFreq: null,
+      detune: 0,
+    }),
+  }),
+  cmd_guard: Object.freeze({
+    category: 'comms',
+    channel: 'voiceSynth',
+    loop: false,
+    voiceCap: null,
+    synth: Object.freeze({
+      wave: 'square',
+      freqStart: 420,
+      freqEnd: 620,
+      duration: 0.16,
+      gain: 0.18,
+      noise: false,
+      filterFreq: 1400,
+      detune: 0,
+    }),
+  }),
+  cmd_flank: Object.freeze({
+    category: 'comms',
+    channel: 'voiceSynth',
+    loop: false,
+    voiceCap: null,
+    synth: Object.freeze({
+      wave: 'sawtooth',
+      freqStart: 620,
+      freqEnd: 920,
+      duration: 0.15,
+      gain: 0.18,
+      noise: false,
+      filterFreq: 1800,
+      detune: 0,
+    }),
+  }),
+  cmd_retreat: Object.freeze({
+    category: 'comms',
+    channel: 'voiceSynth',
+    loop: false,
+    voiceCap: null,
+    synth: Object.freeze({
+      wave: 'triangle',
+      freqStart: 680,
+      freqEnd: 340,
+      duration: 0.18,
+      gain: 0.2,
+      noise: false,
+      filterFreq: null,
+      detune: 0,
+    }),
+  }),
+});
+
+const LOCAL_AUDIO_REGISTRY = Object.freeze({
+  ...AUDIO_REGISTRY,
+  ...PAKET_B_AUDIO_ENTRIES,
+});
+
+const LOCAL_AUDIO_KEYS = Object.freeze(Object.keys(LOCAL_AUDIO_REGISTRY));
+
 const AUDIO_KEY_ALIASES = Object.freeze({
   c4_detonate: 'breach_blast',
   air_event_warning: 'flyover_jet',
@@ -141,9 +247,9 @@ export function createAudioEngine({
 
   function resolveKey(rawKey) {
     if (!rawKey) return '';
-    if (AUDIO_REGISTRY[rawKey]) return rawKey;
+    if (LOCAL_AUDIO_REGISTRY[rawKey]) return rawKey;
     const lower = String(rawKey).toLowerCase();
-    if (AUDIO_REGISTRY[lower]) return lower;
+    if (LOCAL_AUDIO_REGISTRY[lower]) return lower;
     if (AUDIO_KEY_ALIASES[lower]) return AUDIO_KEY_ALIASES[lower];
     if (AUDIO_KEY_ALIASES[rawKey]) return AUDIO_KEY_ALIASES[rawKey];
     return rawKey;
@@ -323,12 +429,12 @@ export function createAudioEngine({
 
   function hasSynthFallback(key) {
     const resolved = resolveKey(key);
-    return Boolean(AUDIO_REGISTRY[resolved]?.synth);
+    return Boolean(LOCAL_AUDIO_REGISTRY[resolved]?.synth);
   }
 
   function resolveFallbackChain(rawKey) {
     const canonicalKey = resolveKey(rawKey);
-    const entry = AUDIO_REGISTRY[canonicalKey];
+    const entry = LOCAL_AUDIO_REGISTRY[canonicalKey];
     if (!entry) return { mode: 'unknown', source: null, key: canonicalKey };
 
     const specificRaw = activeLoader?.getSoundEntry?.(rawKey);
@@ -444,7 +550,7 @@ export function createAudioEngine({
       activeVoicesByKey.set(key, bucket);
     }
     bucket.push(handle);
-    const cap = AUDIO_REGISTRY[key]?.voiceCap;
+    const cap = LOCAL_AUDIO_REGISTRY[key]?.voiceCap;
     if (cap && bucket.length > cap) {
       const oldest = bucket.shift();
       try {
@@ -630,7 +736,7 @@ export function createAudioEngine({
 
   function startMusicLoopIfNeeded(trackKey) {
     const manifestEntry = activeLoader?.getSoundEntry?.(trackKey);
-    const entry = AUDIO_REGISTRY[trackKey];
+    const entry = LOCAL_AUDIO_REGISTRY[trackKey];
     if (!manifestEntry?.file || !entry) return false;
     if (activeMusicHandles[trackKey] && !activeMusicHandles[trackKey].stopped) return true;
 
@@ -705,7 +811,7 @@ export function createAudioEngine({
   function play(rawKey, opts = {}) {
     const chain = resolveFallbackChain(rawKey);
     const resolvedKey = chain.key;
-    const entry = AUDIO_REGISTRY[resolvedKey];
+    const entry = LOCAL_AUDIO_REGISTRY[resolvedKey];
     if (!entry) return { played: false, reason: 'UNKNOWN_KEY', key: rawKey };
 
     if (entry.voiceCap) {
@@ -846,7 +952,7 @@ export function createAudioEngine({
     syncMusicLayers();
     const keys = Object.keys(manifest || {});
     const unknownKeys = keys.filter(
-      (k) => !AUDIO_REGISTRY[k] && !AUDIO_KEY_ALIASES[k] && !k.startsWith('category_'),
+      (k) => !LOCAL_AUDIO_REGISTRY[k] && !AUDIO_KEY_ALIASES[k] && !k.startsWith('category_'),
     );
     return {
       reloaded: true,
@@ -929,7 +1035,7 @@ export function createAudioEngine({
   function exportState() {
     const manifest = activeLoader?.getSoundsManifest?.() ?? {};
     return {
-      keyCount: AUDIO_KEYS.length,
+      keyCount: LOCAL_AUDIO_KEYS.length,
       dropInLoadedCount: Object.keys(manifest).length,
       decodedBufferCount: decodedBuffers.size,
       musicContext,
@@ -1015,8 +1121,8 @@ export function createAudioEngine({
     hasSynthFallback,
     resolveFallbackChain,
     getActiveVoiceCount: (key) => activeVoicesByKey.get(resolveKey(key))?.length ?? 0,
-    getKeyCount: () => AUDIO_KEYS.length,
-    getAllKeys: () => AUDIO_KEYS,
+    getKeyCount: () => LOCAL_AUDIO_KEYS.length,
+    getAllKeys: () => LOCAL_AUDIO_KEYS,
     isMuted: () => muted,
   };
 
