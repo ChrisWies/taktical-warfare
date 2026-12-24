@@ -13,6 +13,7 @@ import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { state } from '../core/state.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
+import { computeBotMuzzleOrigin } from '../world/models/unitBuilders.js';
 
 export const P1_BASIS_WEAPONS = Object.freeze([
   'CLUB',
@@ -699,6 +700,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     spreadOverride = null,
     damageMult = 1.0,
     ignoreBounceSelf = false,
+    visualOrigin = null,
   } = {}) {
     const maxRange = weaponDef.optimalRange * 1.4;
     const spread = spreadOverride !== null ? spreadOverride : weaponDef.spread;
@@ -720,8 +722,9 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     const piercedIds = new Set();
 
     if (weaponDef.id === 'FLAMETHROWER') {
-      worldRenderer?.spawnFlamethrowerCone?.(origin, baseDir, weaponDef.optimalRange ?? 8);
-      environmentSystem.thawIceAt?.(origin.x + baseDir.x * 3.5, origin.z + baseDir.z * 3.5, 2.5);
+      const flameOrigin = visualOrigin ?? origin;
+      worldRenderer?.spawnFlamethrowerCone?.(flameOrigin, baseDir, weaponDef.optimalRange ?? 8);
+      environmentSystem.thawIceAt?.(flameOrigin.x + baseDir.x * 3.5, flameOrigin.z + baseDir.z * 3.5, 2.5);
     }
 
     for (let bounce = 0; bounce <= maxBounces && remaining > 0.1; bounce += 1) {
@@ -837,8 +840,17 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
         }
       }
 
+      let tracerFrom = curOrigin;
+      if (bounce === 0 && visualOrigin) {
+        const fwdDot = (segmentEnd.x - visualOrigin.x) * curDir.x
+          + (segmentEnd.y - visualOrigin.y) * curDir.y
+          + (segmentEnd.z - visualOrigin.z) * curDir.z;
+        if (fwdDot > 0.05) {
+          tracerFrom = visualOrigin;
+        }
+      }
       worldRenderer?.spawnTracer?.(
-        curOrigin,
+        tracerFrom,
         segmentEnd,
         weaponDef.tracerColor ?? '#ffd600',
         weaponDef.id === 'RAILGUN' ? 0.22 : 0.08,
@@ -1174,7 +1186,9 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
           const def = getWeapon(wId);
           if (def && (bot.infAmmo || st.mag > 0)) {
             if (!bot.infAmmo) st.mag = Math.max(0, st.mag - 1);
-            const origin = ctx.getOrigin ? ctx.getOrigin(bot) : { x: bot.x, y: (bot.y ?? 0) + 1.4, z: bot.z };
+            const origin = ctx.getOrigin
+              ? ctx.getOrigin(bot)
+              : (worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot));
             const dir = aimDirFromYawPitch(bot.yaw ?? 0, bot.pitch ?? 0);
             stats.shotsFired += 1;
             activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: def.audioKey ?? 'burst_rifle' });

@@ -363,6 +363,7 @@ function createBaseUnitGroup(chassisId, mats) {
     invertedHulls: [],
     ownedGeometries: [],
     ownedMaterials: [...mats.disposableMats],
+    muzzleAnchors: [],
     pivots: {
       bodyPivot: createPivotGroup('bodyPivot'),
       headPivot: createPivotGroup('headPivot'),
@@ -432,6 +433,17 @@ function addPart(parent, geo, mat, rootGroup, {
   return mesh;
 }
 
+function addMuzzleAnchor(parent, rootGroup, x, y, z, name = 'muzzleAnchor') {
+  const anchor = new THREE.Object3D();
+  anchor.name = name;
+  anchor.position.set(x, y, z);
+  parent.add(anchor);
+  if (rootGroup?.userData?.muzzleAnchors) {
+    rootGroup.userData.muzzleAnchors.push(anchor);
+  }
+  return anchor;
+}
+
 /**
  * Multi-part tactical weapon builder (receiver, barrel + shroud/muzzle, magazine, optic/sight, stock).
  */
@@ -465,6 +477,7 @@ function buildWeaponMesh(type, rootGroup, mats, showContours) {
     addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.10, 0.06, 0.008), mats.frameMat, rootGroup, {
       pos: [0, -0.07, -0.04], rot: [0.22, 0, 0], contour: false,
     });
+    addMuzzleAnchor(weaponGroup, rootGroup, 0, 0.015, -0.56, 'muzzle_SMG');
   } else if (type === 'BURST_RIFLE' || type === 'HEAVY_RIFLE') {
     const scale = type === 'HEAVY_RIFLE' ? 1.15 : 1.0;
     weaponGroup.scale.setScalar(scale);
@@ -499,6 +512,7 @@ function buildWeaponMesh(type, rootGroup, mats, showContours) {
     addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.11, 0.06, 0.008), mats.frameMat, rootGroup, {
       pos: [0, -0.07, -0.06], rot: [0.24, 0, 0], contour: false,
     });
+    addMuzzleAnchor(weaponGroup, rootGroup, 0, 0.02, -0.92, `muzzle_${type}`);
   } else if (type === 'SNIPER_RIFLE') {
     // Stock + long precision receiver
     addPart(weaponGroup, createChamferedBoxGeometry(0.07, 0.11, 0.22, 0.012), mats.frameMat, rootGroup, {
@@ -531,6 +545,7 @@ function buildWeaponMesh(type, rootGroup, mats, showContours) {
     addPart(weaponGroup, createChamferedBoxGeometry(0.045, 0.10, 0.06, 0.008), mats.frameMat, rootGroup, {
       pos: [0, -0.07, -0.06], rot: [0.22, 0, 0], contour: false,
     });
+    addMuzzleAnchor(weaponGroup, rootGroup, 0, 0.02, -1.34, 'muzzle_SNIPER_RIFLE');
   }
   return weaponGroup;
 }
@@ -1035,6 +1050,7 @@ function buildMuleUnit(mats, showContours) {
   addPart(pivots.headPivot, new THREE.CylinderGeometry(0.05, 0.05, 0.03, 8), mats.visorMat, root, {
     pos: [0, 0, -0.04], rot: [Math.PI / 2, 0, 0], contour: false,
   });
+  addMuzzleAnchor(pivots.headPivot, root, 0, 0, -0.06, 'muzzle_mule');
 
   // Stacked ammo & supply crates on rear cargo bed
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.54, 0.24, 0.44, 0.02), _sharedCrateAmmoMat, root, {
@@ -1123,6 +1139,7 @@ function buildMortarUnit(mats, showContours) {
   addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.14, 0.13, 0.09, 10), mats.accentMat, root, {
     pos: [0, 0.86, -0.06], showContours,
   });
+  addMuzzleAnchor(pivots.barrelPivot, root, 0, 0.905, -0.06, 'muzzle_mortar');
 
   // Compact stabilizing arms with armored hands
   for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
@@ -1201,6 +1218,7 @@ function buildMineDogUnit(mats, showContours) {
   addPart(pivots.headPivot, createWedgeGeometry(0.18, 0.11, 0.18, 0.45, 0.015), mats.armorMat, root, {
     pos: [0, -0.02, -0.24], showContours,
   });
+  addMuzzleAnchor(pivots.headPivot, root, 0, -0.02, -0.33, 'muzzle_mine_dog');
   for (const side of [-1, 1]) {
     addPart(pivots.headPivot, createWedgeGeometry(0.06, 0.11, 0.10, 0.35, 0.01), mats.armorHighlightMat, root, {
       pos: [side * 0.11, 0.14, 0.02], rot: [0, 0, side * -0.2], showContours,
@@ -1296,6 +1314,7 @@ function buildLeechUnit(mats, showContours) {
       pos: [side * 0.08, 0.11, -0.48], contour: false,
     });
   }
+  addMuzzleAnchor(pivots.bodyPivot, root, 0, 0.08, -0.62, 'muzzle_leech');
 
   // 6 articulated spider legs with hip & knee joint balls & tapered spikes
   for (const side of [-1, 1]) {
@@ -1431,6 +1450,7 @@ function buildEngiUnit(mats, showContours) {
   torchGlow.visible = false;
   welderTip.userData.glow = torchGlow;
   pivots.welderTipPivot = welderTip;
+  addMuzzleAnchor(welderTip, root, 0, 0, -0.09, 'muzzle_engi');
 
   return root;
 }
@@ -1640,6 +1660,7 @@ function buildJuggernautUnit(mats, showContours) {
   addPart(minigunSpin, new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8), mats.frameMat, root, {
     pos: [0, 0, -0.22], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
+  addMuzzleAnchor(minigunSpin, root, 0, 0, -0.36, 'muzzle_juggernaut');
 
   return root;
 }
@@ -1682,6 +1703,7 @@ function buildMoleSapperUnit(mats, showContours) {
   addPart(drillPivot, new THREE.TorusGeometry(0.17, 0.03, 6, 8), mats.frameMat, root, {
     pos: [0, 0, -0.06], contour: false,
   });
+  addMuzzleAnchor(drillPivot, root, 0, 0, -0.53, 'muzzle_mole_sapper');
 
   // 3 yellow C4 charges strapped to back
   for (let i = 0; i < 3; i += 1) {
@@ -1755,6 +1777,7 @@ function buildSpotterDroneUnit(mats, showContours) {
   addPart(pivots.headPivot, new THREE.SphereGeometry(0.055, 6, 6), mats.visorMat, root, {
     pos: [0, -0.02, -0.09], contour: false,
   });
+  addMuzzleAnchor(pivots.headPivot, root, 0, -0.02, -0.14, 'muzzle_spotter_drone');
   const coneMat = new THREE.MeshBasicMaterial({
     color: mats.coreMat.color,
     transparent: true,
@@ -1826,6 +1849,7 @@ function buildInterceptorDroneUnit(mats, showContours) {
     addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.02, 0.022, 0.34, 6), mats.weaponMat, root, {
       pos: [side * 0.14, -0.07, -0.62], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
     });
+    addMuzzleAnchor(pivots.bodyPivot, root, side * 0.14, -0.07, -0.79, `muzzle_interceptor_${side > 0 ? 'R' : 'L'}`);
   }
 
   return root;
@@ -1858,6 +1882,7 @@ function buildCargoDroneUnit(mats, showContours) {
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.28, 0.06, 0.05), mats.visorMat, root, {
     pos: [0, 0.12, -0.60], contour: false,
   });
+  addMuzzleAnchor(pivots.bodyPivot, root, 0, 0.12, -0.63, 'muzzle_cargo_drone');
 
   // 4 heavy rotors with emissive thruster cores
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
@@ -1950,6 +1975,7 @@ function buildAwacsRoverUnit(mats, showContours) {
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.84, 0.16, 0.06), mats.visorMat, root, {
     pos: [0, 0.60, -0.92], rot: [-0.36, 0, 0], contour: false,
   });
+  addMuzzleAnchor(pivots.bodyPivot, root, 0, 0.36, -1.02, 'muzzle_awacs_rover');
 
   // Rooftop 360° rotating circular AWACS radar dish
   pivots.turretPivot.position.set(0, 0.72, 0.10);
@@ -2073,6 +2099,7 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
   addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.20, 0.20, 0.14, 10), mats.frameMat, root, {
     pos: [0, 0, -1.54], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
   });
+  addMuzzleAnchor(pivots.barrelPivot, root, 0, 0, -1.61, 'muzzle_heavy_mortar_walker');
 
   // 4 heavy spider anchor legs (mounted at 45° corners) with hip/knee armor & wide footpads
   const corners = [
@@ -2175,6 +2202,7 @@ function buildLightApcUnit(mats, showContours) {
   addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.10, 0.10, 0.14, 0.012), mats.frameMat, root, {
     pos: [0, 0, -1.32], contour: false,
   });
+  addMuzzleAnchor(pivots.barrelPivot, root, 0, 0, -1.39, 'muzzle_light_apc');
 
   // 8x8 wheels (4 per side) with hubcaps & double comic outline
   const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10);
@@ -2298,6 +2326,7 @@ function buildSiegeTankUnit(mats, showContours) {
     addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.20, 0.18, 0.28, 0.02), mats.weaponMat, root, {
       pos: [side * 0.14, 0, -2.08], outline: true, showContours,
     });
+    addMuzzleAnchor(pivots.barrelPivot, root, side * 0.14, 0, -2.22, `muzzle_siege_tank_${side > 0 ? 'R' : 'L'}`);
   }
   // Coaxial MG
   addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), mats.weaponMat, root, {
@@ -2744,6 +2773,69 @@ export function dispose() {
   _sharedJointCylGeo.dispose();
 }
 
+const MUZZLE_LOCAL_OFFSETS = Object.freeze({
+  scout: [0.28, 0.766, -0.739],
+  hunter: [0.30, 0.930, -1.130],
+  aegis: [0.49, 0.953, -1.228],
+  mule: [0, 0.62, -0.60],
+  mortar: [0.12, 1.891, 0.597],
+  mine_dog: [0, 0.56, -0.75],
+  leech: [0, 0.42, -0.62],
+  engi: [0.34, 0.52, -0.53],
+  ghost: [0.23, 0.920, -1.540],
+  juggernaut: [0.80, 1.420, -1.160],
+  mole_sapper: [0, 0.40, -1.11],
+  spotter_drone: [0, -0.16, -0.22],
+  interceptor_drone: [0.14, -0.07, -0.79],
+  cargo_drone: [0, 0.12, -0.63],
+  CARGO_DRONE: [0, 0.12, -0.63],
+  awacs_rover: [0, 0.72, -1.02],
+  heavy_mortar_walker: [0, 2.423, -1.748],
+  light_apc: [0, 1.14, -1.93],
+  siege_tank: [0.14, 1.28, -2.94],
+});
+
+const TURRET_CHASSIS_SET = new Set(['siege_tank', 'light_apc', 'heavy_mortar_walker']);
+
+/**
+ * Computes the world-space muzzle/weapon exit position for a bot based on its chassis geometry,
+ * position, yaw/turretYaw, and stance (burrowed/deployed/hover).
+ */
+export function computeBotMuzzleOrigin(bot, { barrelSide = 1 } = {}) {
+  if (!bot) return { x: 0, y: 1.4, z: 0 };
+  const chassisId = bot.chassisId ?? 'scout';
+  const base = MUZZLE_LOCAL_OFFSETS[chassisId] ?? [0, 1.0, -0.6];
+  let lx = base[0];
+  let ly = base[1];
+  const lz = base[2];
+
+  if (chassisId === 'siege_tank' || chassisId === 'interceptor_drone') {
+    lx = Math.abs(lx) * (barrelSide < 0 ? -1 : 1);
+  }
+  if (chassisId === 'mole_sapper' && bot.burrowed) {
+    ly = -1.2 + 0.18;
+  } else if (chassisId === 'heavy_mortar_walker' && (bot.deployed || bot.stance === 'HALTEN')) {
+    ly -= 0.30;
+  }
+
+  const isDrone = chassisId === 'spotter_drone' || chassisId === 'interceptor_drone' || chassisId === 'cargo_drone' || chassisId === 'CARGO_DRONE';
+  const baseY = isDrone
+    ? ((bot.y ?? 0) > 0.5 ? bot.y : (ELEVATION_EXCEPTIONS[chassisId.toLowerCase()] ?? 4.0))
+    : (bot.y ?? 0);
+
+  const yaw = (TURRET_CHASSIS_SET.has(chassisId) && typeof bot.turretYaw === 'number')
+    ? bot.turretYaw
+    : (bot.yaw ?? 0);
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+
+  return {
+    x: (bot.x ?? 0) + lx * cos + lz * sin,
+    y: baseY + ly,
+    z: (bot.z ?? 0) - lx * sin + lz * cos,
+  };
+}
+
 export const unitBuilders = {
   init,
   update,
@@ -2759,6 +2851,7 @@ export const unitBuilders = {
   addInvertedHullOutline,
   getInvertedHullMaterial,
   resolveTeamAccentColor,
+  computeBotMuzzleOrigin,
   INVERTED_HULL_SCALE,
   UNIT_TEAM_EMISSIVES,
   STARTER_CHASSIS_IDS,

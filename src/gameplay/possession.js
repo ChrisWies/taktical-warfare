@@ -10,6 +10,7 @@ import { CHASSIS_STATS, CORE_ITEMS, PERF_CONFIG } from '../config/balanceConfig.
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
+import { computeBotMuzzleOrigin } from '../world/models/unitBuilders.js';
 
 export const SLOT_TO_TEAM = Object.freeze({
   0: 'TEAM_BLUE',
@@ -933,15 +934,21 @@ export function createPossessionController({
         bot.aiFireCd = (bot.aiFireCd ?? 0.9) - dt;
         if (bot.aiFireCd <= 0) {
           bot.aiFireCd = cdMin + Math.random() * 0.45;
-          const originY = isDrone ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.4;
+          const muzzleOrigin = worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot);
           const targetIsDrone = target.chassisId === 'spotter_drone' || target.chassisId === 'cargo_drone';
           const targetY = targetIsDrone ? (target.y ?? 4.0) : (target.y ?? 0) + 0.9;
-          const dy = targetY - originY;
-          const dist3D = Math.hypot(dx, dy, dz) || 1;
+          const aimDx = target.x - muzzleOrigin.x;
+          const aimDy = targetY - muzzleOrigin.y;
+          const aimDz = target.z - muzzleOrigin.z;
+          const useBotCenterDir = (aimDx * dx + aimDz * dz) <= 0;
+          const dirX = useBotCenterDir ? dx : aimDx;
+          const dirY = aimDy;
+          const dirZ = useBotCenterDir ? dz : aimDz;
+          const dist3D = Math.hypot(dirX, dirY, dirZ) || 1;
           weapons.fireWeapon(
             bot,
-            { x: bot.x, y: originY, z: bot.z },
-            { x: dx / dist3D, y: dy / dist3D, z: dz / dist3D },
+            muzzleOrigin,
+            { x: dirX / dist3D, y: dirY / dist3D, z: dirZ / dist3D },
             {
               bots: allBots,
               spreadOverride: spread,

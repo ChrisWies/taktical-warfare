@@ -14,6 +14,7 @@ import { state } from '../core/state.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
 import { getHexMetrics, hexNormDist } from '../world/mazeGenerator.js';
+import { computeBotMuzzleOrigin } from '../world/models/unitBuilders.js';
 import { modeManager } from './modeManager.js';
 import { aimDirFromYawPitch } from './weapons.js';
 import { inputRouter as defaultInputRouter } from './inputRouter.js';
@@ -1066,6 +1067,10 @@ export function createPlayerController({
       worldRenderer?.setCameraFov?.(72);
     }
 
+    const getMuzzleOrigin = (advance = true) => (
+      worldRenderer?.getBotMuzzleOrigin?.(bot, { advance }) ?? computeBotMuzzleOrigin(bot)
+    );
+
     // Mortar: hold LMB to preview 3D parabola + distance-dependent scatter ring; release LMB to fire
     if (isMortarWpn && canFire) {
       const maxR = activeWpn.maxRange ?? activeWpn.optimalRange ?? 35;
@@ -1073,14 +1078,16 @@ export function createPlayerController({
       const rangeMeters = Math.max(6.0, Math.min(maxR, 6.0 + pitchT * Math.max(6.0, maxR - 6.0) + mortarRangeOffset));
       if (frame?.fire) {
         mortarCharging = true;
-        const arc = weapons?.computeMortarArc?.(eyeOrigin, aimDir, activeWpn, { rangeMeters });
+        const previewOrigin = topDownActive ? getMuzzleOrigin(false) : eyeOrigin;
+        const arc = weapons?.computeMortarArc?.(previewOrigin, aimDir, activeWpn, { rangeMeters });
         if (arc) {
           worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.scatterRadius ?? arc.splashRadius, '#ff9100');
         }
       } else if (mortarCharging) {
         mortarCharging = false;
         worldRenderer?.clearMortarPreview?.();
-        const res = weapons.fireWeapon(bot, eyeOrigin, aimDir, {
+        const fireOrigin = topDownActive ? getMuzzleOrigin(true) : eyeOrigin;
+        const res = weapons.fireWeapon(bot, fireOrigin, aimDir, {
           bots: allBots,
           domes,
           isAds,
@@ -1106,11 +1113,14 @@ export function createPlayerController({
       }
       // Standard Firing via CommandFrame
       if (frame?.fire && canFire) {
-        const res = weapons.fireWeapon(bot, eyeOrigin, aimDir, {
+        const muzzleOrigin = getMuzzleOrigin(true);
+        const fireOrigin = topDownActive ? muzzleOrigin : eyeOrigin;
+        const res = weapons.fireWeapon(bot, fireOrigin, aimDir, {
           bots: allBots,
           domes,
           isAds,
           isCrouching,
+          visualOrigin: topDownActive ? null : muzzleOrigin,
           onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
           onBotDamaged: (hitBot, dmg) => {
             if (hitBot.id === bot.id) notifyDamaged(dmg);

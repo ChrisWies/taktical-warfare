@@ -23,6 +23,7 @@ import { ATLAS_SLOTS, textureAtlas as defaultAtlas } from './textureAtlas.js';
 import {
   applyVeteranVisuals,
   buildUnitModel,
+  computeBotMuzzleOrigin,
   CONTOUR_MAX_DIST_M,
   disposeUnitGroup,
   getInvertedHullMaterial,
@@ -2920,6 +2921,32 @@ export function createWorldRenderer({
     getChunkCount: () => chunks.size,
     getActiveDebrisCount: () => activeDebrisCount,
     hasWebGLContext: () => hasWebGL,
+    getBotMuzzleOrigin: (bot, { advance = true } = {}) => {
+      if (!bot) return { x: 0, y: 1.4, z: 0 };
+      const botKey = bot.id ?? bot;
+      const entry = botVisuals.get(botKey);
+      if (entry?.group && !entry.isGlb && entry.group.userData?.muzzleAnchors?.length > 0) {
+        const group = entry.group;
+        group.position.set(bot.x ?? 0, bot.y ?? 0, bot.z ?? 0);
+        group.rotation.y = bot.yaw ?? 0;
+        const { pivots, meta } = group.userData;
+        if (meta?.hasIndependentTurret && pivots?.turretPivot && typeof bot.turretYaw === 'number') {
+          pivots.turretPivot.rotation.y = bot.turretYaw - (bot.yaw ?? 0);
+        }
+        if (bot.chassisId === 'mole_sapper' && pivots?.bodyPivot) {
+          pivots.bodyPivot.position.y = bot.burrowed ? -1.2 : 0.22;
+        }
+        group.updateMatrixWorld(true);
+        const anchors = group.userData.muzzleAnchors;
+        const idx = (entry.muzzleIndex ?? 0) % anchors.length;
+        if (advance) {
+          entry.muzzleIndex = (idx + 1) % anchors.length;
+        }
+        anchors[idx].getWorldPosition(_pos);
+        return { x: _pos.x, y: _pos.y, z: _pos.z };
+      }
+      return computeBotMuzzleOrigin(bot);
+    },
   };
   return api;
 }
