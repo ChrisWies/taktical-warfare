@@ -493,6 +493,7 @@ async function bootstrap() {
     playerController.setDroneFrozen(false);
     playerController.setDroneMode(false);
     arenaTestPanel.setOpen(false);
+    combatHud.toggleWeaponWheel?.(false);
     if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
     commandPost.setTabVisorOpen(false);
     playerController.releasePointerLockProgrammatically();

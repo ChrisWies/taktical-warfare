@@ -152,7 +152,7 @@ export function createCombatHud() {
       const wheel = document.createElement('div');
       wheel.id = 'tw-weapon-wheel';
       wheel.hidden = true;
-      wheel.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(9,14,22,0.52);pointer-events:auto;z-index:35;';
+      wheel.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(9,14,22,0.52);pointer-events:auto;z-index:35;';
       wheel.innerHTML = `
         <div style="width:420px;max-width:calc(100vw - 24px);background:rgba(13,17,23,0.96);border:1px solid #00d8ff;border-radius:6px;padding:10px 12px;box-shadow:0 8px 32px rgba(0,0,0,0.65);">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -345,7 +345,7 @@ export function createCombatHud() {
         toggleStatsConsole();
         return;
       }
-      if (!inInput && evt.code === 'KeyB' && !evt.ctrlKey && !evt.metaKey && !evt.altKey && !evt.repeat) {
+      if (!inInput && rootEl && !rootEl.hidden && evt.code === 'KeyB' && !evt.ctrlKey && !evt.metaKey && !evt.altKey && !evt.repeat) {
         evt.preventDefault();
         toggleWeaponWheel();
         return;
@@ -361,12 +361,15 @@ export function createCombatHud() {
       if (evt.button !== 1) return;
       const tag = (evt.target?.tagName || '').toUpperCase();
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (rootEl && rootEl.offsetParent !== null) {
+      if (rootEl && !rootEl.hidden) {
         evt.preventDefault?.();
         toggleWeaponWheel();
       }
     };
-    window.addEventListener('auxclick', mouseListener);
+    window.addEventListener('mousedown', mouseListener);
+    window.addEventListener('auxclick', (evt) => {
+      if (evt.button === 1 && rootEl && !rootEl.hidden) evt.preventDefault?.();
+    });
   }
 
   function renderWeaponWheel() {
@@ -394,7 +397,10 @@ export function createCombatHud() {
   function toggleWeaponWheel(forceState) {
     weaponWheelOpen = typeof forceState === 'boolean' ? forceState : !weaponWheelOpen;
     if (weaponWheelOpen) renderWeaponWheel();
-    if (els.weaponWheel) els.weaponWheel.hidden = !weaponWheelOpen;
+    if (els.weaponWheel) {
+      els.weaponWheel.hidden = !weaponWheelOpen;
+      els.weaponWheel.style.display = weaponWheelOpen ? 'flex' : 'none';
+    }
     onAction?.('weaponWheelToggled', weaponWheelOpen);
     return weaponWheelOpen;
   }
