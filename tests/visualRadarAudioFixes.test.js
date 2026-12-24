@@ -18,6 +18,9 @@ import {
   disposeUnitGroup,
   ENEMY_ARMOR_BASE_HEX,
   ENEMY_VEST_HEX,
+  FRAME_DARK_HEX,
+  UNIT_TEAM_EMISSIVES,
+  WEAPON_METAL_HEX,
 } from '../src/world/models/unitBuilders.js';
 import { createTextureAtlas, SEASON_PALETTES } from '../src/world/textureAtlas.js';
 import { createWorldRenderer } from '../src/world/worldRenderer.js';
@@ -66,19 +69,32 @@ function assertHexInteriorWatertight(arena, label) {
   );
 }
 
-test('Distinct team palettes coat dark-blue allies and steel-blue + red-vest enemies while arena stays light-blue', () => {
-  assert.equal(ARMOR_SLATE_HEX, '#1A3A63');
-  assert.equal(ARMOR_HIGHLIGHT_HEX, '#2B5B94');
-  assert.equal(ENEMY_ARMOR_BASE_HEX, '#26384F');
-  assert.equal(ENEMY_VEST_HEX, '#C9242B');
-  assert.equal(SEASON_PALETTES.INDUSTRIAL.wall, '#78C2ED');
+test('Neutral steel armor + distinct team emissives/accents pair with matte concrete/steel arena palette', () => {
+  assert.equal(ARMOR_SLATE_HEX, '#647082');
+  assert.equal(ARMOR_HIGHLIGHT_HEX, '#738094');
+  assert.equal(ENEMY_ARMOR_BASE_HEX, '#647082');
+  assert.equal(ENEMY_VEST_HEX, '#647082');
+  assert.equal(FRAME_DARK_HEX, '#2B3340');
+  assert.equal(WEAPON_METAL_HEX, '#222730');
+  assert.equal(UNIT_TEAM_EMISSIVES.TEAM_BLUE, '#38BDF8');
+  assert.equal(UNIT_TEAM_EMISSIVES.TEAM_RED, '#FB7185');
+  assert.equal(UNIT_TEAM_EMISSIVES.TEAM_GOLD, '#FACC15');
+  assert.equal(UNIT_TEAM_EMISSIVES.NEUTRAL_HOSTILE, '#FF9100');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.floor, '#8C96A6');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.wall, '#788292');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.lowWall, '#788292');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.fog, '#94A3B8');
 
   for (const chassisId of ['scout', 'hunter', 'aegis', 'mule', 'siege_tank']) {
     const ally = buildUnitModel(chassisId, { team: 'TEAM_BLUE', presetId: 'standard' });
     const enemy = buildUnitModel(chassisId, { team: 'TEAM_RED', presetId: 'standard' });
     assert.ok(ally.userData.mats.armorHighlightMat, `${chassisId} must expose armorHighlightMat`);
     assert.ok(ally.userData.mats.vestMat, `${chassisId} must expose vestMat`);
-    assert.notEqual(ally.userData.mats.vestHex, enemy.userData.mats.vestHex, `${chassisId} teams must differ`);
+    assert.equal(ally.userData.mats.baseHex, ARMOR_SLATE_HEX, `${chassisId} ally must use neutral steel base`);
+    assert.equal(enemy.userData.mats.baseHex, ARMOR_SLATE_HEX, `${chassisId} enemy must use neutral steel base`);
+    assert.equal(ally.userData.mats.visorHex, '#38BDF8', `${chassisId} ally visor must use TEAM_BLUE emissive`);
+    assert.equal(enemy.userData.mats.visorHex, '#FB7185', `${chassisId} enemy visor must use TEAM_RED emissive`);
+    assert.notEqual(ally.userData.mats.accentHex, enemy.userData.mats.accentHex, `${chassisId} team accents must differ`);
     for (const grp of [ally, enemy]) {
       grp.traverse((obj) => {
         if (obj.isMesh) {

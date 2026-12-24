@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import {
+  CHASSIS_STATS,
   COLORBLIND_PALETTES,
   GRAPHICS_PRESETS,
   PERF_CONFIG,
@@ -23,6 +24,8 @@ import {
   buildUnitModel,
   CONTOUR_MAX_DIST_M,
   disposeUnitGroup,
+  getInvertedHullMaterial,
+  INVERTED_HULL_SCALE,
   unitBuilders,
   updateUnitAnimation,
 } from './models/unitBuilders.js';
@@ -43,6 +46,7 @@ import {
 } from './models/propBuilders.js';
 
 const MAX_BOT_INSTANCES = 256;
+const MAX_BLOB_SHADOW_INSTANCES = 150;
 const MAX_DROP_INSTANCES = 128;
 const MAX_WRECK_INSTANCES = 128;
 const MAX_DECAL_INSTANCES = 256;
@@ -216,6 +220,7 @@ export function createWorldRenderer({
     totalChunks: 0,
     activeDecals: 0,
     activeDebris: 0,
+    activeBlobShadows: 0,
     hasWebGL: false,
   };
   let disposed = false;
@@ -360,6 +365,31 @@ export function createWorldRenderer({
     initInstancedColors(solidPool.debris, MAX_DEBRIS_INSTANCES, '#8fd8ff');
     poolsRoot.add(solidPool.debris);
 
+    // 1-Draw-Call Ground Contact Blob-Shadows Pool (max 150 instances, radial alpha, zero instanceColor)
+    const blobShadowGeo = new THREE.PlaneGeometry(1, 1);
+    blobShadowGeo.rotateX(-Math.PI / 2);
+    const blobShadowMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: activeAtlas?.getBlobShadowTexture?.() ?? null,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    poolGeos.push(blobShadowGeo);
+    poolMats.push(blobShadowMat);
+    solidPool.blobShadows = new THREE.InstancedMesh(blobShadowGeo, blobShadowMat, MAX_BLOB_SHADOW_INSTANCES);
+    solidPool.blobShadows.name = 'tw_blob_shadows';
+    for (let i = 0; i < MAX_BLOB_SHADOW_INSTANCES; i += 1) {
+      solidPool.blobShadows.setMatrixAt(i, ZERO_SCALE_MATRIX);
+    }
+    solidPool.blobShadows.count = 0;
+    solidPool.blobShadows.frustumCulled = false;
+    solidPool.blobShadows.renderOrder = 1;
+    solidPool.blobShadows.instanceMatrix.needsUpdate = true;
+    poolsRoot.add(solidPool.blobShadows);
+
     // Ricochet preview polyline (up to 4 points = 3 bounces)
     ricochetPreviewPositions = new Float32Array(12);
     const previewGeo = new THREE.BufferGeometry();
@@ -477,6 +507,8 @@ export function createWorldRenderer({
     group.name = `tw_chunk_${key}`;
     const meshes = [];
     const ceilingMeshes = [];
+    const outlineMeshes = [];
+    const allowContours = presetId !== 'performance' && presetId !== 'low';
 
     for (const [bName, items] of Object.entries(buckets)) {
       if (items.length === 0) continue;
@@ -503,6 +535,28 @@ export function createWorldRenderer({
         mesh.visible = !topDownMode;
         ceilingMeshes.push(mesh);
       }
+      if (bName === 'lowWall') {
+        const hullMesh = new THREE.InstancedMesh(
+          prototypeGeos.lowWall,
+          getInvertedHullMaterial(),
+          items.length,
+        );
+        hullMesh.name = 'tw_barricade_outline_hull';
+        hullMesh.frustumCulled = false;
+        hullMesh.visible = allowContours;
+        for (let i = 0; i < items.length; i += 1) {
+          const entry = items[i];
+          _pos.set(entry[0], entry[1], entry[2]);
+          _quat.identity();
+          _scale.setScalar(INVERTED_HULL_SCALE);
+          _m4.compose(_pos, _quat, _scale);
+          hullMesh.setMatrixAt(i, _m4);
+        }
+        hullMesh.instanceMatrix.needsUpdate = true;
+        group.add(hullMesh);
+        meshes.push(hullMesh);
+        outlineMeshes.push(hullMesh);
+      }
     }
 
     const centerX = (x0 + x1) * 0.5;
@@ -515,6 +569,7 @@ export function createWorldRenderer({
       group,
       meshes,
       ceilingMeshes,
+      outlineMeshes,
       sphere: new THREE.Sphere(new THREE.Vector3(centerX, 1.5, centerZ), radius),
       radius,
     });
@@ -590,11 +645,11 @@ export function createWorldRenderer({
       activeAtlas.rebuild({ season: arena.season });
     }
     const pal = activeAtlas.getSeasonPalette();
-    scene.background = new THREE.Color(pal.skyBottom);
+    scene.background = new THREE.Color(pal.fog ?? pal.skyBottom);
     scene.fog = new THREE.FogExp2(pal.fog, topDownMode ? TOPDOWN_FOG_DENSITY : NORMAL_FOG_DENSITY);
     if (hemiLight) {
       hemiLight.color.set(pal.skyTop);
-      hemiLight.groundColor.set(pal.floor);
+      hemiLight.groundColor.set(pal.hemiGround ?? 0x475569);
     }
 
     if (hexRimLine) {
@@ -625,7 +680,7 @@ export function createWorldRenderer({
       const verts = getHexVerticesWorld(arena.width, arena.height, 0.15);
       const pts = verts.map((v) => new THREE.Vector3(v.x, 3.05, v.z));
       const rimGeo = new THREE.BufferGeometry().setFromPoints(pts);
-      const rimMat = new THREE.LineBasicMaterial({ color: '#8CD4FA', transparent: true, opacity: 0.9 });
+      const rimMat = new THREE.LineBasicMaterial({ color: '#38BDF8', transparent: true, opacity: 0.85 });
       hexRimLine = new THREE.LineLoop(rimGeo, rimMat);
       hexRimLine.name = 'tw_hex_rim';
       chunkRoot.add(hexRimLine);
@@ -676,8 +731,9 @@ export function createWorldRenderer({
       if (rig.sun !== undefined) dirLight.color.setHex(rig.sun);
       if (typeof rig.sunInt === 'number') dirLight.intensity = rig.sunInt;
     }
-    if (rig.sky !== undefined && scene.background?.setHex) {
-      scene.background.setHex(rig.sky);
+    if (scene.background?.setHex) {
+      if (rig.fogColor !== undefined) scene.background.setHex(rig.fogColor);
+      else if (rig.sky !== undefined) scene.background.setHex(rig.sky);
     }
     if (typeof rig.fogDensity === 'number') {
       normalFogDensity = rig.fogDensity;
@@ -860,6 +916,7 @@ export function createWorldRenderer({
     if (chunkRoot) chunkRoot.visible = !active;
     if (botsRoot) botsRoot.visible = !active;
     if (propsRoot) propsRoot.visible = !active;
+    if (poolsRoot) poolsRoot.visible = !active;
   }
 
   function getTeamColor(teamId) {
@@ -918,6 +975,7 @@ export function createWorldRenderer({
 
     // 1. Bots (articulated low-poly units via unitBuilders.js + optional GLB override)
     let starIdx = 0;
+    let shadowIdx = 0;
     const seenBots = new Set();
     const armorTex = activeAtlas.getArmorDetailTexture?.() ?? null;
     const camPos = camera?.position ?? null;
@@ -962,6 +1020,7 @@ export function createWorldRenderer({
           glbRequested: false,
           isGlb: false,
           lastContourVisible: allowContours,
+          lastHullVisible: allowContours,
         };
         botVisuals.set(botKey, entry);
 
@@ -984,6 +1043,22 @@ export function createWorldRenderer({
       group.position.set(bx, by, bz);
       group.rotation.y = yaw;
 
+      // Ground contact blob shadow (1 Draw-Call InstancedMesh, y = 0.02m, radius * 2.4)
+      if (
+        solidPool.blobShadows &&
+        shadowIdx < MAX_BLOB_SHADOW_INSTANCES &&
+        !(bot.chassisId === 'mole_sapper' && bot.burrowed)
+      ) {
+        const r = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.55;
+        const s = r * 2.4;
+        _pos.set(bx, 0.02, bz);
+        _quat.identity();
+        _scale.set(s, 1, s);
+        _m4.compose(_pos, _quat, _scale);
+        solidPool.blobShadows.setMatrixAt(shadowIdx, _m4);
+        shadowIdx += 1;
+      }
+
       if (isVisible) {
         if (!entry.isGlb) {
           const nextRank = bot.veteranRank ?? 0;
@@ -994,13 +1069,20 @@ export function createWorldRenderer({
 
           updateUnitAnimation(group, bot, dt);
 
-          // Hide EdgesGeometry contours beyond 35m or in performance/low preset for 60 FPS iGPU
+          // Hide both EdgesGeometry(20°) and Inverted-Hull outlines beyond 40m or in performance/low preset
           const dist = camPos ? Math.hypot(bx - camPos.x, by - camPos.y, bz - camPos.z) : 0;
           const contourVis = allowContours && dist <= CONTOUR_MAX_DIST_M;
+          const hullVis = contourVis && !group.userData?.anim?.cloaked;
           if (contourVis !== entry.lastContourVisible) {
             entry.lastContourVisible = contourVis;
             for (const c of group.userData?.contours ?? []) {
               c.visible = contourVis;
+            }
+          }
+          if (hullVis !== entry.lastHullVisible) {
+            entry.lastHullVisible = hullVis;
+            for (const h of group.userData?.invertedHulls ?? []) {
+              h.visible = hullVis;
             }
           }
         }
@@ -1064,7 +1146,7 @@ export function createWorldRenderer({
     solidPool.drops.instanceMatrix.needsUpdate = true;
     if (solidPool.drops.instanceColor) solidPool.drops.instanceColor.needsUpdate = true;
 
-    // 3. Wrecks (sink after 8.0s)
+    // 3. Wrecks (sink after 8.0s) + ground contact blob shadows
     let wreckIdx = 0;
     for (let i = 0; i < activeWrecksRef.length && wreckIdx < MAX_WRECK_INSTANCES; i += 1) {
       const w = activeWrecksRef[i];
@@ -1082,10 +1164,27 @@ export function createWorldRenderer({
       _color.set('#2c3238');
       solidPool.wrecks.setColorAt(wreckIdx, _color);
       wreckIdx += 1;
+
+      if (solidPool.blobShadows && shadowIdx < MAX_BLOB_SHADOW_INSTANCES) {
+        const wr = w.radius ?? CHASSIS_STATS[w.chassisId]?.radius ?? (w.isLarge ? 1.15 : 0.6);
+        const ws = wr * 2.4 * (1 - sinkOffset * 0.5);
+        _pos.set(w.x, 0.02, w.z);
+        _quat.identity();
+        _scale.set(ws, 1, ws);
+        _m4.compose(_pos, _quat, _scale);
+        solidPool.blobShadows.setMatrixAt(shadowIdx, _m4);
+        shadowIdx += 1;
+      }
     }
     solidPool.wrecks.count = wreckIdx;
     solidPool.wrecks.instanceMatrix.needsUpdate = true;
     if (solidPool.wrecks.instanceColor) solidPool.wrecks.instanceColor.needsUpdate = true;
+
+    if (solidPool.blobShadows) {
+      solidPool.blobShadows.count = shadowIdx;
+      solidPool.blobShadows.instanceMatrix.needsUpdate = true;
+      renderStats.activeBlobShadows = shadowIdx;
+    }
 
     // 4. Beacons & flickering ceiling lamps
     let bIdx = 0;
@@ -1131,13 +1230,20 @@ export function createWorldRenderer({
           isAlly: dome.team === activeSlotTeam,
           palette,
           radius: dome.radius ?? 4.0,
-          showContours: presetId !== 'performance' && presetId !== 'low',
+          showContours: allowContours,
         });
         propsRoot.add(dGroup);
         domeVisuals.set(dKey, dGroup);
       }
       if (dGroup) {
         dGroup.position.set(dome.x, dome.y ?? 0, dome.z);
+        const dist = camPos ? Math.hypot(dome.x - camPos.x, (dome.y ?? 0) - camPos.y, dome.z - camPos.z) : 0;
+        const propOutlineVis = allowContours && dist <= CONTOUR_MAX_DIST_M;
+        if (dGroup.userData.lastOutlineVis !== propOutlineVis) {
+          dGroup.userData.lastOutlineVis = propOutlineVis;
+          for (const c of dGroup.userData.contours ?? []) c.visible = propOutlineVis;
+          for (const h of dGroup.userData.invertedHulls ?? []) h.visible = propOutlineVis;
+        }
         if (dGroup.userData.impactTimer > 0) {
           dGroup.userData.impactTimer = Math.max(0, dGroup.userData.impactTimer - dt);
           if (dGroup.userData.impactTimer === 0 && dGroup.userData.impactMesh) {
@@ -1156,10 +1262,19 @@ export function createWorldRenderer({
     glowPool.domes.count = 0;
     glowPool.domes.instanceMatrix.needsUpdate = true;
 
-    // Spin JAMMER coils
+    // Spin JAMMER coils & cull outlines beyond 40m / performance preset
     for (const jProp of jammerVisuals) {
       if (jProp.userData?.coilPivot) {
         jProp.userData.coilPivot.rotation.y += dt * 3.2;
+      }
+      const dist = camPos
+        ? Math.hypot(jProp.position.x - camPos.x, jProp.position.y - camPos.y, jProp.position.z - camPos.z)
+        : 0;
+      const propOutlineVis = allowContours && dist <= CONTOUR_MAX_DIST_M;
+      if (jProp.userData.lastOutlineVis !== propOutlineVis) {
+        jProp.userData.lastOutlineVis = propOutlineVis;
+        for (const c of jProp.userData.contours ?? []) c.visible = propOutlineVis;
+        for (const h of jProp.userData.invertedHulls ?? []) h.visible = propOutlineVis;
       }
     }
 
@@ -1336,12 +1451,19 @@ export function createWorldRenderer({
 
     let vis = 0;
     const camPos = camera.position;
+    const allowContours = presetId !== 'performance' && presetId !== 'low';
     for (const chunk of chunks.values()) {
       const dist = camPos.distanceTo(chunk.sphere.center);
       const inRange = topDownMode ? true : dist <= cullDist + chunk.radius;
       const inFrustum = inRange && _frustum.intersectsSphere(chunk.sphere);
       chunk.group.visible = inFrustum;
-      if (inFrustum) vis += 1;
+      if (inFrustum) {
+        vis += 1;
+        const showChunkOutlines = allowContours && (dist - chunk.radius) <= CONTOUR_MAX_DIST_M;
+        for (const om of chunk.outlineMeshes ?? []) {
+          om.visible = showChunkOutlines;
+        }
+      }
     }
     renderStats.visibleChunks = vis;
     renderStats.totalChunks = chunks.size;
@@ -1425,21 +1547,22 @@ export function createWorldRenderer({
     });
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color('#78B2DE');
-    scene.fog = new THREE.FogExp2('#89BEE6', NORMAL_FOG_DENSITY);
+    scene.background = new THREE.Color('#94A3B8');
+    scene.fog = new THREE.FogExp2('#94A3B8', NORMAL_FOG_DENSITY);
 
     const w = canvasEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
     const h = canvasEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
     camera = new THREE.PerspectiveCamera(72, Math.max(0.5, w / Math.max(1, h)), 0.1, 280);
     camera.rotation.order = 'YXZ';
 
-    // 3-stage lighting rig (02_SPEC §9) — bright 12:00 daylight for light-blue surfaces
-    hemiLight = new THREE.HemisphereLight(0xa4d8fa, 0x6794ba, 1.15);
+    // Bright daylight rig (07_SPEC §2) — crisp contrast for chamfered armor bevels & comic outlines
+    hemiLight = new THREE.HemisphereLight(0xdce6f5, 0x475569, 1.15);
     scene.add(hemiLight);
-    dirLight = new THREE.DirectionalLight(0xfffaf0, 1.55);
-    dirLight.position.set(22, 38, 18);
+    dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+    dirLight.position.set(18, 32, 24);
+    dirLight.castShadow = false;
     scene.add(dirLight);
-    ambientLight = new THREE.AmbientLight(0x6e9cc4, 0.72);
+    ambientLight = new THREE.AmbientLight(0xdce6f5, 0.12);
     scene.add(ambientLight);
 
     // Attempt WebGL2 renderer creation gracefully (never fail in headless Node or software fallback)
@@ -1615,7 +1738,7 @@ export function createWorldRenderer({
     scene = null;
     camera = null;
     hasWebGL = false;
-    renderStats = { drawCalls: 0, triangles: 0, visibleChunks: 0, totalChunks: 0, activeDecals: 0, activeDebris: 0, hasWebGL: false };
+    renderStats = { drawCalls: 0, triangles: 0, visibleChunks: 0, totalChunks: 0, activeDecals: 0, activeDebris: 0, activeBlobShadows: 0, hasWebGL: false };
   }
 
   const api = {

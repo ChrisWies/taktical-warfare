@@ -36,7 +36,7 @@ import { createTextureAtlas } from '../src/world/textureAtlas.js';
 import { createWorldRenderer } from '../src/world/worldRenderer.js';
 import { createArenaTestPanel } from '../src/tools/arenaTestPanel.js';
 
-test('Team palettes distinguish dark-navy allies from steel-blue + red-vest enemies and restore cleanly after hit-flash', () => {
+test('All teams wear neutral steel armor while emissives/stripes respect all 4 colorblind palettes, hit-flash restores steel, and Ghost cloak hides hulls', () => {
   for (const cid of ['scout', 'hunter', 'aegis', 'siege_tank', 'light_apc', 'ghost']) {
     const ally = buildUnitModel(cid, { team: 'TEAM_BLUE', palette: COLORBLIND_PALETTES.STANDARD, presetId: 'standard' });
     const enemy = buildUnitModel(cid, { team: 'TEAM_RED', palette: COLORBLIND_PALETTES.STANDARD, presetId: 'standard' });
@@ -48,16 +48,25 @@ test('Team palettes distinguish dark-navy allies from steel-blue + red-vest enem
     assert.equal(enemy.userData.mats.baseHex, ENEMY_ARMOR_BASE_HEX);
     assert.equal(enemy.userData.mats.vestHex, ENEMY_VEST_HEX);
     assert.equal(enemy.userData.mats.highlightHex, ENEMY_HIGHLIGHT_HEX);
+    assert.equal(ally.userData.mats.visorHex, '#38BDF8');
+    assert.equal(enemy.userData.mats.visorHex, '#FB7185');
 
-    // Hit flash and restore must restore team-accurate vest/highlight (not hardcoded ally hex!)
+    // Hit flash and restore must restore neutral steel armor (#647082 / #738094)
     updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, hitFlashTimer: 0.2 }, 0.016);
     updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, hitFlashTimer: 0 }, 0.016);
-    assert.equal(`#${enemy.userData.mats.vestMat.color.getHexString().toUpperCase()}`, ENEMY_VEST_HEX.toUpperCase());
-    assert.equal(`#${enemy.userData.mats.armorHighlightMat.color.getHexString().toUpperCase()}`, ENEMY_HIGHLIGHT_HEX.toUpperCase());
+    assert.equal(`#${enemy.userData.mats.vestMat.color.getHexString().toUpperCase()}`, '#647082');
+    assert.equal(`#${enemy.userData.mats.armorHighlightMat.color.getHexString().toUpperCase()}`, '#738094');
 
     if (cid === 'ghost') {
       updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, cloaked: true }, 0.016);
       assert.equal(enemy.userData.mats.vestMat.opacity, 0.25);
+      for (const h of enemy.userData.invertedHulls) {
+        assert.equal(h.visible, false, 'Ghost invertedHulls must hide while cloaked');
+      }
+      updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, cloaked: false }, 0.016);
+      for (const h of enemy.userData.invertedHulls) {
+        assert.equal(h.visible, true, 'Ghost invertedHulls must reappear when uncloaked');
+      }
     }
 
     for (const grp of [ally, enemy]) {
@@ -68,6 +77,17 @@ test('Team palettes distinguish dark-navy allies from steel-blue + red-vest enem
       });
       disposeUnitGroup(grp);
     }
+  }
+
+  // Verify all 4 COLORBLIND_PALETTES recolor emissive/accent without tinting neutral armor
+  for (const [palId, pal] of Object.entries(COLORBLIND_PALETTES)) {
+    const unit = buildUnitModel('hunter', { team: 'TEAM_RED', palette: pal, presetId: 'standard' });
+    assert.equal(unit.userData.mats.baseHex, '#647082', `${palId} armor must stay neutral steel`);
+    const expected = palId === 'STANDARD' ? '#FB7185' : pal.TEAM_RED;
+    assert.equal(unit.userData.mats.accentHex, expected, `${palId} accent mismatch`);
+    assert.equal(unit.userData.mats.visorHex, expected, `${palId} visor mismatch`);
+    assert.equal(`#${unit.userData.mats.coreMat.color.getHexString().toUpperCase()}`, expected.toUpperCase());
+    disposeUnitGroup(unit);
   }
 });
 

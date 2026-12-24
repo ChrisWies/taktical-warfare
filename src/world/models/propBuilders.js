@@ -17,6 +17,7 @@ import {
 } from '../../config/balanceConfig.js';
 import { ATLAS_SLOTS, bakeSquadEmblemCanvas } from '../textureAtlas.js';
 import {
+  addInvertedHullOutline,
   addTacticalContour,
   buildUnitModel,
   disposeUnitGroup,
@@ -43,8 +44,8 @@ export const MINE_COLORS = Object.freeze({
 
 export const TROPHY_PEDESTAL_COUNT = 12;
 
-const _sharedDarkSteelMat = new THREE.MeshLambertMaterial({ color: '#3B5D7D' });
-const _sharedConcreteMat = new THREE.MeshLambertMaterial({ color: '#72B8E2' });
+const _sharedDarkSteelMat = new THREE.MeshLambertMaterial({ color: '#2B3340' });
+const _sharedConcreteMat = new THREE.MeshLambertMaterial({ color: '#788292' });
 const _sharedAccentYellowMat = new THREE.MeshLambertMaterial({ color: '#FFD600' });
 const _sharedBushMat = new THREE.MeshLambertMaterial({ color: '#2E5A36' });
 const _sharedMudMat = new THREE.MeshLambertMaterial({ color: '#4B3A2A' });
@@ -64,6 +65,7 @@ function createPropGroup(name) {
   g.name = name;
   g.userData = {
     contours: [],
+    invertedHulls: [],
     ownedGeometries: [],
     ownedMaterials: [],
     ownedTextures: [],
@@ -76,6 +78,7 @@ function addPropMesh(parent, geo, mat, rootGroup, {
   pos = [0, 0, 0],
   rot = [0, 0, 0],
   contour = true,
+  outline = false,
   showContours = true,
 } = {}) {
   const m = new THREE.Mesh(geo, mat);
@@ -86,20 +89,21 @@ function addPropMesh(parent, geo, mat, rootGroup, {
   parent.add(m);
   rootGroup.userData.ownedGeometries.push(geo);
   if (contour) addTacticalContour(m, rootGroup, showContours);
+  if (outline) addInvertedHullOutline(m, rootGroup, showContours);
   return m;
 }
 
 /**
- * Generates diagonal red-black hazard stripe + crack + glowing "BREACH" stamp texture.
+ * Generates diagonal rust-red-brown hazard stripes + cracks + "BREACH" stamp texture.
  */
 export function getBreachWallTexture() {
   if (_breachTexture) return _breachTexture;
   if (!hasCanvas2D()) {
     const data = new Uint8Array(64 * 64 * 4);
     for (let i = 0; i < data.length; i += 4) {
-      data[i] = 160;
-      data[i + 1] = 48;
-      data[i + 2] = 44;
+      data[i] = 158;
+      data[i + 1] = 59;
+      data[i + 2] = 51;
       data[i + 3] = 255;
     }
     _breachTexture = new THREE.DataTexture(data, 64, 64, THREE.RGBAFormat);
@@ -114,27 +118,28 @@ export function getBreachWallTexture() {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#383F4B';
+    // Tactical grey cracked concrete base
+    ctx.fillStyle = '#788292';
     ctx.fillRect(0, 0, size, size);
 
-    // Diagonal red-black hazard bands top & bottom
-    for (const yOff of [0, size - 22]) {
-      ctx.fillStyle = '#14171D';
-      ctx.fillRect(0, yOff, size, 22);
-      ctx.fillStyle = '#E53935';
+    // Clear rust-red-brown warning stripe bands top & bottom
+    for (const yOff of [0, size - 24]) {
+      ctx.fillStyle = '#2A2424';
+      ctx.fillRect(0, yOff, size, 24);
+      ctx.fillStyle = '#9E3B33';
       for (let x = -size; x < size * 2; x += 24) {
         ctx.beginPath();
         ctx.moveTo(x, yOff);
         ctx.lineTo(x + 12, yOff);
-        ctx.lineTo(x + 4, yOff + 22);
-        ctx.lineTo(x - 8, yOff + 22);
+        ctx.lineTo(x + 4, yOff + 24);
+        ctx.lineTo(x - 8, yOff + 24);
         ctx.closePath();
         ctx.fill();
       }
     }
 
-    // Structural fracture cracks
-    ctx.strokeStyle = '#11151B';
+    // Structural fracture cracks (#0B0F17)
+    ctx.strokeStyle = '#0B0F17';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(22, 24);
@@ -145,13 +150,13 @@ export function getBreachWallTexture() {
     ctx.lineTo(94, 46);
     ctx.stroke();
 
-    // Glowing "BREACH" stamp
-    ctx.fillStyle = 'rgba(255, 61, 0, 0.22)';
+    // Crisp rust-red-brown "BREACH" stencil
+    ctx.fillStyle = 'rgba(158, 59, 51, 0.28)';
     ctx.fillRect(14, 48, 100, 30);
-    ctx.strokeStyle = '#FF5252';
+    ctx.strokeStyle = '#9E3B33';
     ctx.lineWidth = 2;
     ctx.strokeRect(14, 48, 100, 30);
-    ctx.fillStyle = '#FF8A80';
+    ctx.fillStyle = '#D96B52';
     ctx.font = 'bold 18px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -287,10 +292,10 @@ export function buildTilePrototypeGeometries(atlas) {
 export function buildJammerProp({ showContours = true } = {}) {
   const root = createPropGroup('prop_jammer');
   addPropMesh(root, new THREE.CylinderGeometry(0.36, 0.44, 0.50, 8), _sharedDarkSteelMat, root, {
-    pos: [0, 0.25, 0], showContours,
+    pos: [0, 0.25, 0], outline: true, showContours,
   });
   addPropMesh(root, new THREE.CylinderGeometry(0.12, 0.16, 1.65, 8), _sharedConcreteMat, root, {
-    pos: [0, 1.28, 0], showContours,
+    pos: [0, 1.28, 0], outline: true, showContours,
   });
   const coilPivot = new THREE.Group();
   coilPivot.name = 'coilPivot';
@@ -352,7 +357,7 @@ export function buildDomeShield({
 
   // Central ground generator core (50 HP)
   addPropMesh(root, new THREE.CylinderGeometry(0.42, 0.54, 0.34, 8), _sharedDarkSteelMat, root, {
-    pos: [0, 0.17, 0], showContours,
+    pos: [0, 0.17, 0], outline: true, showContours,
   });
   const coreMat = new THREE.MeshBasicMaterial({ color: tintHex });
   root.userData.ownedMaterials.push(coreMat);
@@ -407,10 +412,10 @@ export function buildForwardRelay({
   const accentHex = resolveTeamAccentColor(team, palette);
 
   addPropMesh(root, new THREE.CylinderGeometry(0.46, 0.62, 0.42, 8), _sharedDarkSteelMat, root, {
-    pos: [0, 0.21, 0], showContours,
+    pos: [0, 0.21, 0], outline: true, showContours,
   });
   addPropMesh(root, new THREE.CylinderGeometry(0.12, 0.22, 2.8, 6), _sharedConcreteMat, root, {
-    pos: [0, 1.65, 0], showContours,
+    pos: [0, 1.65, 0], outline: true, showContours,
   });
 
   const glowMat = new THREE.MeshBasicMaterial({ color: accentHex });
@@ -460,14 +465,15 @@ export function buildAutoTurret({
     addPropMesh(root, new THREE.BoxGeometry(0.12, 0.65, 0.14), _sharedDarkSteelMat, root, {
       pos: [Math.cos(a) * 0.32, 0.30, Math.sin(a) * 0.32],
       rot: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35],
+      outline: true,
       showContours,
     });
   }
   addPropMesh(root, new THREE.CylinderGeometry(0.24, 0.30, 0.28, 8), _sharedConcreteMat, root, {
-    pos: [0, 0.62, 0], showContours,
+    pos: [0, 0.62, 0], outline: true, showContours,
   });
 
-  // Rotatable twin-barrel turret head + targeting laser
+  // Rotatable chamfered twin-barrel turret head + narrow accent stripe + targeting laser
   const turretPivot = new THREE.Group();
   turretPivot.name = 'turretPivot';
   turretPivot.position.set(0, 0.86, 0);
@@ -477,10 +483,17 @@ export function buildAutoTurret({
   const laserMat = new THREE.MeshBasicMaterial({ color: '#FF1744', transparent: true, opacity: 0.55 });
   root.userData.ownedMaterials.push(accentMat, laserMat);
 
-  addPropMesh(turretPivot, new THREE.BoxGeometry(0.48, 0.30, 0.56), accentMat, root, { showContours });
+  addPropMesh(turretPivot, createChamferedBarricadeGeometry(0.48, 0.30, 0.56), _sharedConcreteMat, root, {
+    outline: true, showContours,
+  });
+  for (const sx of [-0.245, 0.245]) {
+    addPropMesh(turretPivot, new THREE.BoxGeometry(0.03, 0.055, 0.42), accentMat, root, {
+      pos: [sx, 0.06, 0], contour: false,
+    });
+  }
   for (const sx of [-0.14, 0.14]) {
     addPropMesh(turretPivot, new THREE.CylinderGeometry(0.035, 0.04, 0.68, 6), _sharedDarkSteelMat, root, {
-      pos: [sx, 0, -0.52], rot: [Math.PI / 2, 0, 0], contour: false,
+      pos: [sx, 0, -0.52], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
     });
   }
   addPropMesh(turretPivot, new THREE.CylinderGeometry(0.012, 0.012, 8.0, 4), laserMat, root, {
@@ -494,10 +507,10 @@ export function buildAutoTurret({
 export function buildEmpPylon({ showContours = true } = {}) {
   const root = createPropGroup('prop_emp_pylon');
   addPropMesh(root, new THREE.CylinderGeometry(0.32, 0.48, 0.42, 6), _sharedDarkSteelMat, root, {
-    pos: [0, 0.21, 0], showContours,
+    pos: [0, 0.21, 0], outline: true, showContours,
   });
   addPropMesh(root, new THREE.CylinderGeometry(0.14, 0.24, 2.2, 6), _sharedConcreteMat, root, {
-    pos: [0, 1.45, 0], showContours,
+    pos: [0, 1.45, 0], outline: true, showContours,
   });
   const arcMat = new THREE.MeshBasicMaterial({ color: '#00E5FF' });
   root.userData.ownedMaterials.push(arcMat);
@@ -511,7 +524,7 @@ export function buildEmpPylon({ showContours = true } = {}) {
 export function buildSensorPylon({ isSeismicThumper = false, showContours = true } = {}) {
   const root = createPropGroup(isSeismicThumper ? 'prop_seismic_thumper' : 'prop_sensor_pylon');
   addPropMesh(root, new THREE.CylinderGeometry(0.28, 0.36, 0.95, 8), _sharedDarkSteelMat, root, {
-    pos: [0, 0.48, 0], showContours,
+    pos: [0, 0.48, 0], outline: true, showContours,
   });
   const glowColor = isSeismicThumper ? '#FFD600' : '#00E5FF';
   const ringMat = new THREE.MeshBasicMaterial({
@@ -543,7 +556,7 @@ export function buildMine(mineType = 'MINE_PROX', { showContours = false } = {})
     });
   } else if (type === 'ROLLING_MINE') {
     addPropMesh(root, new THREE.IcosahedronGeometry(0.22, 0), _sharedDarkSteelMat, root, {
-      pos: [0, 0.22, 0], showContours,
+      pos: [0, 0.22, 0], outline: showContours, showContours,
     });
   } else {
     addPropMesh(root, new THREE.CylinderGeometry(0.22, 0.26, 0.10, 10), _sharedDarkSteelMat, root, {
@@ -620,7 +633,7 @@ export function buildWreckModel({ isLarge = false, showContours = true } = {}) {
   root.userData.ownedMaterials.push(hullMat, fireMat, smokeMat);
 
   addPropMesh(root, new THREE.BoxGeometry(0.76 * scale, 0.42 * scale, 0.92 * scale), hullMat, root, {
-    pos: [0, 0.24 * scale, 0], rot: [0.18, 0.12, 0.24], showContours,
+    pos: [0, 0.24 * scale, 0], rot: [0.18, 0.12, 0.24], outline: true, showContours,
   });
   const fireGlow = addPropMesh(root, new THREE.OctahedronGeometry(0.24 * scale, 0), fireMat, root, {
     pos: [0, 0.48 * scale, 0], contour: false,
@@ -749,7 +762,7 @@ export function buildHangarScene({
     pos: [0, -0.2, 0], contour: false,
   });
   addPropMesh(root, new THREE.CylinderGeometry(4.8, 5.2, 0.28, 8), _sharedConcreteMat, root, {
-    pos: [0, 0.14, 0], showContours,
+    pos: [0, 0.14, 0], outline: true, showContours,
   });
 
   // Structural back wall, pillars & overhead gantry crane
@@ -758,15 +771,15 @@ export function buildHangarScene({
   });
   for (const px of [-8.5, -3.5, 3.5, 8.5]) {
     addPropMesh(root, new THREE.BoxGeometry(0.75, 8.5, 0.9), _sharedConcreteMat, root, {
-      pos: [px, 4.0, -7.8], showContours,
+      pos: [px, 4.0, -7.8], outline: true, showContours,
     });
   }
   // Overhead gantry crane beam + hook trolley
   addPropMesh(root, new THREE.BoxGeometry(18, 0.55, 0.7), _sharedAccentYellowMat, root, {
-    pos: [0, 7.2, -1.5], showContours,
+    pos: [0, 7.2, -1.5], outline: true, showContours,
   });
   addPropMesh(root, new THREE.BoxGeometry(1.1, 0.75, 1.0), _sharedDarkSteelMat, root, {
-    pos: [2.2, 6.75, -1.5], showContours,
+    pos: [2.2, 6.75, -1.5], outline: true, showContours,
   });
 
   // Emissive hangar ceiling spotlights
@@ -838,7 +851,7 @@ export function buildHangarScene({
     const tx = -5.0 + col * 2.0;
     const tz = row * 1.4;
     addPropMesh(trophyGroup, new THREE.CylinderGeometry(0.32, 0.40, 0.55, 8), _sharedDarkSteelMat, root, {
-      pos: [tx, 0.28, tz], showContours,
+      pos: [tx, 0.28, tz], outline: true, showContours,
     });
     const isUnlocked = i < unlockedTrophies;
     const mat = !isUnlocked ? lockedMat : (i % 3 === 0 ? goldHoloMat : cyanHoloMat);
@@ -865,6 +878,7 @@ export function disposePropGroup(propGroup) {
   propGroup.userData.ownedMaterials = [];
   propGroup.userData.ownedTextures = [];
   propGroup.userData.contours = [];
+  propGroup.userData.invertedHulls = [];
 }
 
 export function init(ctx = {}) {

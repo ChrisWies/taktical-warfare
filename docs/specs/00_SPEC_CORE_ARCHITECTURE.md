@@ -51,7 +51,7 @@ taktical-warfare/
 ├── package.json                # Vite + Three.js (zero heavy deps)
 ├── vite.config.js              # Dev auto-scan public/sounds/ + build manifest.json
 ├── Install.bat / start.bat     # Portable Node LTS (.node/) + Start
-├── docs/specs/                 # 00..06 konsolidierte Modul-Specs
+├── docs/specs/                 # 00..08 konsolidierte Modul-Specs (inkl. 07 Visual Art Direction & 08 UI Theme & Icons)
 ├── public/
 │   ├── sounds/                 # Optional Drop-In MP3/OGG/WAV (<audioKey>.*) + manifest.json
 │   ├── icons/                  # chips-sprite.svg (fill="currentColor") + optional Drop-In *.svg

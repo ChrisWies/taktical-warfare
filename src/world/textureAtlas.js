@@ -39,22 +39,26 @@ export const ATLAS_SLOTS = Object.freeze({
 
 export const SEASON_PALETTES = Object.freeze({
   INDUSTRIAL: Object.freeze({
-    floor: '#4F7FA3',
-    floorLine: '#8CD4FA',
-    wall: '#78C2ED',
-    wallTrim: '#4E8FBF',
-    wallStripe: '#ffd600',
-    ceiling: '#5FA4CF',
-    lowWall: '#88CEF5',
-    lowWallTop: '#BBE6FD',
-    sill: '#7EC4EA',
+    floor: '#8C96A6',
+    floorLine: '#727D8E',
+    wall: '#788292',
+    wallTrim: '#545E6E',
+    wallRail: '#A4AEBD',
+    wallStripe: '#EAB308',
+    ceiling: '#697383',
+    lowWall: '#788292',
+    lowWallTop: '#A4AEBD',
+    sill: '#7E8898',
     crate: '#8B6B40',
     crateTrim: '#543D20',
-    column: '#6CB4DF',
-    pedestal: '#5B9BC7',
-    fog: '#89BEE6',
-    skyTop: '#A4D8FA',
-    skyBottom: '#78B2DE',
+    column: '#6F798A',
+    pedestal: '#5E6878',
+    breachBase: '#6E6666',
+    breachStripe: '#9E3B33',
+    fog: '#94A3B8',
+    skyTop: '#DCE6F5',
+    skyBottom: '#94A3B8',
+    hemiGround: '#475569',
   }),
   SUMMER: Object.freeze({
     floor: '#6b6352',
@@ -219,48 +223,51 @@ function drawCell(ctx, slot, cell, pal) {
     case ATLAS_SLOTS.FLOOR: {
       ctx.fillStyle = pal.floor;
       ctx.fillRect(x0, y0, cell, cell);
-      drawNoiseOverlay(ctx, x0, y0, cell, 0.06, 1);
-      // Seamless 6-sided honeycomb pattern ("Wabenmuster")
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.055, 1);
+      // Low-contrast subtle matte concrete seam / honeycomb grid
       drawSeamlessHoneycomb(
         ctx,
         x0,
         y0,
         cell,
         pal.floorLine,
-        'rgba(255,255,255,0.06)',
-        Math.max(1, p(0.022)),
+        'rgba(255,255,255,0.03)',
+        Math.max(1, p(0.018)),
       );
       break;
     }
     case ATLAS_SLOTS.WALL: {
       ctx.fillStyle = pal.wall;
       ctx.fillRect(x0, y0, cell, cell);
-      drawNoiseOverlay(ctx, x0, y0, cell, 0.07, 2);
-      // Subtle light-blue honeycomb armor plating sheen
-      drawSeamlessHoneycomb(
-        ctx,
-        x0,
-        y0,
-        cell,
-        'rgba(220, 245, 255, 0.22)',
-        'rgba(255, 255, 255, 0.04)',
-        Math.max(1, p(0.016)),
-      );
-      // structural base plinth & cap
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.06, 2);
+      // Subtle top steel rail (stahlschiene oben) with bright bevel, undercut shadow & rivets
+      const railColor = pal.wallRail ?? pal.lowWallTop;
+      ctx.fillStyle = railColor;
+      ctx.fillRect(x0, y0, cell, p(0.10));
+      ctx.fillStyle = 'rgba(235, 242, 250, 0.45)';
+      ctx.fillRect(x0, y0, cell, Math.max(1, p(0.02)));
+      ctx.fillStyle = 'rgba(11, 15, 23, 0.45)';
+      ctx.fillRect(x0, y0 + p(0.10), cell, Math.max(1, p(0.02)));
+      // structural base plinth
       ctx.fillStyle = pal.wallTrim;
       ctx.fillRect(x0, y0 + p(0.84), cell, p(0.16));
-      ctx.fillRect(x0, y0, cell, p(0.09));
-      // recessed armor panels
-      ctx.strokeStyle = 'rgba(20, 52, 82, 0.34)';
+      // recessed neutral dark slate armor panels
+      ctx.strokeStyle = 'rgba(15, 20, 28, 0.28)';
       ctx.lineWidth = Math.max(1, p(0.02));
-      ctx.strokeRect(x0 + p(0.08), y0 + p(0.14), p(0.84), p(0.64));
+      ctx.strokeRect(x0 + p(0.08), y0 + p(0.16), p(0.84), p(0.62));
       ctx.beginPath();
-      ctx.moveTo(x0 + p(0.5), y0 + p(0.14));
+      ctx.moveTo(x0 + p(0.5), y0 + p(0.16));
       ctx.lineTo(x0 + p(0.5), y0 + p(0.78));
       ctx.stroke();
-      // tactical accent stripe
+      // small rail rivets
+      ctx.fillStyle = 'rgba(15, 20, 28, 0.42)';
+      const rSize = Math.max(2, p(0.025));
+      for (const rx of [0.14, 0.5, 0.86]) {
+        ctx.fillRect(x0 + p(rx) - rSize * 0.5, y0 + p(0.05) - rSize * 0.5, rSize, rSize);
+      }
+      // subtle tactical accent stripe above plinth
       ctx.fillStyle = pal.wallStripe;
-      ctx.fillRect(x0 + p(0.08), y0 + p(0.79), p(0.84), Math.max(2, p(0.03)));
+      ctx.fillRect(x0 + p(0.08), y0 + p(0.79), p(0.84), Math.max(2, p(0.025)));
       break;
     }
     case ATLAS_SLOTS.CEILING: {
@@ -277,22 +284,28 @@ function drawCell(ctx, slot, cell, pal) {
     case ATLAS_SLOTS.LOW_WALL: {
       ctx.fillStyle = pal.lowWall;
       ctx.fillRect(x0, y0, cell, cell);
-      drawNoiseOverlay(ctx, x0, y0, cell, 0.08, 4);
+      drawNoiseOverlay(ctx, x0, y0, cell, 0.06, 4);
+      // Subtle top steel rail (stahlschiene oben) with highlight, undercut & rivets
       ctx.fillStyle = pal.lowWallTop;
-      ctx.fillRect(x0, y0, cell, p(0.18));
-      // diagonal hazard strip
-      ctx.fillStyle = pal.wallStripe;
-      ctx.fillRect(x0, y0 + p(0.76), cell, p(0.12));
-      ctx.fillStyle = '#181c22';
-      for (let i = -cell; i < cell * 2; i += p(0.22)) {
-        ctx.beginPath();
-        ctx.moveTo(x0 + i, y0 + p(0.76));
-        ctx.lineTo(x0 + i + p(0.11), y0 + p(0.76));
-        ctx.lineTo(x0 + i + p(0.03), y0 + p(0.88));
-        ctx.lineTo(x0 + i - p(0.08), y0 + p(0.88));
-        ctx.closePath();
-        ctx.fill();
+      ctx.fillRect(x0, y0, cell, p(0.16));
+      ctx.fillStyle = 'rgba(235, 242, 250, 0.45)';
+      ctx.fillRect(x0, y0, cell, Math.max(1, p(0.025)));
+      ctx.fillStyle = 'rgba(11, 15, 23, 0.45)';
+      ctx.fillRect(x0, y0 + p(0.16), cell, Math.max(1, p(0.025)));
+      ctx.fillStyle = 'rgba(15, 20, 28, 0.42)';
+      const rSize = Math.max(2, p(0.028));
+      for (const rx of [0.16, 0.5, 0.84]) {
+        ctx.fillRect(x0 + p(rx) - rSize * 0.5, y0 + p(0.08) - rSize * 0.5, rSize, rSize);
       }
+      // Subtle panel seam
+      ctx.strokeStyle = 'rgba(15, 20, 28, 0.26)';
+      ctx.lineWidth = Math.max(1, p(0.018));
+      ctx.strokeRect(x0 + p(0.08), y0 + p(0.24), p(0.84), p(0.46));
+      // Clean dark steel lower kickplate with restrained tactical trim
+      ctx.fillStyle = pal.wallTrim;
+      ctx.fillRect(x0, y0 + p(0.78), cell, p(0.22));
+      ctx.fillStyle = pal.wallStripe;
+      ctx.fillRect(x0 + p(0.08), y0 + p(0.76), p(0.84), Math.max(2, p(0.025)));
       break;
     }
     case ATLAS_SLOTS.SILL: {
@@ -472,9 +485,9 @@ function createHeadlessDataTexture(texSize) {
   const full = texSize * ATLAS_GRID;
   const data = new Uint8Array(full * full * 4);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 120;
-    data[i + 1] = 194;
-    data[i + 2] = 237;
+    data[i] = 140;
+    data[i + 1] = 150;
+    data[i + 2] = 166;
     data[i + 3] = 255;
   }
   const tex = new THREE.DataTexture(data, full, full, THREE.RGBAFormat);
@@ -510,16 +523,16 @@ function buildArmorDetailTexture(size = 128, anisotropy = 1) {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const p = (f) => Math.round(size * f);
-    // Neutral bright metallic light-grey base so MeshLambertMaterial tints both navy blue and crimson red cleanly
+    // Neutral bright metallic light-grey base so MeshLambertMaterial tints steel #647082 cleanly
     ctx.fillStyle = '#eef2f6';
     ctx.fillRect(0, 0, size, size);
     drawNoiseOverlay(ctx, 0, 0, size, 0.04, 91);
 
-    // Subtle hex-plate sheen matching the honeycomb arena
-    drawSeamlessHoneycomb(ctx, 0, 0, size, 'rgba(120, 138, 156, 0.14)', null, 1);
+    // Subtle neutral hex-plate sheen
+    drawSeamlessHoneycomb(ctx, 0, 0, size, 'rgba(110, 120, 134, 0.12)', null, 1);
 
     // Tileable armor plate seams (Panzerplatten-Fugen)
-    ctx.strokeStyle = 'rgba(28, 60, 92, 0.34)';
+    ctx.strokeStyle = 'rgba(20, 26, 36, 0.32)';
     ctx.lineWidth = Math.max(1, p(0.02));
     ctx.strokeRect(1, 1, size - 2, size - 2);
     ctx.beginPath();
@@ -815,6 +828,58 @@ function buildBulletHoleTexture(size = 128, anisotropy = 1) {
   return tex;
 }
 
+function createHeadlessBlobShadowTexture(size = 64) {
+  const data = new Uint8Array(size * size * 4);
+  const c = (size - 1) * 0.5;
+  const maxR = size * 0.48;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const d = Math.hypot(x - c, y - c) / maxR;
+      const idx = (y * size + x) * 4;
+      data[idx] = 11;
+      data[idx + 1] = 15;
+      data[idx + 2] = 23;
+      if (d >= 1.0) {
+        data[idx + 3] = 0;
+      } else {
+        const t = 1.0 - d;
+        data[idx + 3] = Math.round(t * t * 148);
+      }
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildBlobShadowTexture(size = 64) {
+  if (!hasCanvas2D()) {
+    return createHeadlessBlobShadowTexture(size);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const c = size * 0.5;
+    const grad = ctx.createRadialGradient(c, c, 0, c, c, size * 0.48);
+    grad.addColorStop(0.0, 'rgba(11, 15, 23, 0.58)');
+    grad.addColorStop(0.45, 'rgba(11, 15, 23, 0.34)');
+    grad.addColorStop(0.78, 'rgba(11, 15, 23, 0.10)');
+    grad.addColorStop(1.0, 'rgba(11, 15, 23, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createTextureAtlas() {
   let presetId = USER_SETTINGS_DEFAULTS.graphics.preset;
   let seasonId = 'INDUSTRIAL';
@@ -823,6 +888,7 @@ export function createTextureAtlas() {
   let albedoTexture = null;
   let armorDetailTexture = null;
   let bulletHoleTexture = null;
+  let blobShadowTexture = null;
   let normalTexture = null;
   let roughnessTexture = null;
   let scorchCanvas = null;
@@ -834,12 +900,14 @@ export function createTextureAtlas() {
     albedoTexture?.dispose?.();
     armorDetailTexture?.dispose?.();
     bulletHoleTexture?.dispose?.();
+    blobShadowTexture?.dispose?.();
     normalTexture?.dispose?.();
     roughnessTexture?.dispose?.();
     scorchTexture?.dispose?.();
     albedoTexture = null;
     armorDetailTexture = null;
     bulletHoleTexture = null;
+    blobShadowTexture = null;
     normalTexture = null;
     roughnessTexture = null;
     scorchTexture = null;
@@ -855,6 +923,7 @@ export function createTextureAtlas() {
 
     armorDetailTexture = buildArmorDetailTexture(armorSize, preset.anisotropy ?? 1);
     bulletHoleTexture = buildBulletHoleTexture(Math.min(128, texSize), preset.anisotropy ?? 1);
+    blobShadowTexture = buildBlobShadowTexture(64);
 
     if (!hasCanvas2D()) {
       albedoTexture = createHeadlessDataTexture(texSize);
@@ -1056,6 +1125,7 @@ export function createTextureAtlas() {
     getAlbedoTexture: () => albedoTexture,
     getArmorDetailTexture: () => armorDetailTexture,
     getBulletHoleTexture: () => bulletHoleTexture,
+    getBlobShadowTexture: () => blobShadowTexture,
     getNormalTexture: () => normalTexture,
     getRoughnessTexture: () => roughnessTexture,
     getScorchTexture: () => scorchTexture,
