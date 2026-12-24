@@ -7,7 +7,7 @@
  * WINDOW -> SILL shatter, CRATE break + loot, COLUMN_SPAWN -> RESUPPLY.
  */
 
-import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, PERF_CONFIG, WEAPON_RANGE_CONFIG } from '../config/balanceConfig.js';
+import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, MORTAR_BALLISTICS_CONFIG, PERF_CONFIG, WEAPON_RANGE_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { state } from '../core/state.js';
@@ -145,6 +145,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
   let worldRenderer = null;
   let itemsSystem = null;
   let tileHpMap = new Map();
+  const activeProjectiles = [];
+  let projectileSeq = 0;
   let stats = {
     raycastCount: 0,
     prefilterTested: 0,
@@ -943,24 +945,39 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     return hitResults;
   }
 
+  function resolveMortarDeploy(shooter, weaponDef, opts = {}) {
+    const isDeployed = Boolean(opts.deployed ?? shooter?.deployed ?? shooter?.stance === 'HALTEN');
+    const baseMax = weaponDef?.maxRange ?? weaponDef?.optimalRange ?? 35;
+    const baseSpeed = weaponDef?.projectile?.speed || 18;
+    if (isDeployed && weaponDef?.deploy) {
+      const maxRange = weaponDef.maxRangeDeploy ?? (baseMax * (weaponDef.deploy.rangeMultiplier ?? 1));
+      const speed = baseSpeed * (weaponDef.deploy.speedMultiplier ?? 1);
+      return { isDeployed: true, maxRange, speed };
+    }
+    if (isDeployed && weaponDef?.maxRangeDeploy) {
+      return { isDeployed: true, maxRange: weaponDef.maxRangeDeploy, speed: baseSpeed };
+    }
+    return { isDeployed: false, maxRange: baseMax, speed: baseSpeed };
+  }
+
   function computeMortarArc(origin, dir, weaponDef = getWeapon('MORTAR'), opts = {}) {
-    const g = weaponDef?.projectile?.gravity ?? 9.8;
+    const g = weaponDef?.projectile?.gravity ?? MORTAR_BALLISTICS_CONFIG.gravity;
     const grid = opts.grid ?? arena?.grid;
-    const splashRadius = weaponDef?.id === 'HEAVY_MORTAR' ? 4.5 : 3.2;
-    const maxRange = (opts.deployed && weaponDef?.maxRangeDeploy)
-      ? weaponDef.maxRangeDeploy
-      : (weaponDef?.maxRange ?? weaponDef?.optimalRange ?? 35);
+    const splashRadius = weaponDef?.explosion?.radius ?? (weaponDef?.id === 'HEAVY_MORTAR' ? 4.0 : 3.0);
+    const minRange = weaponDef?.minRange ?? 6.0;
+    const minFlightSec = weaponDef?.minFlightSec ?? MORTAR_BALLISTICS_CONFIG.minFlightSecDefault;
+    const { maxRange, speed } = resolveMortarDeploy(opts.shooter, weaponDef, opts);
 
     let vx = 0;
     let vy = 0;
     let vz = 0;
-    let estTime = 1.6;
+    let estTime = minFlightSec;
     let horizDist = maxRange * 0.5;
 
     let targetPos = opts.targetPos ?? null;
     if (!targetPos && Number.isFinite(opts.rangeMeters)) {
       const lenH = Math.hypot(dir.x, dir.z) || 1;
-      const clampedDist = Math.max(6.0, Math.min(maxRange, opts.rangeMeters));
+      const clampedDist = Math.max(minRange, Math.min(maxRange, opts.rangeMeters));
       targetPos = {
         x: origin.x + (dir.x / lenH) * clampedDist,
         y: 0,
@@ -972,9 +989,10 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       const dx = targetPos.x - origin.x;
       const dy = (targetPos.y ?? 0) - origin.y;
       const dz = targetPos.z - origin.z;
-      horizDist = Math.max(6.0, Math.min(maxRange, Math.hypot(dx, dz)));
-      const scale = Math.hypot(dx, dz) > 0.001 ? horizDist / Math.hypot(dx, dz) : 0;
-      estTime = Math.max(0.75, Math.min(2.5, horizDist / 14.0));
+      const rawHoriz = Math.hypot(dx, dz);
+      horizDist = Math.min(maxRange, rawHoriz);
+      const scale = rawHoriz > 0.001 ? horizDist / rawHoriz : 0;
+      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed));
       vx = (dx * scale) / estTime;
       vz = (dz * scale) / estTime;
       vy = (dy + 0.5 * g * estTime * estTime) / estTime;
@@ -983,10 +1001,10 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       const ndx = dir.x / len;
       const ndy = dir.y / len;
       const ndz = dir.z / len;
-      // Map pitch ndy (-0.7 .. +0.7) smoothly to 6m .. maxRange
+      // Map pitch ndy smoothly to minRange .. maxRange
       const pitchT = Math.max(0, Math.min(1, (ndy + 0.55) / 1.1));
-      horizDist = 6.0 + pitchT * Math.max(6.0, maxRange - 6.0);
-      estTime = Math.max(0.75, Math.min(2.5, horizDist / 14.0));
+      horizDist = minRange + pitchT * Math.max(minRange, maxRange - minRange);
+      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed));
       const horiz = Math.hypot(ndx, ndz) || 0.001;
       vx = (ndx / horiz) * (horizDist / estTime);
       vz = (ndz / horiz) * (horizDist / estTime);
@@ -1005,7 +1023,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     for (let i = 1; i <= steps; i += 1) {
       const t = i * dtStep;
       const px = origin.x + vx * t;
-      const py = origin.y + vy * t - 0.5 * g * t * t;
+      const rawPy = origin.y + vy * t - 0.5 * g * t * t;
+      const py = Math.min(origin.y + MORTAR_BALLISTICS_CONFIG.arcPeakClamp, rawPy);
       const pz = origin.z + vz * t;
 
       if (grid) {
@@ -1055,12 +1074,126 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       flightTime = t;
     }
 
-    return { points, impactPos, flightTime, splashRadius, scatterRadius, horizDist };
+    return {
+      points,
+      impactPos,
+      flightTime: Math.max(minFlightSec, flightTime),
+      splashRadius,
+      scatterRadius,
+      horizDist,
+      vx,
+      vy,
+      vz,
+      gravity: g,
+    };
+  }
+
+  function detonateMortarProjectile(proj, ctx = {}) {
+    const impact = {
+      x: proj.x,
+      y: Math.max(0, proj.y),
+      z: proj.z,
+    };
+    const radius = proj.splashRadius;
+    const weaponDef = proj.weaponDef;
+    const shooter = proj.shooter;
+    const onDeath = ctx.onDeath ?? proj.onDeath;
+    const onBotDamaged = ctx.onBotDamaged ?? proj.onBotDamaged;
+    const onTileChanged = ctx.onTileChanged ?? proj.onTileChanged;
+
+    environmentSystem.stampExplosionScorch?.(impact.x, impact.z, radius);
+
+    worldRenderer?.spawnBotExplosion?.({
+      x: impact.x,
+      y: Math.max(0.2, impact.y),
+      z: impact.z,
+      color: proj.color ?? '#ff9100',
+      radius: radius * 0.55,
+    });
+    worldRenderer?.spawnDebrisBurst?.({
+      x: impact.x,
+      y: Math.max(0.3, impact.y),
+      z: impact.z,
+      count: 12,
+      color: proj.color ?? '#ff9100',
+      speed: 4.8,
+    });
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+
+    const hits = [];
+    const bots = ctx.bots ?? proj.bots ?? [];
+    for (const target of bots) {
+      if (!target || target.hp <= 0) continue;
+      const d = Math.hypot(target.x - impact.x, (target.y ?? 0) - impact.y, target.z - impact.z);
+      if (d <= radius) {
+        const falloff = Math.max(0.35, 1 - 0.55 * (d / radius));
+        const dmgRes = applyDamageToBot(
+          target,
+          proj.damage * falloff,
+          shooter,
+          impact,
+          weaponDef.id,
+          false,
+          onDeath,
+        );
+        if (dmgRes.damage > 0) onBotDamaged?.(target, dmgRes.damage);
+        stats.shotsHit += 1;
+        hits.push({ type: 'bot', botId: target.id, splash: true, ...dmgRes });
+      }
+    }
+
+    if (proj.destroysLowWall && arena?.grid) {
+      const gx = Math.floor(impact.x);
+      const gz = Math.floor(impact.z);
+      if (gz >= 0 && gz < arena.height && gx >= 0 && gx < arena.width) {
+        const tile = arena.grid[gz][gx];
+        if (tile === TILE.LOW_WALL || tile === TILE.CRATE || tile === TILE.WINDOW) {
+          const tileEffect = resolveTileHit(
+            { hit: true, tile, gx, gz, point: impact, normal: { x: 0, y: 1, z: 0 } },
+            weaponDef,
+            shooter,
+            onTileChanged,
+          );
+          if (tileEffect) hits.push({ type: 'tile', tile, gx, gz, ...tileEffect });
+        }
+      }
+    }
+
+    return hits;
+  }
+
+  function updateProjectiles(dt, ctx = {}) {
+    if (dt <= 0 || activeProjectiles.length === 0) return;
+    for (let i = activeProjectiles.length - 1; i >= 0; i -= 1) {
+      const p = activeProjectiles[i];
+      p.prevX = p.x;
+      p.prevY = p.y;
+      p.prevZ = p.z;
+      p.elapsed += dt;
+      const t = Math.min(p.elapsed, p.flightTime);
+      p.x = p.originX + (p.vx + p.windVx) * t;
+      p.z = p.originZ + (p.vz + p.windVz) * t;
+      const rawY = p.originY + p.vy * t - 0.5 * p.gravity * t * t;
+      p.y = Math.max(0, Math.min(p.originY + MORTAR_BALLISTICS_CONFIG.arcPeakClamp, rawY));
+
+      if (p.elapsed >= p.flightTime) {
+        detonateMortarProjectile(p, ctx);
+        activeProjectiles.splice(i, 1);
+      }
+    }
   }
 
   function fireMortarShot(shooter, origin, dir, weaponDef, ctx = {}) {
+    const { isDeployed, speed } = resolveMortarDeploy(shooter, weaponDef, ctx);
+    const aiLeadPos = (!shooter?.isPlayerControlled && weaponDef.leadTarget && shooter?.leadTargetPos)
+      ? shooter.leadTargetPos
+      : null;
+    const chosenTarget = aiLeadPos ?? ctx.targetPos ?? null;
+
     const preArc = computeMortarArc(origin, dir, weaponDef, {
-      targetPos: ctx.targetPos,
+      shooter,
+      deployed: isDeployed,
+      targetPos: chosenTarget,
       rangeMeters: ctx.rangeMeters,
     });
     const scatterR = preArc.scatterRadius ?? 2.2;
@@ -1071,77 +1204,71 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       y: preArc.impactPos.y,
       z: preArc.impactPos.z + Math.sin(angle) * rOff,
     };
-    const arc = computeMortarArc(origin, dir, weaponDef, { targetPos });
-    const impact = arc.impactPos;
-    const radius = arc.splashRadius;
-    const damageMult = ctx.damageMult ?? 1.0;
 
-    environmentSystem.stampExplosionScorch?.(impact.x, impact.z, radius);
+    const g = weaponDef?.projectile?.gravity ?? MORTAR_BALLISTICS_CONFIG.gravity;
+    const minFlightSec = weaponDef?.minFlightSec ?? MORTAR_BALLISTICS_CONFIG.minFlightSecDefault;
+    const dx = targetPos.x - origin.x;
+    const dz = targetPos.z - origin.z;
+    const horizDist = Math.hypot(dx, dz);
+    const flightTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed));
 
-    // Render parabolic tracer segments
-    for (let i = 0; i < arc.points.length - 1; i += 2) {
-      const a = arc.points[i];
-      const b = arc.points[Math.min(arc.points.length - 1, i + 2)];
-      worldRenderer?.spawnTracer?.(a, b, weaponDef.tracerColor ?? '#ff9100', 0.25, 0.75);
-    }
+    const vx = dx / flightTime;
+    const vz = dz / flightTime;
+    const dy = (targetPos.y ?? 0) - origin.y;
+    const vy = (dy + 0.5 * g * flightTime * flightTime) / flightTime;
 
-    worldRenderer?.spawnBotExplosion?.({
-      x: impact.x,
-      y: Math.max(0.2, impact.y),
-      z: impact.z,
+    const windVec = ctx.windVec ?? environmentSystem.getWindVector?.() ?? { x: 0, z: 0 };
+    const windDriftFactor = weaponDef?.windDriftFactor ?? MORTAR_BALLISTICS_CONFIG.windDriftDefault;
+    const windVx = (windVec.x ?? 0) * windDriftFactor;
+    const windVz = (windVec.z ?? 0) * windDriftFactor;
+
+    const impactPos = {
+      x: origin.x + (vx + windVx) * flightTime,
+      y: Math.max(0, targetPos.y ?? 0),
+      z: origin.z + (vz + windVz) * flightTime,
+    };
+
+    const proj = {
+      id: `mortar_${++projectileSeq}`,
+      weaponId: weaponDef.id,
+      weaponDef,
+      shooter,
+      shooterId: shooter?.id ?? null,
+      originX: origin.x,
+      originY: origin.y,
+      originZ: origin.z,
+      x: origin.x,
+      y: origin.y,
+      z: origin.z,
+      prevX: origin.x,
+      prevY: origin.y,
+      prevZ: origin.z,
+      vx,
+      vy,
+      vz,
+      gravity: g,
+      windVx,
+      windVz,
+      elapsed: 0,
+      flightTime,
+      impactPos,
+      splashRadius: weaponDef.explosion?.radius ?? preArc.splashRadius,
+      destroysLowWall: Boolean(weaponDef.explosion?.destroysLowWall ?? true),
+      damage: weaponDef.damage * (ctx.damageMult ?? 1.0),
       color: weaponDef.tracerColor ?? '#ff9100',
-      radius: radius * 0.55,
-    });
-    worldRenderer?.spawnDebrisBurst?.({
-      x: impact.x,
-      y: Math.max(0.3, impact.y),
-      z: impact.z,
-      count: 12,
-      color: '#ff9100',
-      speed: 4.8,
-    });
-    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+      visibleArc: Boolean(weaponDef.visibleArc),
+      impactMarker: Boolean(weaponDef.impactMarker),
+      impactWarnSec: weaponDef.impactWarnSec ?? MORTAR_BALLISTICS_CONFIG.impactWarnSec,
+      bots: ctx.bots,
+      onDeath: ctx.onDeath,
+      onBotDamaged: ctx.onBotDamaged,
+      onTileChanged: ctx.onTileChanged,
+    };
 
-    const hits = [];
-    const bots = ctx.bots ?? [];
-    for (const target of bots) {
-      if (!target || target.hp <= 0) continue;
-      const d = Math.hypot(target.x - impact.x, (target.y ?? 0) - impact.y, target.z - impact.z);
-      if (d <= radius) {
-        const falloff = Math.max(0.35, 1 - 0.55 * (d / radius));
-        const dmgRes = applyDamageToBot(
-          target,
-          weaponDef.damage * damageMult * falloff,
-          shooter,
-          impact,
-          weaponDef.id,
-          false,
-          ctx.onDeath,
-        );
-        if (dmgRes.damage > 0) ctx.onBotDamaged?.(target, dmgRes.damage);
-        stats.shotsHit += 1;
-        hits.push({ type: 'bot', botId: target.id, splash: true, ...dmgRes });
-      }
-    }
+    activeProjectiles.push(proj);
+    worldRenderer?.setMortarProjectiles?.(activeProjectiles);
 
-    if (arena?.grid) {
-      const gx = Math.floor(impact.x);
-      const gz = Math.floor(impact.z);
-      if (gz >= 0 && gz < arena.height && gx >= 0 && gx < arena.width) {
-        const tile = arena.grid[gz][gx];
-        if (tile === TILE.LOW_WALL || tile === TILE.CRATE || tile === TILE.WINDOW) {
-          const tileEffect = resolveTileHit(
-            { hit: true, tile, gx, gz, point: impact, normal: { x: 0, y: 1, z: 0 } },
-            weaponDef,
-            shooter,
-            ctx.onTileChanged,
-          );
-          if (tileEffect) hits.push({ type: 'tile', tile, gx, gz, ...tileEffect });
-        }
-      }
-    }
-
-    return hits;
+    return [];
   }
 
   function fireWeapon(shooter, origin, dir, ctx = {}) {
@@ -1276,6 +1403,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     if (ctx.worldRenderer) worldRenderer = ctx.worldRenderer;
     if (ctx.itemsSystem) itemsSystem = ctx.itemsSystem;
     tileHpMap.clear();
+    activeProjectiles.length = 0;
+    worldRenderer?.setMortarProjectiles?.(activeProjectiles);
     resetStats();
     return api;
   }
@@ -1304,6 +1433,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
         }
       }
     }
+    updateProjectiles(dt, ctx);
+    worldRenderer?.setMortarProjectiles?.(activeProjectiles);
   }
 
   function exportState() {
@@ -1323,6 +1454,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
 
   function dispose() {
     tileHpMap.clear();
+    activeProjectiles.length = 0;
+    worldRenderer?.setMortarProjectiles?.(activeProjectiles);
     resetStats();
     arena = null;
     worldRenderer = null;
@@ -1352,6 +1485,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     applyDamageToBot,
     fireRayShot,
     fireWeapon,
+    getActiveProjectiles: () => activeProjectiles.slice(),
     resetStats,
     getStats: () => ({ ...stats }),
     getPrefilterSavingsPct: () => {
@@ -1361,6 +1495,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     setArena: (nextArena) => {
       arena = nextArena;
       tileHpMap.clear();
+      activeProjectiles.length = 0;
+      worldRenderer?.setMortarProjectiles?.(activeProjectiles);
     },
     P1_BASIS_WEAPONS,
     P1_AVAILABLE_WEAPONS,

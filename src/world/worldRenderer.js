@@ -11,6 +11,7 @@ import {
   CHASSIS_STATS,
   COLORBLIND_PALETTES,
   GRAPHICS_PRESETS,
+  MORTAR_BALLISTICS_CONFIG,
   PERF_CONFIG,
   USER_SETTINGS_DEFAULTS,
   WRECK_DECAY_CONFIG,
@@ -236,6 +237,7 @@ export function createWorldRenderer({
   let activeWrecksRef = [];
   let activeDomesRef = [];
   let activeTowCablesRef = [];
+  let activeMortarProjectilesRef = [];
   let activeSlotTeam = 'TEAM_BLUE';
   let activeBotId = '';
   let renderStats = {
@@ -1306,6 +1308,10 @@ export function createWorldRenderer({
     activeSlotTeam = localTeam;
   }
 
+  function setMortarProjectiles(projectiles = []) {
+    activeMortarProjectilesRef = Array.isArray(projectiles) ? projectiles : [];
+  }
+
   function triggerDomeImpact(domeId, hitPoint) {
     const dGroup = domeVisuals.get(domeId);
     if (dGroup) triggerDomeImpactSpark(dGroup, hitPoint);
@@ -1788,6 +1794,18 @@ export function createWorldRenderer({
       glowPool.beacons.setColorAt(bIdx, _color);
       bIdx += 1;
     }
+    for (let i = 0; i < activeMortarProjectilesRef.length && bIdx < MAX_BEACON_INSTANCES; i += 1) {
+      const mp = activeMortarProjectilesRef[i];
+      if (!mp || !(mp.visibleArc ?? mp.weaponDef?.visibleArc)) continue;
+      _pos.set(mp.x, mp.y, mp.z);
+      _quat.identity();
+      _scale.set(0.26, 0.26, 0.26);
+      _m4.compose(_pos, _quat, _scale);
+      glowPool.beacons.setMatrixAt(bIdx, _m4);
+      _color.set(mp.color ?? '#FF9100');
+      glowPool.beacons.setColorAt(bIdx, _color);
+      bIdx += 1;
+    }
     glowPool.beacons.count = bIdx;
     glowPool.beacons.instanceMatrix.needsUpdate = true;
     if (glowPool.beacons.instanceColor) glowPool.beacons.instanceColor.needsUpdate = true;
@@ -2126,6 +2144,25 @@ export function createWorldRenderer({
         }
       }
 
+      // Active Mortar Impact Target Rings (reuse existing AIR_EVENTS ring pool; fallback = omit if pool absent)
+      for (let i = 0; i < activeMortarProjectilesRef.length && emIdx < 64; i += 1) {
+        const mp = activeMortarProjectilesRef[i];
+        if (!mp || !(mp.impactMarker ?? mp.weaponDef?.impactMarker) || !mp.impactPos) continue;
+        const remaining = Math.max(0, (mp.flightTime ?? 0) - (mp.elapsed ?? 0));
+        const warnSec = mp.impactWarnSec ?? mp.weaponDef?.impactWarnSec ?? MORTAR_BALLISTICS_CONFIG.impactWarnSec;
+        const inWarn = remaining <= warnSec;
+        const pulse = inWarn ? (0.78 + Math.sin(timeAccum * 18) * 0.22) : 1.0;
+        const r = Math.max(0.5, mp.splashRadius ?? 3.0) * pulse;
+        _pos.set(mp.impactPos.x, (mp.impactPos.y ?? 0) + 0.07, mp.impactPos.z);
+        _quat.identity();
+        _scale.set(r, 1, r);
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+        _color.set(inWarn ? '#FF1744' : (mp.color ?? '#FF9100'));
+        glowPool.eventMarkers.setColorAt(emIdx, _color);
+        emIdx += 1;
+      }
+
       glowPool.eventMarkers.count = emIdx;
       glowPool.eventMarkers.instanceMatrix.needsUpdate = true;
       if (glowPool.eventMarkers.instanceColor) glowPool.eventMarkers.instanceColor.needsUpdate = true;
@@ -2384,6 +2421,34 @@ export function createWorldRenderer({
         glowPool.tracers.setColorAt(tIdx, _color);
         tIdx += 1;
       }
+    }
+    for (let i = 0; i < activeMortarProjectilesRef.length && tIdx < MAX_TRACER_INSTANCES; i += 1) {
+      const mp = activeMortarProjectilesRef[i];
+      if (!mp || !(mp.visibleArc ?? mp.weaponDef?.visibleArc)) continue;
+      const curVx = (mp.vx ?? 0) + (mp.windVx ?? 0);
+      const curVy = (mp.vy ?? 0) - (mp.gravity ?? MORTAR_BALLISTICS_CONFIG.gravity) * (mp.elapsed ?? 0);
+      const curVz = (mp.vz ?? 0) + (mp.windVz ?? 0);
+      const tailDt = Math.min(0.15, mp.elapsed ?? 0);
+      const tx = tailDt > 0 ? mp.x - curVx * tailDt : (mp.prevX ?? mp.x);
+      const ty = tailDt > 0 ? Math.max(0, mp.y - curVy * tailDt) : (mp.prevY ?? mp.y);
+      const tz = tailDt > 0 ? mp.z - curVz * tailDt : (mp.prevZ ?? mp.z);
+      _pos.set(tx, ty, tz);
+      _pos2.set(mp.x, mp.y, mp.z);
+      const len = Math.max(0.25, _pos.distanceTo(_pos2));
+      _dir.subVectors(_pos2, _pos);
+      if (_dir.lengthSq() > 1e-6) {
+        _dir.normalize();
+      } else {
+        _dir.set(0, 1, 0);
+      }
+      _pos.add(_pos2).multiplyScalar(0.5);
+      _quat.setFromUnitVectors(_zAxis, _dir);
+      _scale.set(0.65, 0.65, len);
+      _m4.compose(_pos, _quat, _scale);
+      glowPool.tracers.setMatrixAt(tIdx, _m4);
+      _color.set(mp.color ?? '#FF9100');
+      glowPool.tracers.setColorAt(tIdx, _color);
+      tIdx += 1;
     }
     glowPool.tracers.count = tIdx;
     glowPool.tracers.instanceMatrix.needsUpdate = true;
@@ -2862,6 +2927,7 @@ export function createWorldRenderer({
     muzzleFlashes.length = 0;
     explosionFlashes.length = 0;
     smokeParticles.fill(null);
+    activeMortarProjectilesRef = [];
     renderer?.dispose?.();
     renderer = null;
     scene = null;
@@ -2887,6 +2953,7 @@ export function createWorldRenderer({
     isTopDownMode: () => topDownMode,
     setCameraTransform,
     setSceneEntities,
+    setMortarProjectiles,
     setGraphicsOptions,
     clampWallDecal,
     spawnDecal,

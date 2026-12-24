@@ -2134,3 +2134,11 @@ export const OVERCHARGED_CAPACITOR_CONFIG = Object.freeze({
   lockoutSec: 1.5,
 });
 
+export const MORTAR_BALLISTICS_CONFIG = Object.freeze({
+  gravity: 9.8,
+  windDriftDefault: 0.25,
+  impactWarnSec: 0.5,
+  minFlightSecDefault: 0.8,
+  arcPeakClamp: 20.0,
+});
+

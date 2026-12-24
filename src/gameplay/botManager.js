@@ -8,6 +8,7 @@ import {
   ARENA_SCALING,
   CHASSIS_STATS,
   ENV_REFLEX_MODES,
+  MORTAR_BALLISTICS_CONFIG,
   PERF_CONFIG,
   TRAINING_POWER_MATCH_BAND,
   VOICE_PACKS_PRESETS,
@@ -293,7 +294,11 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
       nearestEnemyId: nearestEnemy?.id ?? null,
       nearestEnemyDist,
       nearestEnemyX: nearestEnemy?.x,
+      nearestEnemyY: nearestEnemy?.y ?? 0,
       nearestEnemyZ: nearestEnemy?.z,
+      nearestEnemyVx: nearestEnemy?.vel?.x ?? nearestEnemy?.vx ?? 0,
+      nearestEnemyVy: nearestEnemy?.vel?.y ?? nearestEnemy?.vy ?? 0,
+      nearestEnemyVz: nearestEnemy?.vel?.z ?? nearestEnemy?.vz ?? 0,
       nearestAlly: nearestAlly ? { id: nearestAlly.id, x: nearestAlly.x, z: nearestAlly.z, dist: nearestAllyDist } : null,
       nearestHurtAlly: nearestHurtAlly ? { id: nearestHurtAlly.id, x: nearestHurtAlly.x, z: nearestHurtAlly.z, dist: nearestHurtAllyDist } : null,
       nearestLowAmmoAlly: nearestLowAmmoAlly ? { id: nearestLowAmmoAlly.id, x: nearestLowAmmoAlly.x, z: nearestLowAmmoAlly.z, dist: nearestLowAmmoAllyDist } : null,
@@ -654,6 +659,31 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     return { hold: true, speedMult, goal: null };
   }
 
+  function computeLeadTargetPos(bot, target, weaponDef) {
+    if (!bot || !target) return null;
+    const tx = target.x ?? target.pos?.x ?? 0;
+    const ty = target.y ?? target.pos?.y ?? 0;
+    const tz = target.z ?? target.pos?.z ?? 0;
+    if (!weaponDef?.leadTarget) {
+      return { x: tx, y: ty, z: tz };
+    }
+    const isDeployed = Boolean(bot.deployed || bot.stance === 'HALTEN');
+    const baseSpeed = weaponDef.projectile?.speed || 18;
+    const speedMult = (isDeployed && weaponDef.deploy?.speedMultiplier) ? weaponDef.deploy.speedMultiplier : 1.0;
+    const effSpeed = Math.max(0.1, baseSpeed * speedMult);
+    const dist = Math.hypot(tx - (bot.x ?? 0), tz - (bot.z ?? 0));
+    const minFlight = weaponDef.minFlightSec ?? MORTAR_BALLISTICS_CONFIG.minFlightSecDefault;
+    const flightTime = Math.max(minFlight, dist / effSpeed);
+    const vx = target.vel?.x ?? target.vx ?? 0;
+    const vy = target.vel?.y ?? target.vy ?? 0;
+    const vz = target.vel?.z ?? target.vz ?? 0;
+    return {
+      x: tx + vx * flightTime,
+      y: Math.max(0, ty + vy * flightTime),
+      z: tz + vz * flightTime,
+    };
+  }
+
   function evaluateGroupSync(groupBots, allBots, ctx) {
     for (const bot of groupBots) {
       if (bot.hp <= 0 || bot.isPlayerControlled) continue;
@@ -724,6 +754,24 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
         intent.canFire = false;
       } else {
         intent.holdFire = false;
+      }
+      if (activeWDef?.leadTarget && sensorCtx.nearestEnemyX !== undefined && sensorCtx.nearestEnemyZ !== undefined) {
+        const leadPos = computeLeadTargetPos(
+          bot,
+          {
+            x: sensorCtx.nearestEnemyX,
+            y: sensorCtx.nearestEnemyY ?? 0,
+            z: sensorCtx.nearestEnemyZ,
+            vx: sensorCtx.nearestEnemyVx ?? 0,
+            vy: sensorCtx.nearestEnemyVy ?? 0,
+            vz: sensorCtx.nearestEnemyVz ?? 0,
+          },
+          activeWDef,
+        );
+        intent.leadTargetPos = leadPos;
+        bot.leadTargetPos = leadPos;
+      } else {
+        bot.leadTargetPos = null;
       }
       intent.aimDelay = getWeaponAimDelay(bot.activeWeaponId);
       bot.aimDelay = intent.aimDelay;
@@ -993,6 +1041,7 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     isSlotDisconnected: (slotId) => disconnectedSlots.has(slotId),
     notifyLowWallFlattened,
     enforceUnitSpacing,
+    computeLeadTargetPos,
     getClusters: () => clusters.slice(),
     getClusterLinks: () => clusterLinks.slice(),
     getIntent: (botId) => lastIntents.get(botId) ?? null,
