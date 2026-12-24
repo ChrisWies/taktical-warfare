@@ -224,6 +224,34 @@ function createWedgeGeometry(width, height, depth, topSlope = 0.65, bevel = 0.03
   return geo;
 }
 
+/**
+ * Creates a V-shaped tapered torso/armor block (wider at top, narrower at bottom waist)
+ * via ExtrudeGeometry with chamfered bevels.
+ */
+function createTaperedVBoxGeometry(topW, bottomW, height, depth, bevel = 0.028) {
+  const b = Math.min(bevel, Math.min(topW, bottomW, height, depth) * 0.25);
+  const htw = Math.max(0.01, topW * 0.5 - b);
+  const hbw = Math.max(0.01, bottomW * 0.5 - b);
+  const hh = Math.max(0.01, height * 0.5 - b);
+  const shape = new THREE.Shape();
+  shape.moveTo(-hbw, -hh);
+  shape.lineTo(hbw, -hh);
+  shape.lineTo(htw, hh);
+  shape.lineTo(-htw, hh);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, depth - b * 2),
+    bevelEnabled: true,
+    bevelThickness: b,
+    bevelSize: b,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.center();
+  return geo;
+}
+
 export function resolveTeamAccentColor(teamId, palette = COLORBLIND_PALETTES.STANDARD) {
   const pal = palette ?? COLORBLIND_PALETTES.STANDARD;
   const isStandardPal = !palette
@@ -404,32 +432,276 @@ function addPart(parent, geo, mat, rootGroup, {
   return mesh;
 }
 
+/**
+ * Multi-part tactical weapon builder (receiver, barrel + shroud/muzzle, magazine, optic/sight, stock).
+ */
 function buildWeaponMesh(type, rootGroup, mats, showContours) {
   const weaponGroup = new THREE.Group();
   weaponGroup.name = `weapon_${type}`;
 
   if (type === 'SMG') {
-    addPart(weaponGroup, createChamferedBoxGeometry(0.11, 0.14, 0.42, 0.015), mats.weaponMat, rootGroup, {
-      pos: [0, 0, -0.14], outline: true, showContours,
+    // Upper receiver & lower frame
+    addPart(weaponGroup, createChamferedBoxGeometry(0.095, 0.11, 0.34, 0.014), mats.weaponMat, rootGroup, {
+      pos: [0, 0.01, -0.14], outline: true, showContours,
     });
-    addPart(weaponGroup, new THREE.CylinderGeometry(0.025, 0.025, 0.22, 6), mats.weaponMat, rootGroup, {
-      pos: [0, 0.02, -0.42], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    // Handguard shroud + barrel + muzzle tip
+    addPart(weaponGroup, createChamferedBoxGeometry(0.07, 0.075, 0.18, 0.01), mats.frameMat, rootGroup, {
+      pos: [0, 0.015, -0.34], showContours,
     });
-    addPart(weaponGroup, new THREE.BoxGeometry(0.06, 0.16, 0.08), mats.frameMat, rootGroup, {
-      pos: [0, -0.12, -0.16], contour: false,
+    addPart(weaponGroup, new THREE.CylinderGeometry(0.02, 0.022, 0.18, 6), mats.weaponMat, rootGroup, {
+      pos: [0, 0.015, -0.47], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
     });
-  } else if (type === 'BURST_RIFLE') {
-    addPart(weaponGroup, createChamferedBoxGeometry(0.1, 0.14, 0.68, 0.015), mats.weaponMat, rootGroup, {
-      pos: [0, 0, -0.26], outline: true, showContours,
+    // Compact top reflex optic + glowing lens
+    addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.045, 0.10, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, 0.08, -0.14], contour: false,
     });
-    addPart(weaponGroup, new THREE.CylinderGeometry(0.026, 0.03, 0.34, 6), mats.weaponMat, rootGroup, {
-      pos: [0, 0.02, -0.72], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    addPart(weaponGroup, new THREE.BoxGeometry(0.03, 0.022, 0.02), mats.visorMat, rootGroup, {
+      pos: [0, 0.082, -0.195], contour: false,
     });
-    addPart(weaponGroup, new THREE.BoxGeometry(0.06, 0.06, 0.24), mats.frameMat, rootGroup, {
-      pos: [0, 0.1, -0.24], contour: false,
+    // Angled magazine & pistol grip
+    addPart(weaponGroup, createChamferedBoxGeometry(0.045, 0.17, 0.065, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, -0.10, -0.22], rot: [-0.18, 0, 0], contour: false,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.10, 0.06, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, -0.07, -0.04], rot: [0.22, 0, 0], contour: false,
+    });
+  } else if (type === 'BURST_RIFLE' || type === 'HEAVY_RIFLE') {
+    const scale = type === 'HEAVY_RIFLE' ? 1.15 : 1.0;
+    weaponGroup.scale.setScalar(scale);
+    // Buttstock + main receiver
+    addPart(weaponGroup, createChamferedBoxGeometry(0.075, 0.11, 0.18, 0.012), mats.frameMat, rootGroup, {
+      pos: [0, -0.01, 0.06], showContours,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.09, 0.12, 0.42, 0.015), mats.weaponMat, rootGroup, {
+      pos: [0, 0.01, -0.20], outline: true, showContours,
+    });
+    // Slotted forend handguard + long barrel + muzzle brake
+    addPart(weaponGroup, createChamferedBoxGeometry(0.078, 0.09, 0.28, 0.012), mats.frameMat, rootGroup, {
+      pos: [0, 0.015, -0.50], showContours,
+    });
+    addPart(weaponGroup, new THREE.CylinderGeometry(0.022, 0.026, 0.28, 6), mats.weaponMat, rootGroup, {
+      pos: [0, 0.02, -0.74], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.055, 0.055, 0.08, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, 0.02, -0.88], contour: false,
+    });
+    // Top rail & tactical optic scope
+    addPart(weaponGroup, createChamferedBoxGeometry(0.048, 0.055, 0.20, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, 0.095, -0.22], contour: false,
+    });
+    addPart(weaponGroup, new THREE.CylinderGeometry(0.022, 0.022, 0.03, 6), mats.visorMat, rootGroup, {
+      pos: [0, 0.095, -0.325], rot: [Math.PI / 2, 0, 0], contour: false,
+    });
+    // Curved/angled magazine & pistol grip
+    addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.18, 0.08, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, -0.11, -0.28], rot: [-0.22, 0, 0], contour: false,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.11, 0.06, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, -0.07, -0.06], rot: [0.24, 0, 0], contour: false,
+    });
+  } else if (type === 'SNIPER_RIFLE') {
+    // Stock + long precision receiver
+    addPart(weaponGroup, createChamferedBoxGeometry(0.07, 0.11, 0.22, 0.012), mats.frameMat, rootGroup, {
+      pos: [0, -0.01, 0.08], showContours,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.085, 0.115, 0.50, 0.015), mats.weaponMat, rootGroup, {
+      pos: [0, 0.01, -0.24], outline: true, showContours,
+    });
+    // Fluted forend + long sniper barrel + heavy muzzle brake
+    addPart(weaponGroup, createChamferedBoxGeometry(0.072, 0.078, 0.30, 0.01), mats.frameMat, rootGroup, {
+      pos: [0, 0.01, -0.58], showContours,
+    });
+    addPart(weaponGroup, new THREE.CylinderGeometry(0.02, 0.024, 0.62, 6), mats.weaponMat, rootGroup, {
+      pos: [0, 0.02, -0.98], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.065, 0.055, 0.10, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, 0.02, -1.29], contour: false,
+    });
+    // Long optical scope + scope rings + glowing objective lens
+    addPart(weaponGroup, new THREE.CylinderGeometry(0.03, 0.028, 0.34, 8), mats.weaponMat, rootGroup, {
+      pos: [0, 0.11, -0.26], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    });
+    addPart(weaponGroup, new THREE.CylinderGeometry(0.024, 0.024, 0.03, 8), mats.visorMat, rootGroup, {
+      pos: [0, 0.11, -0.435], rot: [Math.PI / 2, 0, 0], contour: false,
+    });
+    // Magazine + folded bipod + grip
+    addPart(weaponGroup, createChamferedBoxGeometry(0.045, 0.14, 0.09, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, -0.09, -0.32], rot: [-0.12, 0, 0], contour: false,
+    });
+    addPart(weaponGroup, createChamferedBoxGeometry(0.045, 0.10, 0.06, 0.008), mats.frameMat, rootGroup, {
+      pos: [0, -0.07, -0.06], rot: [0.22, 0, 0], contour: false,
     });
   }
   return weaponGroup;
+}
+
+/**
+ * Rounded/beveled tactical helmet with recessed dark visor housing, glowing visor slit,
+ * armored brow ridge, cheek guards, and optional antennae/ear-pods.
+ */
+function buildTacticalHelmet(headPivot, root, mats, showContours, {
+  width = 0.26,
+  height = 0.22,
+  depth = 0.30,
+  visorW = 0.20,
+  visorH = 0.055,
+  antenna = false,
+  monocle = false,
+  earPods = true,
+} = {}) {
+  // Main sloped helmet dome (compact height, rounded/beveled profile)
+  addPart(headPivot, createWedgeGeometry(width, height, depth, 0.62, 0.032), mats.armorHighlightMat, root, {
+    pos: [0, height * 0.48, 0.01], outline: true, showContours,
+  });
+  // Armored brow/crown crest plate
+  addPart(headPivot, createWedgeGeometry(width * 0.78, height * 0.32, depth * 0.78, 0.55, 0.02), mats.armorMat, root, {
+    pos: [0, height * 0.86, 0.02], showContours,
+  });
+  // Chin / jaw guard
+  addPart(headPivot, createChamferedBoxGeometry(width * 0.76, height * 0.32, depth * 0.58, 0.02), mats.armorMat, root, {
+    pos: [0, height * 0.18, -depth * 0.14], showContours,
+  });
+  // Recessed dark visor housing frame
+  addPart(headPivot, createChamferedBoxGeometry(visorW + 0.04, visorH + 0.03, 0.05, 0.01), mats.frameMat, root, {
+    pos: [0, height * 0.50, -depth * 0.44], contour: false,
+  });
+  if (monocle) {
+    addPart(headPivot, new THREE.CylinderGeometry(visorH * 0.75, visorH * 0.75, 0.05, 8), mats.visorMat, root, {
+      pos: [visorW * 0.25, height * 0.50, -depth * 0.46], rot: [Math.PI / 2, 0, 0], contour: false,
+    });
+    addPart(headPivot, new THREE.BoxGeometry(visorW * 0.45, visorH * 0.45, 0.04), mats.visorMat, root, {
+      pos: [-visorW * 0.15, height * 0.50, -depth * 0.46], contour: false,
+    });
+  } else {
+    addPart(headPivot, new THREE.BoxGeometry(visorW, visorH, 0.04), mats.visorMat, root, {
+      pos: [0, height * 0.50, -depth * 0.465], contour: false,
+    });
+  }
+  if (earPods) {
+    for (const side of [-1, 1]) {
+      addPart(headPivot, new THREE.CylinderGeometry(height * 0.22, height * 0.22, 0.05, 8), mats.frameMat, root, {
+        pos: [side * (width * 0.50), height * 0.46, 0.01], rot: [0, 0, Math.PI / 2], contour: false,
+      });
+    }
+  }
+  if (antenna) {
+    addPart(headPivot, new THREE.CylinderGeometry(0.01, 0.016, 0.28, 6), mats.frameMat, root, {
+      pos: [width * 0.42, height * 1.15, 0.08], contour: false,
+    });
+    addPart(headPivot, new THREE.SphereGeometry(0.02, 6, 6), mats.visorMat, root, {
+      pos: [width * 0.42, height * 1.30, 0.08], contour: false,
+    });
+  }
+}
+
+/**
+ * Visible armored mech hand (wrist cuff, gauntlet backplate, thumb & curled fingers)
+ * mounted at the end of a forearm.
+ */
+function buildArmoredHand(parent, root, mats, showContours, {
+  pos = [0, 0, 0],
+  rot = [0, 0, 0],
+  scale = 1.0,
+  side = 1,
+} = {}) {
+  const hand = createPivotGroup('armoredHand', pos[0], pos[1], pos[2]);
+  hand.rotation.set(rot[0], rot[1], rot[2]);
+  hand.scale.setScalar(scale);
+  parent.add(hand);
+
+  addJointBall(hand, 0.038, [0, 0.02, 0], root);
+  // Gauntlet backplate / palm
+  addPart(hand, createChamferedBoxGeometry(0.085, 0.075, 0.095, 0.012), mats.armorHighlightMat, root, {
+    pos: [0, -0.02, -0.01], showContours,
+  });
+  // Curled fingers block gripping weapon/fist
+  addPart(hand, createChamferedBoxGeometry(0.075, 0.055, 0.06, 0.01), mats.frameMat, root, {
+    pos: [0, -0.065, -0.03], rot: [0.45, 0, 0], contour: false,
+  });
+  // Thumb
+  addPart(hand, createChamferedBoxGeometry(0.03, 0.045, 0.05, 0.008), mats.armorMat, root, {
+    pos: [-side * 0.045, -0.03, -0.04], rot: [0.3, 0, side * 0.3], contour: false,
+  });
+  return hand;
+}
+
+/**
+ * Multi-layered beveled shoulder pauldron (inner cap + angled outer flare + team accent strip).
+ */
+function buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+  side = 1,
+  w = 0.16,
+  h = 0.15,
+  d = 0.22,
+  offset = [0.02, 0.04, 0],
+} = {}) {
+  // Inner shoulder cap
+  addPart(armPivot, createChamferedBoxGeometry(w * 0.88, h * 0.78, d * 0.88, 0.02), mats.frameMat, root, {
+    pos: [offset[0], offset[1] - 0.02, offset[2]], showContours,
+  });
+  // Outer angled beveled pauldron plate
+  addPart(armPivot, createWedgeGeometry(w, h, d, 0.64, 0.025), mats.armorHighlightMat, root, {
+    pos: [offset[0] + side * 0.02, offset[1] + 0.02, offset[2]],
+    rot: [0, 0, side * -0.18],
+    outline: true,
+    showContours,
+  });
+  // Narrow team accent strip along outer edge
+  addPart(armPivot, new THREE.BoxGeometry(0.032, 0.042, d * 0.78), mats.accentMat, root, {
+    pos: [offset[0] + side * (w * 0.54), offset[1] + 0.03, offset[2]],
+    rot: [0, 0, side * -0.18],
+    contour: false,
+  });
+}
+
+/**
+ * Muscular/armored humanoid leg: hip joint, layered thigh + outer thigh plate, knee guard,
+ * armored shin + shin guard, and wide splayed mech boot.
+ */
+function buildHumanoidLeg(legPivot, root, mats, showContours, {
+  side = 1,
+  thighW = 0.16,
+  thighH = 0.30,
+  thighD = 0.18,
+  shinW = 0.14,
+  shinH = 0.30,
+  shinD = 0.16,
+  bootW = 0.19,
+  bootH = 0.10,
+  bootD = 0.28,
+} = {}) {
+  const hipR = thighW * 0.44;
+  addJointBall(legPivot, hipR, [0, 0, 0], root);
+  // Thigh
+  addPart(legPivot, createChamferedBoxGeometry(thighW, thighH, thighD, 0.022), mats.armorMat, root, {
+    pos: [0, -thighH * 0.52, 0], outline: true, showContours,
+  });
+  // Outer layered thigh armor plate
+  addPart(legPivot, createChamferedBoxGeometry(thighW * 0.34, thighH * 0.76, thighD * 0.82, 0.015), mats.armorHighlightMat, root, {
+    pos: [side * (thighW * 0.50), -thighH * 0.50, 0], showContours,
+  });
+  // Knee joint + angled knee guard
+  const kneeY = -thighH - 0.02;
+  addJointCylinder(legPivot, hipR * 0.86, thighW * 0.95, [0, kneeY, 0], root);
+  addPart(legPivot, createWedgeGeometry(shinW * 0.92, thighH * 0.34, shinD * 0.45, 0.65, 0.015), mats.armorHighlightMat, root, {
+    pos: [0, kneeY, -shinD * 0.45], showContours,
+  });
+  // Shin + front shin guard
+  const shinY = kneeY - shinH * 0.52;
+  addPart(legPivot, createChamferedBoxGeometry(shinW, shinH, shinD, 0.02), mats.frameMat, root, {
+    pos: [0, shinY, 0.01], outline: true, showContours,
+  });
+  addPart(legPivot, createChamferedBoxGeometry(shinW * 0.86, shinH * 0.80, shinD * 0.36, 0.015), mats.armorMat, root, {
+    pos: [0, shinY, -shinD * 0.42], showContours,
+  });
+  // Wide mech boot (sole + sloped armored toe)
+  const bootY = kneeY - shinH - bootH * 0.32;
+  addPart(legPivot, createChamferedBoxGeometry(bootW, bootH * 0.65, bootD, 0.018), mats.frameMat, root, {
+    pos: [0, bootY - bootH * 0.2, -0.04], outline: true, showContours,
+  });
+  addPart(legPivot, createWedgeGeometry(bootW * 0.92, bootH * 0.72, bootD * 0.72, 0.55, 0.018), mats.armorMat, root, {
+    pos: [0, bootY + bootH * 0.12, -0.07], showContours,
+  });
 }
 
 /**
@@ -441,82 +713,77 @@ function buildScoutUnit(mats, showContours) {
   const { pivots } = root.userData;
 
   pivots.bodyPivot.position.set(0, 0.68, 0);
-  pivots.bodyPivot.rotation.x = -0.10; // forward recon lean
+  pivots.bodyPivot.rotation.x = -0.08; // forward recon lean
   root.add(pivots.bodyPivot);
 
-  // Pelvis & sleek beveled steel chest
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.36, 0.14, 0.24, 0.02), mats.frameMat, root, {
-    pos: [0, 0.06, 0], showContours,
+  // Compact pelvis & V-shaped tapered torso
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.32, 0.13, 0.22, 0.02), mats.frameMat, root, {
+    pos: [0, 0.05, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.42, 0.44, 0.28, 0.03), mats.armorMat, root, {
-    pos: [0, 0.34, 0], outline: true, showContours,
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.44, 0.28, 0.38, 0.25, 0.025), mats.armorMat, root, {
+    pos: [0, 0.31, 0], outline: true, showContours,
   });
-  // Emissive chest core
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.14, 0.08, 0.05), mats.coreMat, root, {
-    pos: [0, 0.38, -0.14], contour: false,
+  // Layered angled chest armor plates + glowing core
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.18, 0.18, 0.09, 0.60, 0.015), mats.armorHighlightMat, root, {
+      pos: [side * 0.11, 0.38, -0.13], rot: [0, side * 0.15, 0], showContours,
+    });
+  }
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.045, 0.045, 0.05, 6), mats.coreMat, root, {
+    pos: [0, 0.37, -0.14], rot: [Math.PI / 2, 0, 0], contour: false,
   });
-  // Recon backpack
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.26, 0.32, 0.14, 0.02), mats.frameMat, root, {
-    pos: [0, 0.36, 0.19], outline: true, showContours,
+  // Recon backpack + dual antennae
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.24, 0.28, 0.13, 0.02), mats.frameMat, root, {
+    pos: [0, 0.34, 0.17], outline: true, showContours,
   });
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.008, 0.012, 0.24, 5), mats.frameMat, root, {
+      pos: [side * 0.09, 0.56, 0.18], contour: false,
+    });
+  }
 
-  // Head pivot + narrow angled helmet + wide visor + antenna
-  pivots.headPivot.position.set(0, 0.62, -0.02);
+  // Compact beveled tactical helmet
+  pivots.headPivot.position.set(0, 0.52, -0.02);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.24, 0.24, 0.30, 0.72, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.12, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.22, 0.065, 0.05), mats.visorMat, root, {
-    pos: [0, 0.13, -0.14], contour: false,
-  });
-  // Radio antenna
-  addPart(pivots.headPivot, new THREE.CylinderGeometry(0.012, 0.018, 0.34, 6), mats.frameMat, root, {
-    pos: [0.09, 0.34, 0.08], contour: false,
-  });
-  addPart(pivots.headPivot, new THREE.SphereGeometry(0.022, 6, 6), mats.visorMat, root, {
-    pos: [0.09, 0.52, 0.08], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.24, height: 0.20, depth: 0.27, visorW: 0.18, visorH: 0.05, antenna: true, earPods: true,
   });
 
-  // Thin fast-moving legs with hip & knee joints
+  // Agile armored legs + wide mech boots
   for (const [side, key] of [[-1, 'leftLegPivot'], [1, 'rightLegPivot']]) {
     const legPivot = pivots[key];
     legPivot.position.set(side * 0.13, 0.66, 0);
     root.add(legPivot);
-    addJointBall(legPivot, 0.065, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.13, 0.30, 0.15, 0.02), mats.armorMat, root, {
-      pos: [0, -0.17, 0], outline: true, showContours,
-    });
-    addJointBall(legPivot, 0.06, [0, -0.33, 0.01], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.11, 0.30, 0.13, 0.015), mats.frameMat, root, {
-      pos: [0, -0.49, 0.02], outline: true, showContours,
-    });
-    addPart(legPivot, createChamferedBoxGeometry(0.14, 0.08, 0.22, 0.015), mats.armorMat, root, {
-      pos: [0, -0.62, -0.04], outline: true, showContours,
+    buildHumanoidLeg(legPivot, root, mats, showContours, {
+      side,
+      thighW: 0.14, thighH: 0.29, thighD: 0.16,
+      shinW: 0.12, shinH: 0.29, shinD: 0.14,
+      bootW: 0.17, bootH: 0.09, bootD: 0.25,
     });
   }
 
-  // Arms + shoulder/elbow joints + compact pauldrons with narrow team accent strip + SMG
+  // Arms + multi-layer pauldrons + visible armored hands + multi-part SMG
   for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
     const armPivot = pivots[key];
-    armPivot.position.set(side * 0.27, 0.50, 0);
+    armPivot.position.set(side * 0.27, 0.45, 0);
     pivots.bodyPivot.add(armPivot);
-    addJointBall(armPivot, 0.065, [0, 0, 0], root);
-    addPart(armPivot, createChamferedBoxGeometry(0.14, 0.12, 0.20, 0.03), mats.armorHighlightMat, root, {
-      pos: [side * 0.02, 0.02, 0], outline: true, showContours,
+    addJointBall(armPivot, 0.06, [0, 0, 0], root);
+    buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+      side, w: 0.14, h: 0.12, d: 0.19, offset: [side * 0.02, 0.03, 0],
     });
-    addPart(armPivot, new THREE.BoxGeometry(0.035, 0.045, 0.16), mats.accentMat, root, {
-      pos: [side * 0.085, 0.04, 0], contour: false,
+    addPart(armPivot, createChamferedBoxGeometry(0.10, 0.17, 0.105, 0.015), mats.armorMat, root, {
+      pos: [side * 0.01, -0.10, -0.01], rot: [0.24, 0, 0], showContours,
     });
-    addPart(armPivot, createChamferedBoxGeometry(0.10, 0.18, 0.11, 0.015), mats.armorMat, root, {
-      pos: [side * 0.01, -0.11, -0.01], rot: [0.22, 0, 0], showContours,
+    addJointBall(armPivot, 0.048, [side * 0.01, -0.19, -0.04], root);
+    addPart(armPivot, createChamferedBoxGeometry(0.095, 0.18, 0.10, 0.015), mats.armorMat, root, {
+      pos: [side * 0.01, -0.26, -0.09], rot: [0.58, side * -0.15, 0], showContours,
     });
-    addJointBall(armPivot, 0.052, [side * 0.01, -0.20, -0.03], root);
-    addPart(armPivot, createChamferedBoxGeometry(0.095, 0.19, 0.105, 0.015), mats.armorMat, root, {
-      pos: [side * 0.01, -0.28, -0.07], rot: [0.52, 0, 0], showContours,
+    buildArmoredHand(armPivot, root, mats, showContours, {
+      pos: [side * 0.01, -0.32, -0.16], rot: [0.58, side * -0.15, 0], scale: 0.92, side,
     });
   }
 
-  pivots.barrelPivot.position.set(0.02, -0.30, -0.16);
+  pivots.barrelPivot.position.set(0.01, -0.32, -0.17);
   pivots.rightArmPivot.add(pivots.barrelPivot);
   pivots.barrelPivot.add(buildWeaponMesh('SMG', root, mats, showContours));
 
@@ -524,8 +791,8 @@ function buildScoutUnit(mats, showContours) {
 }
 
 /**
- * 2. HUNTER: Balanced medium-armored tactical soldier, angular helmet with prominent visor,
- * neutral steel armor with glowing chest core, narrow shoulder stripes, joints, long BURST_RIFLE.
+ * 2. HUNTER: Balanced medium-armored tactical soldier, beveled tactical helmet with recessed visor,
+ * broad V-shaped multi-layer chest armor, armored hands gripping multi-part BURST_RIFLE, mech boots.
  */
 function buildHunterUnit(mats, showContours) {
   const root = createBaseUnitGroup('hunter', mats);
@@ -534,77 +801,72 @@ function buildHunterUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.72, 0);
   root.add(pivots.bodyPivot);
 
-  // Pelvis & armored torso
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.44, 0.16, 0.28, 0.02), mats.frameMat, root, {
+  // Pelvis & V-shaped tapered armored torso
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.38, 0.15, 0.26, 0.02), mats.frameMat, root, {
     pos: [0, 0.06, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.54, 0.54, 0.34, 0.03), mats.armorMat, root, {
-    pos: [0, 0.38, 0], outline: true, showContours,
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.56, 0.36, 0.44, 0.30, 0.03), mats.armorMat, root, {
+    pos: [0, 0.34, 0], outline: true, showContours,
   });
-  // Steel chest plates + central emissive core
+  // Overlapping angled chest armor plates + central emissive core
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.20, 0.24, 0.08, 0.02), mats.armorHighlightMat, root, {
-      pos: [side * 0.13, 0.44, -0.18], showContours,
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.22, 0.22, 0.10, 0.58, 0.02), mats.armorHighlightMat, root, {
+      pos: [side * 0.14, 0.41, -0.15], rot: [0, side * 0.14, 0], showContours,
     });
   }
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.065, 0.065, 0.05, 6), mats.coreMat, root, {
-    pos: [0, 0.44, -0.19], rot: [Math.PI / 2, 0, 0], contour: false,
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.06, 0.06, 0.05, 6), mats.coreMat, root, {
+    pos: [0, 0.41, -0.17], rot: [Math.PI / 2, 0, 0], contour: false,
+  });
+  // Collar guard + compact tactical backpack
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.32, 0.08, 0.22, 0.015), mats.frameMat, root, {
+    pos: [0, 0.57, 0.02], showContours,
+  });
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.30, 0.30, 0.14, 0.02), mats.frameMat, root, {
+    pos: [0, 0.38, 0.20], outline: true, showContours,
   });
 
-  // Angular tactical helmet
-  pivots.headPivot.position.set(0, 0.70, 0);
+  // Rounded/beveled tactical helmet
+  pivots.headPivot.position.set(0, 0.60, -0.01);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.30, 0.28, 0.34, 0.78, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.14, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.26, 0.08, 0.05), mats.visorMat, root, {
-    pos: [0, 0.15, -0.16], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.28, height: 0.22, depth: 0.31, visorW: 0.21, visorH: 0.055, antenna: true, earPods: true,
   });
 
-  // Legs with hip & knee joints and steel thigh armor plates
+  // Muscular armored legs + wide mech boots
   for (const [side, key] of [[-1, 'leftLegPivot'], [1, 'rightLegPivot']]) {
     const legPivot = pivots[key];
     legPivot.position.set(side * 0.16, 0.70, 0);
     root.add(legPivot);
-    addJointBall(legPivot, 0.08, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.18, 0.32, 0.20, 0.025), mats.armorMat, root, {
-      pos: [0, -0.17, 0], outline: true, showContours,
-    });
-    // Outer thigh plate
-    addPart(legPivot, createChamferedBoxGeometry(0.06, 0.24, 0.16, 0.015), mats.armorHighlightMat, root, {
-      pos: [side * 0.10, -0.17, 0], showContours,
-    });
-    addJointBall(legPivot, 0.072, [0, -0.34, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.15, 0.32, 0.16, 0.02), mats.frameMat, root, {
-      pos: [0, -0.51, 0], outline: true, showContours,
-    });
-    addPart(legPivot, createChamferedBoxGeometry(0.18, 0.10, 0.26, 0.02), mats.armorMat, root, {
-      pos: [0, -0.65, -0.04], outline: true, showContours,
+    buildHumanoidLeg(legPivot, root, mats, showContours, {
+      side,
+      thighW: 0.17, thighH: 0.31, thighD: 0.19,
+      shinW: 0.15, shinH: 0.30, shinD: 0.17,
+      bootW: 0.20, bootH: 0.10, bootD: 0.28,
     });
   }
 
-  // Arms + shoulder/elbow joints + steel pauldrons with narrow team stripes + BURST_RIFLE
+  // Arms + multi-layer pauldrons + visible armored hands + multi-part BURST_RIFLE
   for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
     const armPivot = pivots[key];
-    armPivot.position.set(side * 0.34, 0.56, 0);
+    armPivot.position.set(side * 0.34, 0.50, 0);
     pivots.bodyPivot.add(armPivot);
-    addJointBall(armPivot, 0.08, [0, 0, 0], root);
-    addPart(armPivot, createChamferedBoxGeometry(0.18, 0.18, 0.26, 0.03), mats.armorHighlightMat, root, {
-      pos: [side * 0.03, 0.04, 0], outline: true, showContours,
+    addJointBall(armPivot, 0.075, [0, 0, 0], root);
+    buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+      side, w: 0.18, h: 0.16, d: 0.24, offset: [side * 0.03, 0.04, 0],
     });
-    addPart(armPivot, new THREE.BoxGeometry(0.04, 0.05, 0.22), mats.accentMat, root, {
-      pos: [side * 0.115, 0.07, 0], contour: false,
+    addPart(armPivot, createChamferedBoxGeometry(0.125, 0.19, 0.125, 0.02), mats.armorMat, root, {
+      pos: [side * 0.01, -0.10, -0.02], rot: [0.35, side * -0.12, 0], showContours,
     });
-    addPart(armPivot, createChamferedBoxGeometry(0.13, 0.20, 0.13, 0.02), mats.armorMat, root, {
-      pos: [side * 0.01, -0.11, -0.02], rot: [0.35, side * -0.12, 0], showContours,
+    addJointBall(armPivot, 0.06, [side * 0.01, -0.20, -0.06], root);
+    addPart(armPivot, createChamferedBoxGeometry(0.115, 0.20, 0.12, 0.02), mats.armorMat, root, {
+      pos: [side * 0.01, -0.27, -0.12], rot: [0.68, side * -0.20, 0], showContours,
     });
-    addJointBall(armPivot, 0.062, [side * 0.01, -0.21, -0.06], root);
-    addPart(armPivot, createChamferedBoxGeometry(0.12, 0.21, 0.13, 0.02), mats.armorMat, root, {
-      pos: [side * 0.01, -0.29, -0.12], rot: [0.68, side * -0.18, 0], showContours,
+    buildArmoredHand(armPivot, root, mats, showContours, {
+      pos: [side * -0.02, -0.32, -0.20], rot: [0.68, side * -0.20, 0], scale: 1.0, side,
     });
   }
 
-  pivots.barrelPivot.position.set(-0.08, -0.26, -0.20);
+  pivots.barrelPivot.position.set(-0.04, -0.31, -0.21);
   pivots.rightArmPivot.add(pivots.barrelPivot);
   pivots.barrelPivot.add(buildWeaponMesh('BURST_RIFLE', root, mats, showContours));
 
@@ -612,8 +874,8 @@ function buildHunterUnit(mats, showContours) {
 }
 
 /**
- * 3. AEGIS: Massive heavy mech, bulky angled steel shoulder pauldrons with narrow team stripes,
- * deep chest with glowing reactor core, dark joints, SMG on right arm, curved 110° energy shield.
+ * 3. AEGIS: Heavy armored shield-tank humanoid, broad V-shaped multi-layer torso,
+ * beveled helmet with brow ridge, armored hands holding HEAVY_RIFLE & curved 110° energy shield.
  */
 function buildAegisUnit(mats, showContours) {
   const root = createBaseUnitGroup('aegis', mats);
@@ -622,79 +884,83 @@ function buildAegisUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.76, 0);
   root.add(pivots.bodyPivot);
 
-  // Heavy pelvis & deep armored chest
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.58, 0.20, 0.38, 0.03), mats.frameMat, root, {
+  // Heavy pelvis & broad V-shaped multi-layer armored chest
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.50, 0.18, 0.34, 0.025), mats.frameMat, root, {
     pos: [0, 0.08, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.76, 0.68, 0.48, 0.03), mats.armorMat, root, {
-    pos: [0, 0.48, 0], outline: true, showContours,
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.76, 0.48, 0.56, 0.40, 0.03), mats.armorMat, root, {
+    pos: [0, 0.43, 0], outline: true, showContours,
   });
-  // Glowing reactor core in chest
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8), mats.coreMat, root, {
-    pos: [0, 0.50, -0.24], rot: [Math.PI / 2, 0, 0], contour: false,
+  // Overlapping angled chest armor plates + collar + glowing reactor core
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.30, 0.28, 0.13, 0.55, 0.025), mats.armorHighlightMat, root, {
+      pos: [side * 0.19, 0.50, -0.20], rot: [0, side * 0.15, 0], showContours,
+    });
+  }
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.44, 0.10, 0.30, 0.02), mats.frameMat, root, {
+    pos: [0, 0.72, 0.02], showContours,
+  });
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.095, 0.095, 0.06, 8), mats.coreMat, root, {
+    pos: [0, 0.48, -0.23], rot: [Math.PI / 2, 0, 0], contour: false,
+  });
+  // Heavy power pack
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.44, 0.40, 0.20, 0.025), mats.frameMat, root, {
+    pos: [0, 0.46, 0.26], outline: true, showContours,
   });
 
-  // Heavy recessed armored head
-  pivots.headPivot.position.set(0, 0.84, -0.02);
+  // Heavy recessed tactical helmet
+  pivots.headPivot.position.set(0, 0.74, -0.02);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.34, 0.26, 0.34, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.12, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.28, 0.07, 0.05), mats.visorMat, root, {
-    pos: [0, 0.12, -0.17], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.32, height: 0.24, depth: 0.33, visorW: 0.24, visorH: 0.06, antenna: false, earPods: true,
   });
 
-  // Heavy armored legs with hip & knee cylinders
+  // Heavy armored legs + wide mech boots
   for (const [side, key] of [[-1, 'leftLegPivot'], [1, 'rightLegPivot']]) {
     const legPivot = pivots[key];
-    legPivot.position.set(side * 0.24, 0.76, 0);
+    legPivot.position.set(side * 0.23, 0.76, 0);
     root.add(legPivot);
-    addJointBall(legPivot, 0.105, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.24, 0.35, 0.28, 0.03), mats.armorMat, root, {
-      pos: [0, -0.19, 0], outline: true, showContours,
-    });
-    addJointCylinder(legPivot, 0.088, 0.26, [0, -0.37, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.22, 0.34, 0.24, 0.025), mats.frameMat, root, {
-      pos: [0, -0.54, 0], outline: true, showContours,
-    });
-    addPart(legPivot, createChamferedBoxGeometry(0.28, 0.12, 0.36, 0.025), mats.armorMat, root, {
-      pos: [0, -0.70, -0.04], outline: true, showContours,
+    buildHumanoidLeg(legPivot, root, mats, showContours, {
+      side,
+      thighW: 0.23, thighH: 0.34, thighD: 0.26,
+      shinW: 0.21, shinH: 0.33, shinD: 0.24,
+      bootW: 0.28, bootH: 0.12, bootD: 0.36,
     });
   }
 
-  // Massive steel shoulder pauldrons with narrow team accent stripe & arms with joints
+  // Massive multi-layer shoulder pauldrons + arms + armored hands
   for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
     const armPivot = pivots[key];
-    armPivot.position.set(side * 0.48, 0.68, 0);
+    armPivot.position.set(side * 0.46, 0.62, 0);
     pivots.bodyPivot.add(armPivot);
-    addJointBall(armPivot, 0.11, [0, 0, 0], root);
-    addPart(armPivot, createWedgeGeometry(0.32, 0.30, 0.46, 0.65, 0.03), mats.armorHighlightMat, root, {
-      pos: [side * 0.06, 0.08, 0], outline: true, showContours,
+    addJointBall(armPivot, 0.10, [0, 0, 0], root);
+    buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+      side, w: 0.28, h: 0.24, d: 0.38, offset: [side * 0.05, 0.06, 0],
     });
-    addPart(armPivot, new THREE.BoxGeometry(0.05, 0.06, 0.40), mats.accentMat, root, {
-      pos: [side * 0.22, 0.11, 0], contour: false,
+    addPart(armPivot, createChamferedBoxGeometry(0.18, 0.22, 0.19, 0.025), mats.armorMat, root, {
+      pos: [side * 0.03, -0.14, -0.02], showContours,
     });
-    addPart(armPivot, createChamferedBoxGeometry(0.20, 0.23, 0.22, 0.025), mats.armorMat, root, {
-      pos: [side * 0.04, -0.14, -0.02], showContours,
+    addJointBall(armPivot, 0.08, [side * 0.03, -0.26, -0.04], root);
+    addPart(armPivot, createChamferedBoxGeometry(0.17, 0.22, 0.18, 0.025), mats.armorMat, root, {
+      pos: [side * 0.03, -0.37, -0.08], rot: [0.35, 0, 0], showContours,
     });
-    addJointBall(armPivot, 0.085, [side * 0.04, -0.27, -0.03], root);
-    addPart(armPivot, createChamferedBoxGeometry(0.18, 0.24, 0.20, 0.025), mats.armorMat, root, {
-      pos: [side * 0.04, -0.39, -0.05], showContours,
+    buildArmoredHand(armPivot, root, mats, showContours, {
+      pos: [side * 0.03, -0.45, -0.15], rot: [0.35, 0, 0], scale: 1.25, side,
     });
   }
 
-  // Right arm SMG
-  pivots.barrelPivot.position.set(0.04, -0.40, -0.18);
+  // Right arm HEAVY_RIFLE
+  pivots.barrelPivot.position.set(0.03, -0.45, -0.17);
   pivots.rightArmPivot.add(pivots.barrelPivot);
-  pivots.barrelPivot.add(buildWeaponMesh('SMG', root, mats, showContours));
+  pivots.barrelPivot.add(buildWeaponMesh('HEAVY_RIFLE', root, mats, showContours));
 
   // Left arm curved 110° energy tower shield
   const shieldPivot = createPivotGroup('aegisShieldPivot', -0.06, -0.26, -0.28);
   pivots.leftArmPivot.add(shieldPivot);
   pivots.aegisShieldPivot = shieldPivot;
 
-  // Solid shield emitter spine
-  addPart(shieldPivot, createChamferedBoxGeometry(0.18, 1.15, 0.10, 0.02), mats.frameMat, root, {
+  // Solid shield emitter boss & spine
+  addPart(shieldPivot, createChamferedBoxGeometry(0.20, 1.15, 0.10, 0.02), mats.frameMat, root, {
     pos: [0, 0, 0.05], outline: true, showContours,
   });
 
@@ -733,14 +999,24 @@ function buildMuleUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.24, 0);
   root.add(pivots.bodyPivot);
 
-  // Low-profile steel chassis hull & flat cargo bed
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.86, 0.26, 1.18, 0.03), mats.armorMat, root, {
+  // Low-profile steel chassis hull & flat cargo bed + side cargo rails
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.84, 0.24, 1.18, 0.03), mats.armorMat, root, {
     pos: [0, 0.14, 0], outline: true, showContours,
   });
-  // Side wheel mudguards / track skirts + narrow team flank stripes
+  // Front bumper + glowing headlights
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.76, 0.10, 0.12, 0.02), mats.frameMat, root, {
+    pos: [0, 0.10, -0.60], showContours,
+  });
   for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.12, 0.05, 0.03), mats.visorMat, root, {
+      pos: [side * 0.24, 0.14, -0.65], contour: false,
+    });
+    // Mudguards + cargo bed side rails + narrow team flank stripes
     addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.14, 0.14, 1.10, 0.02), mats.frameMat, root, {
       pos: [side * 0.44, 0.22, 0], showContours,
+    });
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.05, 0.18, 0.72, 0.01), mats.frameMat, root, {
+      pos: [side * 0.39, 0.38, 0.18], showContours,
     });
     addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.035, 0.045, 0.86), mats.accentMat, root, {
       pos: [side * 0.515, 0.23, 0], contour: false,
@@ -748,10 +1024,10 @@ function buildMuleUnit(mats, showContours) {
   }
 
   // Front angled cab + compact sensor eye
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.68, 0.26, 0.36, 0.62, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.38, -0.38], outline: true, showContours,
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.68, 0.24, 0.36, 0.60, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.36, -0.38], outline: true, showContours,
   });
-  pivots.headPivot.position.set(0, 0.40, -0.54);
+  pivots.headPivot.position.set(0, 0.38, -0.54);
   pivots.bodyPivot.add(pivots.headPivot);
   addPart(pivots.headPivot, new THREE.CylinderGeometry(0.08, 0.09, 0.08, 8), mats.frameMat, root, {
     pos: [0, 0, 0], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
@@ -761,17 +1037,17 @@ function buildMuleUnit(mats, showContours) {
   });
 
   // Stacked ammo & supply crates on rear cargo bed
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.56, 0.24, 0.44, 0.02), _sharedCrateAmmoMat, root, {
-    pos: [-0.08, 0.39, 0.22], outline: true, showContours,
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.54, 0.24, 0.44, 0.02), _sharedCrateAmmoMat, root, {
+    pos: [-0.08, 0.38, 0.22], outline: true, showContours,
   });
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.32, 0.22, 0.32, 0.02), _sharedCrateWoodMat, root, {
-    pos: [0.16, 0.61, 0.24], rot: [0, 0.18, 0], showContours,
+    pos: [0.16, 0.60, 0.24], rot: [0, 0.18, 0], showContours,
   });
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.28, 0.18, 0.26, 0.015), mats.frameMat, root, {
-    pos: [-0.14, 0.59, 0.18], showContours,
+    pos: [-0.14, 0.58, 0.18], showContours,
   });
 
-  // 6 rugged wheels (3 per side) with double comic outline
+  // 6 rugged wheels (3 per side) with hubcaps & double comic outline
   const wheelGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10);
   wheelGeo.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wheelGeo);
@@ -784,6 +1060,9 @@ function buildMuleUnit(mats, showContours) {
       wPivot.add(wheelMesh);
       addTacticalContour(wheelMesh, root, showContours);
       addInvertedHullOutline(wheelMesh, root, showContours);
+      addPart(wPivot, new THREE.CylinderGeometry(0.09, 0.09, 0.16, 8), mats.armorHighlightMat, root, {
+        rot: [0, 0, Math.PI / 2], contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
     }
   }
@@ -803,61 +1082,79 @@ function buildMortarUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.56, 0);
   root.add(pivots.bodyPivot);
 
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.62, 0.48, 0.46, 0.03), mats.armorMat, root, {
-    pos: [0, 0.28, 0], outline: true, showContours,
+  // V-shaped compact armored chassis + layered chest plates
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.66, 0.46, 0.46, 0.44, 0.03), mats.armorMat, root, {
+    pos: [0, 0.27, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.42, 0.20, 0.08, 0.02), mats.armorHighlightMat, root, {
-    pos: [0, 0.34, -0.25], showContours,
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.24, 0.22, 0.12, 0.55, 0.02), mats.armorHighlightMat, root, {
+      pos: [side * 0.16, 0.34, -0.22], rot: [0, side * 0.14, 0], showContours,
+    });
+  }
+  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.28, 0.045, 0.04), mats.accentMat, root, {
+    pos: [0, 0.38, -0.28], contour: false,
   });
-  // Narrow chest stripe + glowing core pip
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.30, 0.05, 0.04), mats.accentMat, root, {
-    pos: [0, 0.36, -0.295], contour: false,
-  });
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.10, 0.06, 0.04), mats.coreMat, root, {
-    pos: [0, 0.24, -0.285], contour: false,
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.06, 0.06, 0.04, 6), mats.coreMat, root, {
+    pos: [0, 0.24, -0.26], rot: [Math.PI / 2, 0, 0], contour: false,
   });
 
-  // Compact optical head
-  pivots.headPivot.position.set(0, 0.56, -0.10);
+  // Compact beveled tactical helmet
+  pivots.headPivot.position.set(0, 0.52, -0.08);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.28, 0.20, 0.24, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.10, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.22, 0.06, 0.04), mats.visorMat, root, {
-    pos: [0, 0.10, -0.12], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.26, height: 0.19, depth: 0.26, visorW: 0.19, visorH: 0.05, antenna: false, earPods: true,
   });
 
-  // Heavy hydraulic dorsal mortar barrel (`barrelPivot` elevates on fire)
-  pivots.barrelPivot.position.set(0.10, 0.58, 0.12);
+  // Heavy hydraulic dorsal mortar barrel + cradle + recoil sleeve (`barrelPivot` elevates on fire)
+  pivots.barrelPivot.position.set(0.12, 0.56, 0.12);
   pivots.barrelPivot.rotation.x = 0.62;
   pivots.bodyPivot.add(pivots.barrelPivot);
-  addJointCylinder(pivots.barrelPivot, 0.09, 0.32, [0, 0.02, 0], root);
+  addJointCylinder(pivots.barrelPivot, 0.09, 0.30, [0, 0.02, 0], root);
   addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.26, 0.22, 0.28, 0.02), mats.frameMat, root, {
     pos: [0, 0.04, 0], outline: true, showContours,
   });
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.11, 0.13, 0.92, 10), mats.weaponMat, root, {
-    pos: [0, 0.42, -0.06], outline: true, showContours,
+  // Recoil sleeve + main mortar tube + flared muzzle ring
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.13, 0.15, 0.34, 10), mats.frameMat, root, {
+    pos: [0, 0.22, -0.05], showContours,
   });
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10), mats.accentMat, root, {
-    pos: [0, 0.84, -0.06], showContours,
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.105, 0.125, 0.88, 10), mats.weaponMat, root, {
+    pos: [0, 0.44, -0.06], outline: true, showContours,
+  });
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.14, 0.13, 0.09, 10), mats.accentMat, root, {
+    pos: [0, 0.86, -0.06], showContours,
   });
 
-  // Wide-stance legs with hip/knee joints and stabilizer spades
+  // Compact stabilizing arms with armored hands
+  for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
+    const armPivot = pivots[key];
+    armPivot.position.set(side * 0.36, 0.42, 0);
+    pivots.bodyPivot.add(armPivot);
+    addJointBall(armPivot, 0.068, [0, 0, 0], root);
+    buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+      side, w: 0.15, h: 0.13, d: 0.20, offset: [side * 0.02, 0.03, 0],
+    });
+    addPart(armPivot, createChamferedBoxGeometry(0.11, 0.17, 0.12, 0.015), mats.armorMat, root, {
+      pos: [side * 0.02, -0.10, -0.02], showContours,
+    });
+    addJointBall(armPivot, 0.052, [side * 0.02, -0.19, -0.03], root);
+    addPart(armPivot, createChamferedBoxGeometry(0.105, 0.17, 0.11, 0.015), mats.armorMat, root, {
+      pos: [side * 0.02, -0.27, -0.06], rot: [0.35, 0, 0], showContours,
+    });
+    buildArmoredHand(armPivot, root, mats, showContours, {
+      pos: [side * 0.02, -0.34, -0.10], rot: [0.35, 0, 0], scale: 0.95, side,
+    });
+  }
+
+  // Wide-stance muscular legs with hip/knee joints and wide stabilizer mech feet
   for (const [side, key] of [[-1, 'leftLegPivot'], [1, 'rightLegPivot']]) {
     const legPivot = pivots[key];
-    legPivot.position.set(side * 0.28, 0.56, 0);
+    legPivot.position.set(side * 0.26, 0.56, 0);
     root.add(legPivot);
-    addJointBall(legPivot, 0.085, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.18, 0.24, 0.22, 0.02), mats.armorMat, root, {
-      pos: [side * 0.04, -0.14, 0], rot: [0, 0, side * -0.14], outline: true, showContours,
-    });
-    addJointCylinder(legPivot, 0.072, 0.20, [side * 0.06, -0.27, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.16, 0.22, 0.20, 0.02), mats.armorMat, root, {
-      pos: [side * 0.08, -0.38, 0], rot: [0, 0, side * -0.10], showContours,
-    });
-    // Wide stabilizer foot
-    addPart(legPivot, createChamferedBoxGeometry(0.26, 0.10, 0.44, 0.02), mats.frameMat, root, {
-      pos: [side * 0.10, -0.50, -0.02], outline: true, showContours,
+    buildHumanoidLeg(legPivot, root, mats, showContours, {
+      side,
+      thighW: 0.19, thighH: 0.24, thighD: 0.22,
+      shinW: 0.17, shinH: 0.22, shinD: 0.20,
+      bootW: 0.26, bootH: 0.10, bootD: 0.40,
     });
   }
 
@@ -876,52 +1173,78 @@ function buildMineDogUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.42, 0);
   root.add(pivots.bodyPivot);
 
-  // Crouched quadruped steel torso + narrow side accent strips
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.46, 0.26, 0.84, 0.03), mats.armorMat, root, {
-    pos: [0, 0.08, 0], outline: true, showContours,
+  // Sculpted canine torso: chest + tapered waist + layered flank plates + tail
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.46, 0.25, 0.48, 0.03), mats.armorMat, root, {
+    pos: [0, 0.09, -0.16], outline: true, showContours,
+  });
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.38, 0.21, 0.42, 0.025), mats.frameMat, root, {
+    pos: [0, 0.08, 0.22], outline: true, showContours,
+  });
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.08, 0.07, 0.24, 0.012), mats.armorHighlightMat, root, {
+    pos: [0, 0.16, 0.48], rot: [0.45, 0, 0], showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.035, 0.045, 0.56), mats.accentMat, root, {
-      pos: [side * 0.235, 0.11, 0], contour: false,
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.08, 0.18, 0.44, 0.65, 0.015), mats.armorHighlightMat, root, {
+      pos: [side * 0.24, 0.10, -0.12], showContours,
+    });
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.03, 0.04, 0.46), mats.accentMat, root, {
+      pos: [side * 0.27, 0.12, -0.06], contour: false,
     });
   }
-  // Wedge sensor head
-  pivots.headPivot.position.set(0, 0.14, -0.46);
-  pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.30, 0.22, 0.34, 0.55, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.02, -0.08], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.24, 0.06, 0.04), mats.visorMat, root, {
-    pos: [0, 0.04, -0.24], contour: false,
-  });
 
-  // Dorsal rack with 3 individually visible mine cylinders + blinking LEDs
-  for (let i = 0; i < 3; i += 1) {
-    const mineGrp = createPivotGroup(`mine_slot_${i}`, 0, 0.27, -0.18 + i * 0.22);
-    pivots.bodyPivot.add(mineGrp);
-    addPart(mineGrp, new THREE.CylinderGeometry(0.11, 0.12, 0.08, 8), mats.weaponMat, root, {
-      pos: [0, 0, 0], outline: true, showContours,
+  // Sculpted canine wedge head + ears + glowing eyes
+  pivots.headPivot.position.set(0, 0.16, -0.42);
+  pivots.bodyPivot.add(pivots.headPivot);
+  addPart(pivots.headPivot, createWedgeGeometry(0.28, 0.20, 0.34, 0.48, 0.025), mats.armorHighlightMat, root, {
+    pos: [0, 0.03, -0.08], outline: true, showContours,
+  });
+  addPart(pivots.headPivot, createWedgeGeometry(0.18, 0.11, 0.18, 0.45, 0.015), mats.armorMat, root, {
+    pos: [0, -0.02, -0.24], showContours,
+  });
+  for (const side of [-1, 1]) {
+    addPart(pivots.headPivot, createWedgeGeometry(0.06, 0.11, 0.10, 0.35, 0.01), mats.armorHighlightMat, root, {
+      pos: [side * 0.11, 0.14, 0.02], rot: [0, 0, side * -0.2], showContours,
     });
+    addPart(pivots.headPivot, new THREE.BoxGeometry(0.075, 0.04, 0.04), mats.visorMat, root, {
+      pos: [side * 0.075, 0.05, -0.22], contour: false,
+    });
+  }
+
+  // Dorsal rack with 3 individually visible mine groups (each twin-celled, driven by `remainingMines`)
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.42, 0.06, 0.64, 0.015), mats.frameMat, root, {
+    pos: [0, 0.23, 0.04], showContours,
+  });
+  for (let i = 0; i < 3; i += 1) {
+    const mineGrp = createPivotGroup(`mine_slot_${i}`, 0, 0.28, -0.16 + i * 0.20);
+    pivots.bodyPivot.add(mineGrp);
+    for (const side of [-1, 1]) {
+      addPart(mineGrp, new THREE.CylinderGeometry(0.085, 0.095, 0.07, 8), mats.weaponMat, root, {
+        pos: [side * 0.10, 0, 0], outline: true, showContours,
+      });
+    }
     const ledMat = new THREE.MeshBasicMaterial({ color: '#ff3d00' });
     root.userData.ownedMaterials.push(ledMat);
-    const led = addPart(mineGrp, new THREE.BoxGeometry(0.05, 0.03, 0.05), ledMat, root, {
-      pos: [0, 0.055, 0], contour: false,
+    const led = addPart(mineGrp, new THREE.BoxGeometry(0.18, 0.03, 0.05), ledMat, root, {
+      pos: [0, 0.048, 0], contour: false,
     });
     mineGrp.userData.led = led;
     pivots.mineCylinders.push(mineGrp);
   }
 
-  // 4 crouched dog legs with hip & knee joints
+  // 4 crouched canine legs with hip/knee joints & armored paws
   for (const [side, zOff] of [[-1, -0.30], [1, -0.30], [-1, 0.30], [1, 0.30]]) {
-    const legPivot = createPivotGroup(`dogLeg_${side}_${zOff}`, side * 0.26, 0.40, zOff);
+    const legPivot = createPivotGroup(`dogLeg_${side}_${zOff}`, side * 0.25, 0.40, zOff);
     root.add(legPivot);
     addJointBall(legPivot, 0.062, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.10, 0.24, 0.12, 0.015), mats.frameMat, root, {
-      pos: [0, -0.13, 0.03], rot: [0.22, 0, 0], outline: true, showContours,
+    addPart(legPivot, createChamferedBoxGeometry(0.11, 0.23, 0.13, 0.015), mats.armorHighlightMat, root, {
+      pos: [0, -0.12, 0.03], rot: [0.22, 0, 0], outline: true, showContours,
     });
-    addJointBall(legPivot, 0.05, [0, -0.23, 0.04], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.08, 0.22, 0.10, 0.015), mats.armorMat, root, {
-      pos: [0, -0.32, -0.02], rot: [-0.18, 0, 0], outline: true, showContours,
+    addJointBall(legPivot, 0.05, [0, -0.22, 0.04], root);
+    addPart(legPivot, createChamferedBoxGeometry(0.085, 0.21, 0.10, 0.015), mats.frameMat, root, {
+      pos: [0, -0.31, -0.02], rot: [-0.18, 0, 0], outline: true, showContours,
+    });
+    addPart(legPivot, createChamferedBoxGeometry(0.11, 0.06, 0.15, 0.012), mats.armorMat, root, {
+      pos: [0, -0.40, -0.06], showContours,
     });
     pivots.spiderLegPivots.push({ pivot: legPivot, side, phaseOff: zOff < 0 ? 0 : Math.PI });
   }
@@ -930,8 +1253,8 @@ function buildMineDogUnit(mats, showContours) {
 }
 
 /**
- * 7. LEECH: 6-legged spider sabotage bot with low oval chassis, glowing capacitor cells on back,
- * and front pincer mandibles.
+ * 7. LEECH: 6-legged spider sabotage bot with segmented multi-plate carapace,
+ * glowing dorsal EMP pods, front pincer mandibles, and 6 articulated spiked legs.
  */
 function buildLeechUnit(mats, showContours) {
   const root = createBaseUnitGroup('leech', mats);
@@ -941,46 +1264,52 @@ function buildLeechUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.34, 0);
   root.add(pivots.bodyPivot);
 
-  // Low oval-ish armored steel carapace
-  const carapaceGeo = new THREE.CylinderGeometry(0.36, 0.44, 0.24, 8);
+  // Segmented multi-plate armored carapace
+  const carapaceGeo = new THREE.CylinderGeometry(0.34, 0.42, 0.22, 8);
   carapaceGeo.scale(0.95, 1, 1.32);
   addPart(pivots.bodyPivot, carapaceGeo, mats.armorMat, root, {
     pos: [0, 0.08, 0], outline: true, showContours,
   });
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.46, 0.14, 0.56, 0.55, 0.02), mats.armorHighlightMat, root, {
+    pos: [0, 0.20, 0.06], showContours,
+  });
 
-  // Glowing team capacitor cells on back
-  for (const [cx, cz] of [[-0.14, 0.10], [0.14, 0.10], [0, -0.12]]) {
-    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.075, 0.085, 0.18, 8), mats.coreMat, root, {
-      pos: [cx, 0.24, cz], contour: false,
+  // Glowing team EMP pods on back
+  for (const [cx, cz] of [[-0.14, 0.12], [0.14, 0.12], [0, -0.14]]) {
+    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.075, 0.085, 0.16, 8), mats.coreMat, root, {
+      pos: [cx, 0.25, cz], contour: false,
     });
   }
 
-  // Front pincers / mandibles (steel/dark frame) + narrow team flank stripes
+  // Front articulated pincers / mandibles + glowing eye cluster
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.08, 0.08, 0.34, 0.015), mats.frameMat, root, {
-      pos: [side * 0.20, 0.02, -0.58], rot: [0, side * -0.35, 0], outline: true, showContours,
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.08, 0.08, 0.28, 0.015), mats.frameMat, root, {
+      pos: [side * 0.22, 0.02, -0.54], rot: [0, side * -0.35, 0], outline: true, showContours,
+    });
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.06, 0.06, 0.18, 0.30, 0.01), mats.armorHighlightMat, root, {
+      pos: [side * 0.14, 0.02, -0.70], rot: [0, side * 0.45, 0], showContours,
     });
     addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.035, 0.04, 0.42), mats.accentMat, root, {
       pos: [side * 0.38, 0.12, 0.02], contour: false,
     });
+    addPart(pivots.bodyPivot, new THREE.SphereGeometry(0.04, 6, 6), mats.visorMat, root, {
+      pos: [side * 0.08, 0.11, -0.48], contour: false,
+    });
   }
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.20, 0.06, 0.05), mats.visorMat, root, {
-    pos: [0, 0.10, -0.50], contour: false,
-  });
 
-  // 6 articulated spider legs with hip & knee joint balls
+  // 6 articulated spider legs with hip & knee joint balls & tapered spikes
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i += 1) {
       const zOff = -0.32 + i * 0.32;
       const legPivot = createPivotGroup(`leechLeg_${side}_${i}`, side * 0.34, 0.32, zOff);
       root.add(legPivot);
       addJointBall(legPivot, 0.052, [0, 0, 0], root);
-      addPart(legPivot, createChamferedBoxGeometry(0.32, 0.07, 0.08, 0.01), mats.frameMat, root, {
-        pos: [side * 0.16, 0.05, 0], rot: [0, 0, side * 0.35], showContours,
+      addPart(legPivot, createChamferedBoxGeometry(0.32, 0.075, 0.085, 0.012), mats.frameMat, root, {
+        pos: [side * 0.16, 0.06, 0], rot: [0, 0, side * 0.38], showContours,
       });
-      addJointBall(legPivot, 0.045, [side * 0.30, 0.09, 0], root);
-      addPart(legPivot, createChamferedBoxGeometry(0.07, 0.38, 0.07, 0.01), mats.armorMat, root, {
-        pos: [side * 0.32, -0.14, 0], rot: [0, 0, side * -0.18], outline: true, showContours,
+      addJointBall(legPivot, 0.045, [side * 0.30, 0.10, 0], root);
+      addPart(legPivot, new THREE.ConeGeometry(0.055, 0.42, 6), mats.armorMat, root, {
+        pos: [side * 0.32, -0.14, 0], rot: [Math.PI, 0, side * 0.16], outline: true, showContours,
       });
       pivots.spiderLegPivots.push({ pivot: legPivot, side, phaseOff: i * 1.1 });
     }
@@ -1006,6 +1335,9 @@ function buildEngiUnit(mats, showContours) {
     addPart(root, createChamferedBoxGeometry(0.22, 0.28, 0.86, 0.03), mats.frameMat, root, {
       pos: [side * 0.30, 0.16, 0], outline: true, showContours,
     });
+    addPart(root, createChamferedBoxGeometry(0.24, 0.08, 0.78, 0.02), mats.armorMat, root, {
+      pos: [side * 0.30, 0.31, 0], showContours,
+    });
     for (const zOff of [-0.26, 0, 0.26]) {
       const wPivot = createPivotGroup(`engiWheel_${side}_${zOff}`, side * 0.30, 0.14, zOff);
       root.add(wPivot);
@@ -1017,74 +1349,84 @@ function buildEngiUnit(mats, showContours) {
     }
   }
 
-  // Upright technician torso
+  // V-shaped upright technician torso + utility chest pouches
   pivots.bodyPivot.position.set(0, 0.34, 0);
   root.add(pivots.bodyPivot);
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.50, 0.56, 0.38, 0.03), mats.armorMat, root, {
-    pos: [0, 0.32, 0], outline: true, showContours,
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.54, 0.38, 0.48, 0.34, 0.03), mats.armorMat, root, {
+    pos: [0, 0.30, 0], outline: true, showContours,
   });
-  // Emissive chest core
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.14, 0.10, 0.05), mats.coreMat, root, {
-    pos: [0, 0.38, -0.19], contour: false,
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.14, 0.16, 0.09, 0.015), mats.armorHighlightMat, root, {
+      pos: [side * 0.14, 0.26, -0.18], showContours,
+    });
+  }
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.055, 0.055, 0.05, 6), mats.coreMat, root, {
+    pos: [0, 0.40, -0.17], rot: [Math.PI / 2, 0, 0], contour: false,
   });
-  // Tool backpack
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.42, 0.44, 0.22, 0.025), mats.frameMat, root, {
-    pos: [0, 0.36, 0.28], outline: true, showContours,
+  // Tool backpack + sensor mast
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.40, 0.40, 0.20, 0.025), mats.frameMat, root, {
+    pos: [0, 0.34, 0.26], outline: true, showContours,
+  });
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.018, 0.022, 0.34, 6), mats.frameMat, root, {
+    pos: [-0.14, 0.66, 0.26], contour: false,
+  });
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.08, 0.08, 0.08, 0.01), mats.armorHighlightMat, root, {
+    pos: [-0.14, 0.84, 0.26], showContours,
   });
 
-  // Boxy sensor head
-  pivots.headPivot.position.set(0, 0.66, 0);
+  // Rounded-beveled technician visor head
+  pivots.headPivot.position.set(0, 0.56, 0);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.32, 0.26, 0.28, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.14, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.24, 0.09, 0.05), mats.visorMat, root, {
-    pos: [0, 0.14, -0.15], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.29, height: 0.21, depth: 0.28, visorW: 0.22, visorH: 0.065, antenna: false, earPods: true,
   });
 
-  // Left arm (standard) + Right arm (welding torch) with shoulder & elbow joints
-  pivots.leftArmPivot.position.set(-0.34, 0.50, 0);
+  // Left arm (wrench/tool) + Right arm (welding torch) with armored hands
+  pivots.leftArmPivot.position.set(-0.34, 0.46, 0);
   pivots.bodyPivot.add(pivots.leftArmPivot);
-  addJointBall(pivots.leftArmPivot, 0.072, [0, 0, 0], root);
-  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.16, 0.14, 0.20, 0.02), mats.armorHighlightMat, root, {
-    pos: [-0.02, 0.04, 0], outline: true, showContours,
+  addJointBall(pivots.leftArmPivot, 0.068, [0, 0, 0], root);
+  buildMultiLayerPauldron(pivots.leftArmPivot, root, mats, showContours, {
+    side: -1, w: 0.15, h: 0.13, d: 0.19, offset: [-0.02, 0.03, 0],
   });
-  addPart(pivots.leftArmPivot, new THREE.BoxGeometry(0.04, 0.045, 0.16), mats.accentMat, root, {
-    pos: [-0.095, 0.05, 0], contour: false,
-  });
-  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.13, 0.19, 0.13, 0.02), mats.armorMat, root, {
+  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.12, 0.18, 0.12, 0.02), mats.armorMat, root, {
     pos: [0, -0.10, -0.02], rot: [0.22, 0, 0], showContours,
   });
-  addJointBall(pivots.leftArmPivot, 0.058, [0, -0.20, -0.05], root);
-  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.12, 0.20, 0.13, 0.02), mats.armorMat, root, {
-    pos: [0, -0.28, -0.10], rot: [0.48, 0, 0], showContours,
+  addJointBall(pivots.leftArmPivot, 0.055, [0, -0.19, -0.05], root);
+  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.11, 0.19, 0.12, 0.02), mats.armorMat, root, {
+    pos: [0, -0.27, -0.10], rot: [0.48, 0, 0], showContours,
+  });
+  buildArmoredHand(pivots.leftArmPivot, root, mats, showContours, {
+    pos: [0, -0.34, -0.16], rot: [0.48, 0, 0], scale: 0.95, side: -1,
   });
 
-  pivots.rightArmPivot.position.set(0.34, 0.50, 0);
+  pivots.rightArmPivot.position.set(0.34, 0.46, 0);
   pivots.bodyPivot.add(pivots.rightArmPivot);
-  addJointBall(pivots.rightArmPivot, 0.072, [0, 0, 0], root);
-  addPart(pivots.rightArmPivot, createChamferedBoxGeometry(0.16, 0.14, 0.20, 0.02), mats.armorHighlightMat, root, {
-    pos: [0.02, 0.04, 0], outline: true, showContours,
+  addJointBall(pivots.rightArmPivot, 0.068, [0, 0, 0], root);
+  buildMultiLayerPauldron(pivots.rightArmPivot, root, mats, showContours, {
+    side: 1, w: 0.15, h: 0.13, d: 0.19, offset: [0.02, 0.03, 0],
   });
-  addPart(pivots.rightArmPivot, new THREE.BoxGeometry(0.04, 0.045, 0.16), mats.accentMat, root, {
-    pos: [0.095, 0.05, 0], contour: false,
-  });
-  addPart(pivots.rightArmPivot, createChamferedBoxGeometry(0.13, 0.18, 0.14, 0.02), mats.armorMat, root, {
+  addPart(pivots.rightArmPivot, createChamferedBoxGeometry(0.12, 0.17, 0.13, 0.02), mats.armorMat, root, {
     pos: [0, -0.09, -0.04], rot: [0.55, 0, 0], showContours,
   });
-  addJointBall(pivots.rightArmPivot, 0.058, [0, -0.19, -0.12], root);
-  addPart(pivots.rightArmPivot, createChamferedBoxGeometry(0.12, 0.18, 0.14, 0.02), mats.armorMat, root, {
-    pos: [0, -0.24, -0.22], rot: [0.82, 0, 0], showContours,
+  addJointBall(pivots.rightArmPivot, 0.055, [0, -0.18, -0.12], root);
+  addPart(pivots.rightArmPivot, createChamferedBoxGeometry(0.11, 0.17, 0.13, 0.02), mats.armorMat, root, {
+    pos: [0, -0.23, -0.21], rot: [0.82, 0, 0], showContours,
+  });
+  buildArmoredHand(pivots.rightArmPivot, root, mats, showContours, {
+    pos: [0, -0.27, -0.28], rot: [0.82, 0, 0], scale: 0.95, side: 1,
   });
 
-  // Welding torch nozzle + spark tip
+  // Multi-part welding torch nozzle + spark tip
   const welderTip = createPivotGroup('welderTipPivot', 0, -0.28, -0.44);
   pivots.rightArmPivot.add(welderTip);
-  addPart(welderTip, new THREE.CylinderGeometry(0.03, 0.05, 0.24, 6), mats.weaponMat, root, {
-    pos: [0, 0, 0.08], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+  addPart(welderTip, createChamferedBoxGeometry(0.075, 0.08, 0.16, 0.012), mats.frameMat, root, {
+    pos: [0, 0, 0.14], showContours,
+  });
+  addPart(welderTip, new THREE.CylinderGeometry(0.026, 0.045, 0.22, 6), mats.weaponMat, root, {
+    pos: [0, 0, 0.04], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
   const torchGlow = addPart(welderTip, new THREE.SphereGeometry(0.045, 6, 6), mats.coreMat, root, {
-    pos: [0, 0, -0.05], contour: false,
+    pos: [0, 0, -0.07], contour: false,
   });
   torchGlow.visible = false;
   welderTip.userData.glow = torchGlow;
@@ -1094,8 +1436,8 @@ function buildEngiUnit(mats, showContours) {
 }
 
 /**
- * 9. GHOST: Slender sniper bot with hooded cloak silhouette, narrow monocle visor,
- * long scoped SNIPER_RIFLE/RAILGUN, dark joints, and dynamic cloak transparency (`opacity: 0.25`).
+ * 9. GHOST: Slender recon sniper bot with V-shaped tactical vest, beveled monocle helmet,
+ * armored hands gripping multi-part SNIPER_RIFLE, mech boots, and dynamic cloak transparency.
  */
 function buildGhostUnit(mats, showContours) {
   const root = createBaseUnitGroup('ghost', mats);
@@ -1105,79 +1447,77 @@ function buildGhostUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.72, 0);
   root.add(pivots.bodyPivot);
 
-  // Slender steel torso + cloak mantle + narrow chest core
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.38, 0.50, 0.24, 0.03), mats.armorMat, root, {
-    pos: [0, 0.32, 0], outline: true, showContours,
+  // Pelvis & sleek V-shaped torso + cloak mantle + narrow chest core
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.32, 0.13, 0.21, 0.02), mats.frameMat, root, {
+    pos: [0, 0.05, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.46, 0.32, 0.34, 0.50, 0.03), mats.frameMat, root, {
-    pos: [0, 0.42, 0.08], outline: true, showContours,
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.44, 0.29, 0.42, 0.24, 0.025), mats.armorMat, root, {
+    pos: [0, 0.33, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.09, 0.06, 0.04), mats.coreMat, root, {
-    pos: [0, 0.38, -0.125], contour: false,
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.17, 0.19, 0.08, 0.60, 0.015), mats.armorHighlightMat, root, {
+      pos: [side * 0.11, 0.39, -0.12], rot: [0, side * 0.14, 0], showContours,
+    });
+  }
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.44, 0.28, 0.28, 0.50, 0.025), mats.frameMat, root, {
+    pos: [0, 0.42, 0.10], outline: true, showContours,
+  });
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.042, 0.042, 0.04, 6), mats.coreMat, root, {
+    pos: [0, 0.39, -0.14], rot: [Math.PI / 2, 0, 0], contour: false,
   });
 
-  // Hooded head with narrow optical monocle visor
-  pivots.headPivot.position.set(0, 0.64, -0.02);
+  // Compact beveled tactical helmet with monocle visor
+  pivots.headPivot.position.set(0, 0.56, -0.02);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createWedgeGeometry(0.26, 0.26, 0.32, 0.58, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.12, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.CylinderGeometry(0.045, 0.045, 0.05, 8), mats.visorMat, root, {
-    pos: [0.05, 0.13, -0.15], rot: [Math.PI / 2, 0, 0], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.25, height: 0.20, depth: 0.29, visorW: 0.18, visorH: 0.05, monocle: true, earPods: true,
   });
 
-  // Slender legs with hip & knee joints
+  // Agile armored legs + mech boots
   for (const [side, key] of [[-1, 'leftLegPivot'], [1, 'rightLegPivot']]) {
     const legPivot = pivots[key];
     legPivot.position.set(side * 0.13, 0.70, 0);
     root.add(legPivot);
-    addJointBall(legPivot, 0.062, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.12, 0.32, 0.14, 0.015), mats.armorMat, root, {
-      pos: [0, -0.17, 0], outline: true, showContours,
-    });
-    addJointBall(legPivot, 0.055, [0, -0.34, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.11, 0.32, 0.13, 0.015), mats.frameMat, root, {
-      pos: [0, -0.51, 0], outline: true, showContours,
+    buildHumanoidLeg(legPivot, root, mats, showContours, {
+      side,
+      thighW: 0.14, thighH: 0.31, thighD: 0.16,
+      shinW: 0.12, shinH: 0.31, shinD: 0.14,
+      bootW: 0.17, bootH: 0.09, bootD: 0.26,
     });
   }
 
-  // Arms with shoulder/elbow joints + narrow team shoulder strips + long scoped Sniper/Railgun
+  // Arms + compact pauldrons + visible armored hands + multi-part SNIPER_RIFLE
   for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
     const armPivot = pivots[key];
-    armPivot.position.set(side * 0.26, 0.52, 0);
+    armPivot.position.set(side * 0.27, 0.48, 0);
     pivots.bodyPivot.add(armPivot);
-    addJointBall(armPivot, 0.06, [0, 0, 0], root);
-    addPart(armPivot, new THREE.BoxGeometry(0.035, 0.04, 0.14), mats.accentMat, root, {
-      pos: [side * 0.05, 0.02, 0], contour: false,
+    addJointBall(armPivot, 0.058, [0, 0, 0], root);
+    buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+      side, w: 0.13, h: 0.11, d: 0.18, offset: [side * 0.02, 0.02, 0],
     });
-    addPart(armPivot, createChamferedBoxGeometry(0.10, 0.19, 0.12, 0.015), mats.armorMat, root, {
+    addPart(armPivot, createChamferedBoxGeometry(0.10, 0.18, 0.11, 0.015), mats.armorMat, root, {
       pos: [0, -0.10, -0.02], rot: [0.35, 0, 0], showContours,
     });
-    addJointBall(armPivot, 0.05, [0, -0.19, -0.06], root);
-    addPart(armPivot, createChamferedBoxGeometry(0.095, 0.19, 0.11, 0.015), mats.armorMat, root, {
-      pos: [0, -0.26, -0.11], rot: [0.68, 0, 0], showContours,
+    addJointBall(armPivot, 0.048, [0, -0.19, -0.06], root);
+    addPart(armPivot, createChamferedBoxGeometry(0.095, 0.18, 0.105, 0.015), mats.armorMat, root, {
+      pos: [0, -0.26, -0.11], rot: [0.68, side * -0.15, 0], showContours,
+    });
+    buildArmoredHand(armPivot, root, mats, showContours, {
+      pos: [side * -0.02, -0.31, -0.18], rot: [0.68, side * -0.15, 0], scale: 0.92, side,
     });
   }
 
-  pivots.barrelPivot.position.set(-0.04, -0.24, -0.22);
+  pivots.barrelPivot.position.set(-0.04, -0.30, -0.20);
   pivots.rightArmPivot.add(pivots.barrelPivot);
-  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.09, 0.13, 0.72, 0.015), mats.weaponMat, root, {
-    pos: [0, 0, -0.30], outline: true, showContours,
-  });
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.022, 0.025, 0.78, 6), mats.weaponMat, root, {
-    pos: [0, 0.02, -0.96], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
-  });
-  // Optical sniper scope (anthracite)
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.032, 0.032, 0.34, 8), mats.weaponMat, root, {
-    pos: [0, 0.12, -0.34], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
-  });
+  pivots.barrelPivot.add(buildWeaponMesh('SNIPER_RIFLE', root, mats, showContours));
 
   return root;
 }
 
 /**
- * 10. JUGGERNAUT: Gigantic siege mech (noticeably larger than Aegis), wide angled steel armor,
- * dark joints, rotating multi-barrel MINIGUN (`minigunBarrelPivot`), heavy launcher pod on left.
+ * 10. JUGGERNAUT: Colossal heavy siege mech with broad V-shaped multi-layer chest armor,
+ * recessed tactical siege helmet, giant layered pauldrons with top pods, twin rotary miniguns,
+ * armored wrist/hand mounts, thick legs & wide heavy mech boots.
  */
 function buildJuggernautUnit(mats, showContours) {
   const root = createBaseUnitGroup('juggernaut', mats);
@@ -1187,88 +1527,118 @@ function buildJuggernautUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.96, 0);
   root.add(pivots.bodyPivot);
 
-  // Massive armored hull + angled glacis chest + reactor core
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.12, 0.96, 0.76, 0.03), mats.armorMat, root, {
-    pos: [0, 0.56, 0], outline: true, showContours,
+  // Heavy pelvis & broad V-shaped multi-layer siege chest
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.76, 0.24, 0.52, 0.03), mats.frameMat, root, {
+    pos: [0, 0.12, 0], showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.92, 0.52, 0.28, 0.58, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.58, -0.44], outline: true, showContours,
+  addPart(pivots.bodyPivot, createTaperedVBoxGeometry(1.18, 0.74, 0.86, 0.66, 0.035), mats.armorMat, root, {
+    pos: [0, 0.60, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.06, 8), mats.coreMat, root, {
-    pos: [0, 0.58, -0.57], rot: [Math.PI / 2, 0, 0], contour: false,
+  // Overlapping angled chest armor plates + collar cowling + reactor core
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createWedgeGeometry(0.46, 0.42, 0.20, 0.54, 0.03), mats.armorHighlightMat, root, {
+      pos: [side * 0.29, 0.68, -0.34], rot: [0, side * 0.16, 0], outline: true, showContours,
+    });
+    // Glowing chest vent slats
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.16, 0.055, 0.04), mats.coreMat, root, {
+      pos: [side * 0.28, 0.56, -0.44], contour: false,
+    });
+  }
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.62, 0.16, 0.46, 0.025), mats.frameMat, root, {
+    pos: [0, 1.04, 0.02], showContours,
+  });
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.12, 0.12, 0.06, 8), mats.coreMat, root, {
+    pos: [0, 0.66, -0.40], rot: [Math.PI / 2, 0, 0], contour: false,
+  });
+  // Heavy dorsal reactor pack
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.76, 0.62, 0.30, 0.03), mats.frameMat, root, {
+    pos: [0, 0.64, 0.42], outline: true, showContours,
   });
 
-  // Armored recessed siege head
-  pivots.headPivot.position.set(0, 1.08, -0.06);
+  // Armored recessed tactical siege helmet
+  pivots.headPivot.position.set(0, 1.06, -0.06);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.42, 0.28, 0.42, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.14, 0], outline: true, showContours,
-  });
-  addPart(pivots.headPivot, new THREE.BoxGeometry(0.34, 0.08, 0.06), mats.visorMat, root, {
-    pos: [0, 0.14, -0.22], contour: false,
+  buildTacticalHelmet(pivots.headPivot, root, mats, showContours, {
+    width: 0.40, height: 0.26, depth: 0.40, visorW: 0.30, visorH: 0.075, antenna: false, earPods: true,
   });
 
-  // Colossal legs with heavy hip & knee joints
+  // Colossal muscular armored legs + knee plates + wide heavy mech boots
   for (const [side, key] of [[-1, 'leftLegPivot'], [1, 'rightLegPivot']]) {
     const legPivot = pivots[key];
     legPivot.position.set(side * 0.36, 0.96, 0);
     root.add(legPivot);
-    addJointBall(legPivot, 0.14, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.34, 0.44, 0.38, 0.03), mats.armorMat, root, {
-      pos: [0, -0.23, 0], outline: true, showContours,
-    });
-    addJointCylinder(legPivot, 0.115, 0.36, [0, -0.46, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.32, 0.42, 0.34, 0.03), mats.frameMat, root, {
-      pos: [0, -0.68, 0], outline: true, showContours,
-    });
-    addPart(legPivot, createChamferedBoxGeometry(0.40, 0.16, 0.48, 0.03), mats.armorMat, root, {
-      pos: [0, -0.88, -0.04], outline: true, showContours,
+    buildHumanoidLeg(legPivot, root, mats, showContours, {
+      side,
+      thighW: 0.34, thighH: 0.42, thighD: 0.36,
+      shinW: 0.30, shinH: 0.42, shinD: 0.34,
+      bootW: 0.42, bootH: 0.16, bootD: 0.50,
     });
   }
 
-  // Left arm: heavy rocket launcher / flamer pod + shoulder/elbow joints + narrow team stripe
-  pivots.leftArmPivot.position.set(-0.72, 0.84, 0);
-  pivots.bodyPivot.add(pivots.leftArmPivot);
-  addJointBall(pivots.leftArmPivot, 0.145, [0, 0, 0], root);
-  addPart(pivots.leftArmPivot, createWedgeGeometry(0.42, 0.38, 0.62, 0.65, 0.03), mats.armorHighlightMat, root, {
-    pos: [-0.06, 0.10, 0], outline: true, showContours,
+  // Left & Right giant layered pauldrons + shoulder pods + twin rotary miniguns
+  for (const [side, key] of [[-1, 'leftArmPivot'], [1, 'rightArmPivot']]) {
+    const armPivot = pivots[key];
+    armPivot.position.set(side * 0.72, 0.84, 0);
+    pivots.bodyPivot.add(armPivot);
+    addJointBall(armPivot, 0.145, [0, 0, 0], root);
+    buildMultiLayerPauldron(armPivot, root, mats, showContours, {
+      side, w: 0.40, h: 0.32, d: 0.54, offset: [side * 0.06, 0.08, 0],
+    });
+    // Shoulder vent/missile pod on top of pauldron
+    addPart(armPivot, createChamferedBoxGeometry(0.18, 0.14, 0.24, 0.02), mats.frameMat, root, {
+      pos: [side * 0.04, 0.28, 0.02], showContours,
+    });
+    addPart(armPivot, new THREE.BoxGeometry(0.10, 0.06, 0.04), mats.visorMat, root, {
+      pos: [side * 0.04, 0.28, -0.105], contour: false,
+    });
+    // Upper arm + elbow + armored wrist/hand mount
+    addPart(armPivot, createChamferedBoxGeometry(0.24, 0.26, 0.24, 0.025), mats.armorMat, root, {
+      pos: [side * 0.06, -0.14, -0.02], showContours,
+    });
+    addJointBall(armPivot, 0.11, [side * 0.08, -0.28, -0.06], root);
+    buildArmoredHand(armPivot, root, mats, showContours, {
+      pos: [side * 0.08, -0.36, -0.14], rot: [0.4, 0, 0], scale: 1.5, side,
+    });
+  }
+
+  // Left arm rotary minigun assembly (stationary barrels)
+  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.24, 0.24, 0.36, 0.02), mats.weaponMat, root, {
+    pos: [-0.08, -0.38, -0.34], outline: true, showContours,
   });
-  addPart(pivots.leftArmPivot, new THREE.BoxGeometry(0.055, 0.07, 0.50), mats.accentMat, root, {
-    pos: [-0.275, 0.14, 0], contour: false,
+  addPart(pivots.leftArmPivot, new THREE.CylinderGeometry(0.10, 0.10, 0.22, 8), mats.frameMat, root, {
+    pos: [-0.22, -0.44, -0.32], rot: [0, 0, Math.PI / 2], contour: false,
   });
-  addJointBall(pivots.leftArmPivot, 0.11, [-0.08, -0.18, -0.08], root);
-  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.28, 0.28, 0.82, 0.025), mats.weaponMat, root, {
-    pos: [-0.08, -0.34, -0.34], outline: true, showContours,
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    addPart(pivots.leftArmPivot, new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6), mats.weaponMat, root, {
+      pos: [-0.08 + Math.cos(a) * 0.075, -0.38 + Math.sin(a) * 0.075, -0.78], rot: [Math.PI / 2, 0, 0], contour: false,
+    });
+  }
+  addPart(pivots.leftArmPivot, new THREE.CylinderGeometry(0.105, 0.105, 0.06, 8), mats.frameMat, root, {
+    pos: [-0.08, -0.38, -0.96], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
 
-  // Right arm: rotating 6-barrel MINIGUN + shoulder/elbow joints + narrow team stripe
-  pivots.rightArmPivot.position.set(0.72, 0.84, 0);
-  pivots.bodyPivot.add(pivots.rightArmPivot);
-  addJointBall(pivots.rightArmPivot, 0.145, [0, 0, 0], root);
-  addPart(pivots.rightArmPivot, createWedgeGeometry(0.42, 0.38, 0.62, 0.65, 0.03), mats.armorHighlightMat, root, {
-    pos: [0.06, 0.10, 0], outline: true, showContours,
-  });
-  addPart(pivots.rightArmPivot, new THREE.BoxGeometry(0.055, 0.07, 0.50), mats.accentMat, root, {
-    pos: [0.275, 0.14, 0], contour: false,
-  });
-  addJointBall(pivots.rightArmPivot, 0.11, [0.08, -0.18, -0.08], root);
-  pivots.barrelPivot.position.set(0.08, -0.34, -0.32);
+  // Right arm: rotating 6-barrel MINIGUN (`minigunBarrelPivot`) + ammo drum
+  pivots.barrelPivot.position.set(0.08, -0.38, -0.34);
   pivots.rightArmPivot.add(pivots.barrelPivot);
-  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.28, 0.28, 0.40, 0.025), mats.weaponMat, root, {
+  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.26, 0.26, 0.38, 0.025), mats.weaponMat, root, {
     pos: [0, 0, 0], outline: true, showContours,
   });
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.11, 0.11, 0.24, 8), mats.frameMat, root, {
+    pos: [0.15, -0.06, 0.02], rot: [0, 0, Math.PI / 2], contour: false,
+  });
 
-  const minigunSpin = createPivotGroup('minigunBarrelPivot', 0, 0, -0.48);
+  const minigunSpin = createPivotGroup('minigunBarrelPivot', 0, 0, -0.46);
   pivots.barrelPivot.add(minigunSpin);
   pivots.minigunBarrelPivot = minigunSpin;
   for (let i = 0; i < 6; i += 1) {
     const a = (i / 6) * Math.PI * 2;
-    addPart(minigunSpin, new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), mats.weaponMat, root, {
+    addPart(minigunSpin, new THREE.CylinderGeometry(0.024, 0.024, 0.70, 6), mats.weaponMat, root, {
       pos: [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0], rot: [Math.PI / 2, 0, 0], contour: false,
     });
   }
   addPart(minigunSpin, new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8), mats.frameMat, root, {
-    pos: [0, 0, -0.24], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    pos: [0, 0, -0.22], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
 
   return root;
@@ -1337,27 +1707,33 @@ function buildSpotterDroneUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0, 0);
   root.add(pivots.bodyPivot);
 
-  // Central sensor dome & steel hull + narrow team trim ring
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.28, 0.34, 0.18, 8), mats.armorMat, root, {
-    pos: [0, 0, 0], outline: true, showContours,
+  // Sculpted central fuselage & beveled top cowling + narrow team trim
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.42, 0.14, 0.56, 0.025), mats.armorMat, root, {
+    pos: [0, 0.02, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, new THREE.SphereGeometry(0.18, 8, 6), mats.armorHighlightMat, root, {
-    pos: [0, 0.10, 0], contour: false, outline: true, showContours,
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.32, 0.12, 0.42, 0.58, 0.02), mats.armorHighlightMat, root, {
+    pos: [0, 0.12, 0.02], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.31, 0.31, 0.04, 8), mats.accentMat, root, {
-    pos: [0, 0.04, 0], contour: false,
+  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.28, 0.035, 0.04), mats.accentMat, root, {
+    pos: [0, 0.06, -0.285], contour: false,
   });
+  // Twin landing skids
+  for (const side of [-1, 1]) {
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.035, 0.035, 0.46, 0.008), mats.frameMat, root, {
+      pos: [side * 0.22, -0.18, 0], contour: false,
+    });
+  }
 
-  // 4 arms + shrouded rotors + emissive thruster hubs
+  // 4 arms + shrouded ducted-fan rotors + emissive thruster hubs
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const px = sx * 0.44;
-    const pz = sz * 0.44;
-    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.07, 0.06, 0.56, 0.01), mats.frameMat, root, {
-      pos: [px * 0.5, 0, pz * 0.5], rot: [0, Math.atan2(px, pz), 0], contour: false,
+    const px = sx * 0.46;
+    const pz = sz * 0.46;
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.075, 0.055, 0.58, 0.01), mats.frameMat, root, {
+      pos: [px * 0.5, 0.02, pz * 0.5], rot: [0, Math.atan2(px, pz), 0], contour: false,
     });
     // Shroud ring
-    addPart(pivots.bodyPivot, new THREE.TorusGeometry(0.20, 0.03, 6, 12), mats.armorMat, root, {
-      pos: [px, 0.02, pz], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    addPart(pivots.bodyPivot, new THREE.TorusGeometry(0.21, 0.032, 6, 12), mats.armorMat, root, {
+      pos: [px, 0.03, pz], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
     });
     // Downward emissive drone thruster glow
     addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.055, 0.04, 0.04, 6), mats.coreMat, root, {
@@ -1365,19 +1741,19 @@ function buildSpotterDroneUnit(mats, showContours) {
     });
     const rotorPivot = createPivotGroup(`rotor_${sx}_${sz}`, px, 0.04, pz);
     pivots.bodyPivot.add(rotorPivot);
-    addPart(rotorPivot, new THREE.BoxGeometry(0.34, 0.02, 0.05), mats.visorMat, root, { contour: false });
-    addPart(rotorPivot, new THREE.BoxGeometry(0.05, 0.02, 0.34), mats.visorMat, root, { contour: false });
+    addPart(rotorPivot, new THREE.BoxGeometry(0.35, 0.02, 0.05), mats.visorMat, root, { contour: false });
+    addPart(rotorPivot, new THREE.BoxGeometry(0.05, 0.02, 0.35), mats.visorMat, root, { contour: false });
     pivots.rotorPivots.push(rotorPivot);
   }
 
-  // Underslung camera/laser pod + faint searchlight cone
-  pivots.headPivot.position.set(0, -0.18, -0.06);
+  // Underslung gimbaled camera/laser pod + faint searchlight cone
+  pivots.headPivot.position.set(0, -0.14, -0.08);
   pivots.bodyPivot.add(pivots.headPivot);
-  addPart(pivots.headPivot, createChamferedBoxGeometry(0.16, 0.14, 0.20, 0.015), mats.weaponMat, root, {
+  addPart(pivots.headPivot, new THREE.SphereGeometry(0.11, 8, 6), mats.weaponMat, root, {
     outline: true, showContours,
   });
-  addPart(pivots.headPivot, new THREE.SphereGeometry(0.05, 6, 6), mats.visorMat, root, {
-    pos: [0, -0.02, -0.10], contour: false,
+  addPart(pivots.headPivot, new THREE.SphereGeometry(0.055, 6, 6), mats.visorMat, root, {
+    pos: [0, -0.02, -0.09], contour: false,
   });
   const coneMat = new THREE.MeshBasicMaterial({
     color: mats.coreMat.color,
@@ -1395,8 +1771,8 @@ function buildSpotterDroneUnit(mats, showContours) {
 }
 
 /**
- * 13. INTERCEPTOR_DRONE: Sleek arrow-shaped interceptor jet/quad (hover y = 4.0m) with
- * 2 side thruster pods (emissive exhausts), V-tail, narrow wing stripes, and twin lasers.
+ * 13. INTERCEPTOR_DRONE: Sleek arrow-shaped interceptor gunship (hover y = 4.0m) with
+ * layered fuselage, glowing canopy, 2 side thruster nacelles, V-tail, and twin multi-part cannons.
  */
 function buildInterceptorDroneUnit(mats, showContours) {
   const root = createBaseUnitGroup('interceptor_drone', mats);
@@ -1408,28 +1784,31 @@ function buildInterceptorDroneUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0, 0);
   root.add(pivots.bodyPivot);
 
-  // Sleek arrow steel fuselage + canopy visor
-  addPart(pivots.bodyPivot, createWedgeGeometry(0.36, 0.18, 1.12, 0.32, 0.03), mats.armorMat, root, {
+  // Sleek layered arrow fuselage + glowing canopy visor
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.38, 0.18, 1.14, 0.32, 0.03), mats.armorMat, root, {
     pos: [0, 0, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.20, 0.05, 0.18), mats.visorMat, root, {
-    pos: [0, 0.09, -0.24], contour: false,
+  addPart(pivots.bodyPivot, createWedgeGeometry(0.24, 0.11, 0.68, 0.45, 0.02), mats.armorHighlightMat, root, {
+    pos: [0, 0.10, 0.08], showContours,
+  });
+  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.18, 0.055, 0.22), mats.visorMat, root, {
+    pos: [0, 0.09, -0.26], contour: false,
   });
 
-  // Swept delta steel wings + narrow team wing-tip stripes + 2 side thruster pods
+  // Swept delta steel wings + narrow team wing-tip stripes + 2 side thruster nacelles + twin cannons
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.56, 0.05, 0.44, 0.01), mats.armorHighlightMat, root, {
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.58, 0.05, 0.44, 0.01), mats.armorHighlightMat, root, {
       pos: [side * 0.40, -0.02, 0.12], rot: [0, side * -0.35, 0], outline: true, showContours,
     });
     addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.46, 0.03, 0.045), mats.accentMat, root, {
       pos: [side * 0.38, 0.01, -0.04], rot: [0, side * -0.35, 0], contour: false,
     });
-    // Side thruster pod + emissive exhaust core + spinning turbine
-    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.11, 0.13, 0.46, 8), mats.frameMat, root, {
+    // Side thruster nacelle + emissive exhaust core + spinning turbine
+    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.11, 0.13, 0.48, 8), mats.frameMat, root, {
       pos: [side * 0.46, -0.02, 0.18], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
     });
     addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.08, 0.08, 0.04, 8), mats.coreMat, root, {
-      pos: [side * 0.46, -0.02, 0.42], rot: [Math.PI / 2, 0, 0], contour: false,
+      pos: [side * 0.46, -0.02, 0.43], rot: [Math.PI / 2, 0, 0], contour: false,
     });
     const rotorPivot = createPivotGroup(`jetFan_${side}`, side * 0.46, 0.06, 0.14);
     pivots.bodyPivot.add(rotorPivot);
@@ -1440,9 +1819,12 @@ function buildInterceptorDroneUnit(mats, showContours) {
     addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.05, 0.28, 0.26, 0.01), mats.armorMat, root, {
       pos: [side * 0.20, 0.14, 0.44], rot: [0, 0, side * -0.45], outline: true, showContours,
     });
-    // Twin forward point-defense lasers
-    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.02, 0.02, 0.34, 6), mats.weaponMat, root, {
-      pos: [side * 0.14, -0.06, -0.56], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+    // Twin multi-part chin autocannons (pod + barrel)
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.065, 0.065, 0.22, 0.01), mats.frameMat, root, {
+      pos: [side * 0.14, -0.07, -0.38], showContours,
+    });
+    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.02, 0.022, 0.34, 6), mats.weaponMat, root, {
+      pos: [side * 0.14, -0.07, -0.62], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
     });
   }
 
@@ -1537,39 +1919,58 @@ function buildAwacsRoverUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.36, 0);
   root.add(pivots.bodyPivot);
 
-  // Armored steel hull & sloped front windshield + narrow flank team stripes
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.16, 0.56, 1.92, 0.03), mats.armorMat, root, {
+  // Armored steel hull + sloped front cab + side armor panels + rear comms bay
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.14, 0.54, 1.92, 0.03), mats.armorMat, root, {
     pos: [0, 0.30, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(1.06, 0.38, 0.64, 0.42, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.58, -0.64], outline: true, showContours,
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.06, 0.36, 0.64, 0.42, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.56, -0.64], outline: true, showContours,
+  });
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.04, 0.16, 1.06, 0.02), mats.armorHighlightMat, root, {
+    pos: [0, 0.62, 0.34], showContours,
+  });
+  // Front bumper + glowing headlights + flank stripes + rear antennae
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.16, 0.14, 0.16, 0.02), mats.frameMat, root, {
+    pos: [0, 0.14, -0.96], showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.04, 0.06, 1.48), mats.accentMat, root, {
-      pos: [side * 0.585, 0.40, 0.08], contour: false,
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.16, 0.06, 0.04), mats.visorMat, root, {
+      pos: [side * 0.38, 0.24, -0.98], contour: false,
+    });
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.08, 0.32, 1.44, 0.015), mats.armorHighlightMat, root, {
+      pos: [side * 0.59, 0.36, 0.08], showContours,
+    });
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.04, 0.06, 1.38), mats.accentMat, root, {
+      pos: [side * 0.635, 0.42, 0.08], contour: false,
+    });
+    addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.012, 0.016, 0.48, 5), mats.frameMat, root, {
+      pos: [side * 0.42, 0.92, 0.78], contour: false,
     });
   }
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.84, 0.16, 0.06), mats.visorMat, root, {
-    pos: [0, 0.62, -0.92], rot: [-0.36, 0, 0], contour: false,
+    pos: [0, 0.60, -0.92], rot: [-0.36, 0, 0], contour: false,
   });
 
-  // Rooftop 360° rotating radar dish
-  pivots.turretPivot.position.set(0, 0.72, 0.12);
+  // Rooftop 360° rotating circular AWACS radar dish
+  pivots.turretPivot.position.set(0, 0.72, 0.10);
   pivots.bodyPivot.add(pivots.turretPivot);
-  addPart(pivots.turretPivot, new THREE.CylinderGeometry(0.16, 0.22, 0.30, 8), mats.frameMat, root, {
+  addPart(pivots.turretPivot, new THREE.CylinderGeometry(0.16, 0.24, 0.30, 8), mats.frameMat, root, {
     pos: [0, 0.15, 0], outline: true, showContours,
   });
-  const radarDish = createPivotGroup('radarDishPivot', 0, 0.40, 0);
+  const radarDish = createPivotGroup('radarDishPivot', 0, 0.36, 0);
   pivots.turretPivot.add(radarDish);
   pivots.radarDishPivot = radarDish;
-  addPart(radarDish, createChamferedBoxGeometry(1.26, 0.32, 0.12, 0.02), mats.armorHighlightMat, root, {
-    pos: [0, 0, 0], rot: [-0.22, 0, 0], outline: true, showContours,
+  addPart(radarDish, new THREE.CylinderGeometry(0.66, 0.54, 0.12, 14), mats.armorHighlightMat, root, {
+    pos: [0, 0, 0], rot: [-0.14, 0, 0], outline: true, showContours,
   });
-  addPart(radarDish, new THREE.BoxGeometry(1.18, 0.045, 0.04), mats.accentMat, root, {
-    pos: [0, 0.12, -0.06], rot: [-0.22, 0, 0], contour: false,
+  addPart(radarDish, new THREE.CylinderGeometry(0.28, 0.34, 0.14, 10), mats.frameMat, root, {
+    pos: [0, 0.06, 0], rot: [-0.14, 0, 0], showContours,
   });
-  addPart(radarDish, new THREE.BoxGeometry(0.10, 0.12, 0.34), mats.visorMat, root, {
-    pos: [0, 0.04, -0.18], contour: false,
+  addPart(radarDish, new THREE.CylinderGeometry(0.68, 0.68, 0.035, 14), mats.accentMat, root, {
+    pos: [0, 0.02, 0], rot: [-0.14, 0, 0], contour: false,
+  });
+  addPart(radarDish, new THREE.BoxGeometry(0.12, 0.10, 0.24), mats.visorMat, root, {
+    pos: [0, 0.12, -0.22], contour: false,
   });
 
   // Animated ground radar sweep ring
@@ -1586,7 +1987,7 @@ function buildAwacsRoverUnit(mats, showContours) {
   });
   pivots.radarSweepRing = sweepRing;
 
-  // 6x6 wheels with double comic outline
+  // 6x6 wheels with hubcaps & double comic outline
   const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10);
   wheelGeo.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wheelGeo);
@@ -1598,6 +1999,9 @@ function buildAwacsRoverUnit(mats, showContours) {
       wPivot.add(wm);
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
+      addPart(wPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.24, 8), mats.armorHighlightMat, root, {
+        rot: [0, 0, Math.PI / 2], contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
     }
   }
@@ -1606,8 +2010,8 @@ function buildAwacsRoverUnit(mats, showContours) {
 }
 
 /**
- * 16. HEAVY_MORTAR_WALKER: 4-legged spider artillery walker with long heavy mortar on rotatable turret,
- * dark joints, narrow turret stripes, and deploy stance lowering hull + anchoring legs.
+ * 16. HEAVY_MORTAR_WALKER: 4-legged spider artillery walker with layered chassis skirts,
+ * multi-layer beveled turret, heavy mortar with recoil cylinder, and 4 articulated anchor legs.
  */
 function buildHeavyMortarWalkerUnit(mats, showContours) {
   const root = createBaseUnitGroup('heavy_mortar_walker', mats);
@@ -1618,41 +2022,59 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.86, 0);
   root.add(pivots.bodyPivot);
 
-  // Octagonal spider chassis hub
-  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.76, 0.84, 0.38, 8), mats.armorMat, root, {
+  // Octagonal spider chassis hub + upper armor collar + glowing chassis vents
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.74, 0.84, 0.36, 8), mats.armorMat, root, {
     pos: [0, 0.16, 0], outline: true, showContours,
   });
-
-  // Independent rotatable artillery turret + narrow team flank stripes
-  pivots.turretPivot.position.set(0, 0.44, 0);
-  pivots.bodyPivot.add(pivots.turretPivot);
-  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.96, 0.48, 1.12, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.22, 0.06], outline: true, showContours,
-  });
-  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.84, 0.16, 0.24, 0.02), mats.frameMat, root, {
-    pos: [0, 0.48, 0.18], showContours,
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.58, 0.68, 0.14, 8), mats.frameMat, root, {
+    pos: [0, 0.36, 0], showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.turretPivot, new THREE.BoxGeometry(0.04, 0.065, 0.82), mats.accentMat, root, {
-      pos: [side * 0.485, 0.30, 0.06], contour: false,
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.14, 0.10, 0.05), mats.coreMat, root, {
+      pos: [side * 0.32, 0.18, -0.76], contour: false,
     });
   }
+
+  // Multi-layer rotatable artillery turret + narrow team flank stripes
+  pivots.turretPivot.position.set(0, 0.44, 0);
+  pivots.bodyPivot.add(pivots.turretPivot);
+  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.92, 0.44, 1.08, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.22, 0.06], outline: true, showContours,
+  });
+  for (const side of [-1, 1]) {
+    addPart(pivots.turretPivot, createWedgeGeometry(0.20, 0.34, 0.88, 0.62, 0.025), mats.armorMat, root, {
+      pos: [side * 0.50, 0.20, 0.06], rot: [0, 0, side * -0.18], showContours,
+    });
+    addPart(pivots.turretPivot, new THREE.BoxGeometry(0.04, 0.065, 0.82), mats.accentMat, root, {
+      pos: [side * 0.56, 0.28, 0.06], contour: false,
+    });
+  }
+  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.80, 0.14, 0.26, 0.02), mats.frameMat, root, {
+    pos: [0, 0.46, 0.22], showContours,
+  });
   addPart(pivots.turretPivot, new THREE.BoxGeometry(0.46, 0.09, 0.06), mats.visorMat, root, {
-    pos: [0, 0.30, -0.52], contour: false,
+    pos: [0, 0.30, -0.50], contour: false,
   });
 
-  // Heavy long mortar cannon (anthracite)
-  pivots.barrelPivot.position.set(0, 0.36, -0.32);
+  // Heavy long mortar cannon + recoil cylinder + muzzle collar
+  pivots.barrelPivot.position.set(0, 0.38, -0.32);
   pivots.barrelPivot.rotation.x = 0.48;
   pivots.turretPivot.add(pivots.barrelPivot);
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.14, 0.18, 1.65, 10), mats.weaponMat, root, {
-    pos: [0, 0, -0.74], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.32, 0.26, 0.46, 0.02), mats.frameMat, root, {
+    pos: [0, 0, -0.16], showContours,
+  });
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.14, 0.18, 1.62, 10), mats.weaponMat, root, {
+    pos: [0, 0, -0.76], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+  });
+  // Top hydraulic recoil cylinder
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.065, 0.065, 0.92, 8), mats.frameMat, root, {
+    pos: [0, 0.18, -0.48], rot: [Math.PI / 2, 0, 0], showContours,
   });
   addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.20, 0.20, 0.14, 10), mats.frameMat, root, {
-    pos: [0, 0, -1.52], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+    pos: [0, 0, -1.54], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
   });
 
-  // 4 heavy spider anchor legs (mounted at 45° corners) with hip & knee joints
+  // 4 heavy spider anchor legs (mounted at 45° corners) with hip/knee armor & wide footpads
   const corners = [
     [-1, -1, Math.PI * 0.25],
     [1, -1, -Math.PI * 0.25],
@@ -1665,15 +2087,15 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
     legPivot.rotation.y = angleY;
     root.add(legPivot);
     addJointCylinder(legPivot, 0.11, 0.26, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.22, 0.22, 0.68, 0.02), mats.frameMat, root, {
+    addPart(legPivot, createChamferedBoxGeometry(0.24, 0.22, 0.68, 0.025), mats.armorHighlightMat, root, {
       pos: [0, 0.08, -0.30], rot: [0.32, 0, 0], outline: true, showContours,
     });
     addJointCylinder(legPivot, 0.095, 0.24, [0, 0.04, -0.58], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.20, 0.92, 0.22, 0.02), mats.armorMat, root, {
+    addPart(legPivot, createChamferedBoxGeometry(0.21, 0.90, 0.23, 0.025), mats.armorMat, root, {
       pos: [0, -0.36, -0.62], rot: [-0.20, 0, 0], outline: true, showContours,
     });
-    // Heavy anchor spade foot
-    addPart(legPivot, createChamferedBoxGeometry(0.32, 0.14, 0.36, 0.02), mats.frameMat, root, {
+    // Heavy anchor spade foot + front toe claw
+    addPart(legPivot, createChamferedBoxGeometry(0.34, 0.14, 0.40, 0.02), mats.frameMat, root, {
       pos: [0, -0.80, -0.72], outline: true, showContours,
     });
     pivots.spiderLegPivots.push({ pivot: legPivot, side: sx, phaseOff: i * 1.5, isWalkerAnchor: true });
@@ -1683,8 +2105,8 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
 }
 
 /**
- * 17. LIGHT_APC: Fast 8x8 armored personnel carrier with sloped glacis bow,
- * compact steel turret with narrow flank stripes, AUTO_CANNON, smoke launchers, outlined wheels.
+ * 17. LIGHT_APC: Sleek 8x8 armored personnel carrier with sharp wedge glacis bow,
+ * layered side armor, multi-plate beveled turret with AUTO_CANNON, optic, and 8 outlined wheels.
  */
 function buildLightApcUnit(mats, showContours) {
   const root = createBaseUnitGroup('light_apc', mats);
@@ -1695,49 +2117,66 @@ function buildLightApcUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.36, 0);
   root.add(pivots.bodyPivot);
 
-  // Steel hull + sloped bow armor + narrow flank accent stripes
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.24, 0.54, 2.24, 0.03), mats.armorMat, root, {
+  // Steel hull + sharp sloped wedge glacis + layered side skirts & narrow flank stripes
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.22, 0.52, 2.22, 0.03), mats.armorMat, root, {
     pos: [0, 0.28, 0.06], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(1.20, 0.44, 0.64, 0.35, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.28, -1.16], outline: true, showContours,
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.18, 0.44, 0.68, 0.32, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.27, -1.18], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.04, 0.055, 1.68), mats.accentMat, root, {
-      pos: [side * 0.625, 0.42, 0.08], contour: false,
+    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.09, 0.28, 1.88, 0.015), mats.armorHighlightMat, root, {
+      pos: [side * 0.63, 0.36, 0.06], showContours,
+    });
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.04, 0.055, 1.64), mats.accentMat, root, {
+      pos: [side * 0.68, 0.40, 0.08], contour: false,
+    });
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.14, 0.06, 0.04), mats.visorMat, root, {
+      pos: [side * 0.40, 0.28, -1.42], contour: false,
     });
   }
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.76, 0.12, 0.06), mats.visorMat, root, {
-    pos: [0, 0.46, -1.10], contour: false,
+  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.68, 0.10, 0.05), mats.visorMat, root, {
+    pos: [0, 0.46, -1.08], contour: false,
   });
 
-  // Compact independent steel turret with narrow team accent stripes + AUTO_CANNON
-  pivots.turretPivot.position.set(0, 0.62, -0.10);
+  // Low-profile multi-layer beveled turret + AUTO_CANNON + optic + smoke launchers
+  pivots.turretPivot.position.set(0, 0.60, -0.10);
   pivots.bodyPivot.add(pivots.turretPivot);
-  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.78, 0.36, 0.88, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.18, 0], outline: true, showContours,
+  addPart(pivots.turretPivot, createWedgeGeometry(0.76, 0.32, 0.88, 0.65, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.16, 0], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.turretPivot, new THREE.BoxGeometry(0.04, 0.055, 0.62), mats.accentMat, root, {
-      pos: [side * 0.395, 0.24, 0], contour: false,
+    addPart(pivots.turretPivot, createWedgeGeometry(0.14, 0.24, 0.68, 0.60, 0.02), mats.armorMat, root, {
+      pos: [side * 0.40, 0.15, 0.02], rot: [0, 0, side * -0.20], showContours,
     });
-  }
-  // Side smoke-launcher batteries (3 tubes per side)
-  for (const side of [-1, 1]) {
+    addPart(pivots.turretPivot, new THREE.BoxGeometry(0.04, 0.055, 0.56), mats.accentMat, root, {
+      pos: [side * 0.45, 0.20, 0], contour: false,
+    });
     for (let s = 0; s < 3; s += 1) {
       addPart(pivots.turretPivot, new THREE.CylinderGeometry(0.035, 0.035, 0.18, 6), mats.frameMat, root, {
-        pos: [side * 0.44, 0.22, -0.14 + s * 0.12], rot: [0.45, 0, side * -0.4], contour: false,
+        pos: [side * 0.46, 0.22, -0.14 + s * 0.12], rot: [0.45, 0, side * -0.4], contour: false,
       });
     }
   }
-
-  pivots.barrelPivot.position.set(0, 0.22, -0.44);
-  pivots.turretPivot.add(pivots.barrelPivot);
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.05, 0.065, 1.32, 8), mats.weaponMat, root, {
-    pos: [0, 0, -0.62], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+  // Commander sight optic on turret roof
+  addPart(pivots.turretPivot, createChamferedBoxGeometry(0.18, 0.12, 0.20, 0.015), mats.frameMat, root, {
+    pos: [0.18, 0.36, -0.06], showContours,
   });
 
-  // 8x8 wheels (4 per side) with double comic outline
+  // Multi-part AUTO_CANNON (mantlet + shroud + barrel + muzzle)
+  pivots.barrelPivot.position.set(0, 0.18, -0.44);
+  pivots.turretPivot.add(pivots.barrelPivot);
+  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.18, 0.16, 0.28, 0.015), mats.frameMat, root, {
+    pos: [0, 0, -0.10], showContours,
+  });
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.048, 0.06, 1.30, 8), mats.weaponMat, root, {
+    pos: [0, 0, -0.66], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+  });
+  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.10, 0.10, 0.14, 0.012), mats.frameMat, root, {
+    pos: [0, 0, -1.32], contour: false,
+  });
+
+  // 8x8 wheels (4 per side) with hubcaps & double comic outline
   const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10);
   wheelGeo.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wheelGeo);
@@ -1749,6 +2188,9 @@ function buildLightApcUnit(mats, showContours) {
       wPivot.add(wm);
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
+      addPart(wPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.24, 8), mats.armorHighlightMat, root, {
+        rot: [0, 0, Math.PI / 2], contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
     }
   }
@@ -1757,8 +2199,8 @@ function buildLightApcUnit(mats, showContours) {
 }
 
 /**
- * 18. SIEGE_TANK: Heavy main battle tank with wide tracked sponsons, massive sloped steel turret,
- * narrow turret team stripes, long TANK_CANNON + coaxial MG + optional glowing MAG_PULSE_SHIELD ring.
+ * 18. SIEGE_TANK: Heavy main battle tank with wide tracked sponsons, multi-layer sloped glacis,
+ * overlapping cheek-armored beveled turret, twin heavy cannons + muzzle brakes + MAG_PULSE_SHIELD.
  */
 function buildSiegeTankUnit(mats, showContours) {
   const root = createBaseUnitGroup('siege_tank', mats);
@@ -1766,7 +2208,7 @@ function buildSiegeTankUnit(mats, showContours) {
   meta.hasIndependentTurret = true;
   meta.veteranMountPos = [0, 1.72, 0];
 
-  // Wide tracked sponsons + narrow flank team stripes + 8 outlined road wheels
+  // Wide tracked sponsons + armored side skirts + 8 outlined road wheels
   const wg = new THREE.CylinderGeometry(0.22, 0.22, 0.48, 8);
   wg.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wg);
@@ -1774,11 +2216,15 @@ function buildSiegeTankUnit(mats, showContours) {
     addPart(root, createChamferedBoxGeometry(0.46, 0.56, 2.52, 0.03), mats.frameMat, root, {
       pos: [side * 0.88, 0.30, 0], outline: true, showContours,
     });
-    addPart(root, createChamferedBoxGeometry(0.50, 0.14, 2.40, 0.02), mats.armorMat, root, {
+    addPart(root, createChamferedBoxGeometry(0.50, 0.16, 2.42, 0.025), mats.armorMat, root, {
       pos: [side * 0.88, 0.60, 0], showContours,
     });
-    addPart(root, new THREE.BoxGeometry(0.04, 0.055, 2.10), mats.accentMat, root, {
-      pos: [side * 1.135, 0.60, 0], contour: false,
+    // Angled armored side skirt plates
+    addPart(root, createWedgeGeometry(0.12, 0.32, 2.26, 0.72, 0.02), mats.armorHighlightMat, root, {
+      pos: [side * 1.14, 0.44, 0], showContours,
+    });
+    addPart(root, new THREE.BoxGeometry(0.04, 0.055, 2.04), mats.accentMat, root, {
+      pos: [side * 1.21, 0.52, 0], contour: false,
     });
     for (const zOff of [-0.90, -0.30, 0.30, 0.90]) {
       const wPivot = createPivotGroup(`tankRoadWheel_${side}_${zOff}`, side * 0.88, 0.24, zOff);
@@ -1791,51 +2237,71 @@ function buildSiegeTankUnit(mats, showContours) {
     }
   }
 
-  // Heavy steel tank hull
+  // Heavy multi-layer sloped tank hull
   pivots.bodyPivot.position.set(0, 0.42, 0);
   root.add(pivots.bodyPivot);
-  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.36, 0.54, 2.38, 0.03), mats.armorMat, root, {
+  addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.36, 0.52, 2.38, 0.03), mats.armorMat, root, {
     pos: [0, 0.22, 0], outline: true, showContours,
   });
-  addPart(pivots.bodyPivot, createWedgeGeometry(1.32, 0.40, 0.56, 0.38, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.22, -1.26], outline: true, showContours,
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.30, 0.40, 0.62, 0.36, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.22, -1.28], outline: true, showContours,
   });
-  // Glowing front core vent / headlamp strip
-  addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.32, 0.07, 0.05), mats.coreMat, root, {
-    pos: [0, 0.28, -1.53], contour: false,
-  });
-
-  // Massive sloped independent steel turret + narrow team flank stripes
-  pivots.turretPivot.position.set(0, 0.60, -0.06);
-  pivots.bodyPivot.add(pivots.turretPivot);
-  addPart(pivots.turretPivot, createWedgeGeometry(1.26, 0.54, 1.46, 0.68, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.26, 0.06], outline: true, showContours,
-  });
-  addPart(pivots.turretPivot, createChamferedBoxGeometry(1.02, 0.12, 0.54, 0.02), mats.frameMat, root, {
-    pos: [0, 0.55, 0.24], showContours,
+  // Overlapping upper glacis plate + front headlights
+  addPart(pivots.bodyPivot, createWedgeGeometry(1.06, 0.18, 0.44, 0.45, 0.02), mats.armorMat, root, {
+    pos: [0, 0.36, -1.10], showContours,
   });
   for (const side of [-1, 1]) {
-    addPart(pivots.turretPivot, new THREE.BoxGeometry(0.045, 0.07, 0.96), mats.accentMat, root, {
-      pos: [side * 0.635, 0.28, 0.12], contour: false,
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.18, 0.065, 0.05), mats.coreMat, root, {
+      pos: [side * 0.48, 0.28, -1.52], contour: false,
     });
   }
+
+  // Multi-layer sloped independent steel turret (main hull + angled cheek armor + bustle + cupola)
+  pivots.turretPivot.position.set(0, 0.58, -0.06);
+  pivots.bodyPivot.add(pivots.turretPivot);
+  addPart(pivots.turretPivot, createWedgeGeometry(1.18, 0.50, 1.48, 0.66, 0.03), mats.armorHighlightMat, root, {
+    pos: [0, 0.25, 0.06], outline: true, showContours,
+  });
+  for (const side of [-1, 1]) {
+    // Overlapping angled turret cheek armor plates
+    addPart(pivots.turretPivot, createWedgeGeometry(0.24, 0.38, 1.12, 0.58, 0.025), mats.armorMat, root, {
+      pos: [side * 0.62, 0.22, 0.02], rot: [0, 0, side * -0.22], outline: true, showContours,
+    });
+    addPart(pivots.turretPivot, new THREE.BoxGeometry(0.045, 0.065, 0.92), mats.accentMat, root, {
+      pos: [side * 0.72, 0.26, 0.08], contour: false,
+    });
+    addPart(pivots.turretPivot, new THREE.CylinderGeometry(0.012, 0.016, 0.46, 5), mats.frameMat, root, {
+      pos: [side * 0.42, 0.72, 0.66], contour: false,
+    });
+  }
+  // Turret bustle & commander cupola
+  addPart(pivots.turretPivot, createChamferedBoxGeometry(1.04, 0.30, 0.42, 0.025), mats.frameMat, root, {
+    pos: [0, 0.28, 0.78], showContours,
+  });
+  addPart(pivots.turretPivot, new THREE.CylinderGeometry(0.24, 0.28, 0.14, 8), mats.frameMat, root, {
+    pos: [0.22, 0.54, 0.14], showContours,
+  });
   addPart(pivots.turretPivot, new THREE.BoxGeometry(0.42, 0.08, 0.06), mats.visorMat, root, {
-    pos: [0.22, 0.56, -0.16], contour: false,
+    pos: [-0.18, 0.52, -0.18], contour: false,
   });
 
-  // Long TANK_CANNON with anthracite muzzle brake + coaxial MG
-  pivots.barrelPivot.position.set(0, 0.30, -0.66);
+  // Twin heavy TANK_CANNON barrels with thermal sleeves & muzzle brakes + coaxial MG
+  pivots.barrelPivot.position.set(0, 0.28, -0.66);
   pivots.turretPivot.add(pivots.barrelPivot);
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.085, 0.11, 2.15, 10), mats.weaponMat, root, {
-    pos: [0, 0, -1.04], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.46, 0.24, 0.34, 0.02), mats.frameMat, root, {
+    pos: [0, 0, -0.12], showContours,
   });
-  // Muzzle brake
-  addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.24, 0.22, 0.32, 0.02), mats.weaponMat, root, {
-    pos: [0, 0, -2.12], outline: true, showContours,
-  });
+  for (const side of [-1, 1]) {
+    addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.078, 0.098, 2.10, 10), mats.weaponMat, root, {
+      pos: [side * 0.14, 0, -1.04], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+    });
+    addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.20, 0.18, 0.28, 0.02), mats.weaponMat, root, {
+      pos: [side * 0.14, 0, -2.08], outline: true, showContours,
+    });
+  }
   // Coaxial MG
-  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.028, 0.028, 0.85, 6), mats.weaponMat, root, {
-    pos: [0.24, 0, -0.44], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+  addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.025, 0.025, 0.85, 6), mats.weaponMat, root, {
+    pos: [0.34, 0.04, -0.44], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
 
   // Optional glowing MAG_PULSE_SHIELD ring

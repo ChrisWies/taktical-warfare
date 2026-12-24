@@ -4,7 +4,7 @@
 
 ## 1. VISUAL PILLARS & HARD-SURFACE COMIC STYLE CONTRACT
 - `STYLE="Hard-Surface Low-Poly + Tactical Comic-Outline"`; `UNIT_SCALE=1u=1m`; `FORWARD=-Z`; `UP=+Y`
-- `BEVEL_POLICY`: `createChamferedBoxGeometry(w,h,d,bevel=0.03)` via `THREE.ExtrudeGeometry(bevelEnabled:true, bevelThickness:b, bevelSize:b, bevelSegments:1)`; `b=min(bevel, min(w,h,d)*0.35)`; `createWedgeGeometry(...,bevel=0.03)` mit `b=min(bevel, min(w,h,d)*0.25)`; ersetzt reine `BoxGeometry` an Torso/Brustpanzer/Schulterplatten/Helmen/Panzer-Wannen/Barrikaden
+- `BEVEL_POLICY`: `createChamferedBoxGeometry(w,h,d,bevel=0.03)` + `createTaperedVBoxGeometry(topW,bottomW,h,d,bevel=0.028)` + `createWedgeGeometry(...,bevel=0.03)` via `THREE.ExtrudeGeometry(bevelEnabled:true, bevelThickness:b, bevelSize:b, bevelSegments:1)`; `buildTacticalHelmet()` (abgerundeter/abgeschrägter Helm mit eingelassenem Leucht-Visier); `buildMultiLayerPauldron()` (überlappende Schulterplatten); `buildArmoredHand()` (sichtbare Panzer-Hände am Unterarm); `buildHumanoidLeg()` (kräftigere Oberschenkel/Unterschenkel, Knieschoner, breite Mech-Stiefel); mehrteilige Waffen (`buildWeaponMesh`: Gehäuse, Handschutz, Lauf, Magazin, Optik)
 - `JOINT_POLICY`: dunkle Gelenk-Kugeln (`_sharedJointSphereGeo=SphereGeometry(1,6,4)`, `addJointBall`) & Gelenk-Zylinder (`_sharedJointCylGeo=CylinderGeometry(1,1,1,6)` `rotateZ(PI/2)`, `addJointCylinder`); Material=`#2B3340`; Name=`tw_joint`; Schultern/Ellbogen/Hüften/Knie/Beinwurzeln an 10 artikulierten Einheiten
 - `MATERIAL_PRESETS`: `standard`/`performance`/`low` -> ausschließlich `MeshLambertMaterial` + `MeshBasicMaterial` (`castShadow=false`, `receiveShadow=false`, `0` Echtzeit-ShadowMap); `high` -> `pooled_dynamic`; `ultra` -> `PCFSoftShadowMap`
 - `DOUBLE_COMIC_OUTLINE`:
@@ -64,24 +64,24 @@
 ## 4. MASTER 3D UNIT BLUEPRINT MATRIX (`17` CHASSIS + `CARGO_DRONE`)
 | ID | Klasse/Silhouette | Maße (`r`/Grid/Hover) | Primäre Baugruppen | Emissive-Zonen | Pivots & Spezial-Animationen | `.glb` Override |
 |---|---|---|---|---|---|---|
-| `scout` | Bot (Aufklärer) | `r=0.45m` / `1x1` | Bevel-Torso, Helm, 2 Arme, 2 Beine, 8 Gelenke, `PISTOL`/`SMG` | Visier, Brust-Kern, schmale Schulter-Streifen | `body/head/leftArm/rightArm/legs`; Sprint-Bob | `/models/scout.glb` |
-| `hunter` | Bot (Schütze) | `r=0.50m` / `1x1` | Bevel-Torso, Tactical-Visierhelm, 8 Gelenke, `BURST_RIFLE` | Visier, Brust-Kern, Schulter-Streifen | `body/head/arms/legs/barrel`; Rückstoß | `/models/hunter.glb` |
-| `aegis` | Bot (Schild-Tank) | `r=0.60m` / `1x1` | Tiefer Bevel-Torso, 8 Gelenke, `SMG`, 110°-Energieschild | Reaktor-Kern, Visier, Schild-Randbögen | `aegisShieldPivot` (`rot.y 0↔0.72`), `aegisGlowMesh` | `/models/aegis.glb` |
-| `mule` | Bot (6x6 Logistik) | `r=0.55m` / `1x1` | Flaches Chassis, Munitions-/Holzkisten, 6 Räder, `PISTOL` | Front-Visier, Seiten-Streifen | `6x wheelPivots` | `/models/mule.glb` |
-| `mortar` | Bot (Artillerie) | `r=0.55m` / `1x1` | Dreibein/Chassis, 5 Gelenke, geneigtes `MORTAR`-Rohr | Ziel-Visier, Kern | `barrelPivot` (`rot.x` Rückstoß) | `/models/mortar.glb` |
-| `mine_dog` | Bot (4-Bein-Hund) | `r=0.40m` / `1x1` | Flacher Körper, 4 Beine, 8 Gelenke, 3 Rücken-Minenzylinder, `PISTOL` | Sensor-Auge, 3 blinkende Minen-LEDs (`4 Hz`) | `mineCylinders[0..2]` Sichtbarkeit == `remainingMines` | `/models/mine_dog.glb` |
-| `leech` | Bot (6-Bein-Saboteur) | `r=0.48m` / `1x1` | Insektoides Chassis, 6 Beine, 12 Gelenke, `EMP`-Emitter | EMP-Kern, Augen-Linse | `6x legPivots` | `/models/leech.glb` |
-| `engi` | Bot (6x6 Pionier) | `r=0.50m` / `1x1` | 6-Rad-Basis, Bevel-Oberkörper, 4 Gelenke, Schweißbrenner, `PISTOL`/`SMG` | Visier, Brenner-Funkenspitze | `6x wheelPivots`, `welderTipPivot.glow` | `/models/engi.glb` |
-| `ghost` | Bot (Scharfschütze) | `r=0.45m` / `1x1` | Schlanker Torso, Kapuzen-Mantel, 8 Gelenke, `SNIPER_RIFLE`/`RAILGUN` | Monokel-Visier, schmaler Brust-Kern | Tarnung `opacity=0.25` + `invertedHulls` ausblenden | `/models/ghost.glb` |
-| `juggernaut` | Bot (Schwer-Mech) | `r=0.75m` / `1x1` | Breit-Bevel-Panzer, 8 Gelenke, 6-Lauf-`MINIGUN`, Werfer-Pod | Visier-Schlitz, Kern, Schulter-Streifen | `minigunBarrelPivot` (`28 rad/s`) | `/models/juggernaut.glb` |
-| `mole_sapper` | Bot (Bohr-Sapper) | `r=0.50m` / `1x1` | Keil-Panzerung, Front-Kegelbohrer, 3 gelbe C4-Packs, `PISTOL` | Bohrer-Führung/Seiten-Streifen | `drillPivot` (`22 rad/s` burrow / `8 rad/s` move), `y=-1.2m` | `/models/mole_sapper.glb` |
-| `spotter_drone` | Drohne (Quad) | `r=0.35m` / `hover=4.0m` | X-Frame-Ausleger, 4 Rotoren, Optik-Kamera | Triebwerks-LEDs, Sensor-Auge | `4x rotorPivots` (`24 rad/s`), Hover-Bob `±0.12m` | `/models/spotter_drone.glb` |
-| `interceptor_drone` | Drohne (Abfang) | `r=0.35m` / `hover=4.0m` | Kompakt-Rumpf, Rotoren, `POINT_DEFENSE_LASER`-Pod | Triebwerks-LEDs, Laser-Linse | `rotorPivots`, Hover-Bob | `/models/interceptor_drone.glb` |
+| `scout` | Bot (Aufklärer) | `r=0.45m` / `1x1` | V-Torso + Brustplatten, Taktik-Helm, Panzer-Hände, Beine+Stiefel, `10` Gelenke, mehrteilige `SMG` | Visier, Brust-Kern, schmale Schulter-Streifen | `body/head/leftArm/rightArm/legs`; Sprint-Bob | `/models/scout.glb` |
+| `hunter` | Bot (Schütze) | `r=0.50m` / `1x1` | V-Torso + Mehrschicht-Brust, Taktik-Helm, Hände, Stiefel, `10` Gelenke, mehrteiliges `BURST_RIFLE` | Visier, Brust-Kern, Schulter-Streifen | `body/head/arms/legs/barrel`; Rückstoß | `/models/hunter.glb` |
+| `aegis` | Bot (Schild-Tank) | `r=0.60m` / `1x1` | Breiter V-Torso, Taktik-Helm, Panzer-Hände, `10` Gelenke, `HEAVY_RIFLE`, 110°-Energieschild | Reaktor-Kern, Visier, Schild-Randbögen | `aegisShieldPivot` (`rot.y 0↔0.72`), `aegisGlowMesh` | `/models/aegis.glb` |
+| `mule` | Bot (6x6 Logistik) | `r=0.55m` / `1x1` | Flaches Chassis + Ladegitter, Kisten, 6 Räder+Radkappen, Frontscheinwerfer | Front-Visier, Scheinwerfer, Seiten-Streifen | `6x wheelPivots` | `/models/mule.glb` |
+| `mortar` | Bot (Artillerie) | `r=0.55m` / `1x1` | V-Torso, Taktik-Helm, 2 Arme+Hände, breite Stiefel, `11` Gelenke, `MORTAR`-Rohr+Wiege | Ziel-Visier, Kern | `barrelPivot` (`rot.x` Rückstoß) | `/models/mortar.glb` |
+| `mine_dog` | Bot (4-Bein-Hund) | `r=0.40m` / `1x1` | Geformter Hunde-Kopf+Ohren, Flanken-Platten, 4 Beine+Pfoten, `8` Gelenke, 3x2 Rücken-Minen | Augen-Visiere, 3 blinkende Minen-LEDs (`4 Hz`) | `mineCylinders[0..2]` Sichtbarkeit == `remainingMines` | `/models/mine_dog.glb` |
+| `leech` | Bot (6-Bein-Saboteur) | `r=0.48m` / `1x1` | Segmentierter Panzer, Mandibeln, 6 Stachel-Beine, `12` Gelenke, `EMP`-Pods | EMP-Kern, Augen-Cluster | `6x legPivots` | `/models/leech.glb` |
+| `engi` | Bot (6x6 Pionier) | `r=0.50m` / `1x1` | 6-Rad-Kettenbasis, V-Torso+Werkzeugtaschen, Taktik-Helm, Hände, `6` Gelenke, mehrteiliger Brenner | Visier, Brenner-Funkenspitze | `6x wheelPivots`, `welderTipPivot.glow` | `/models/engi.glb` |
+| `ghost` | Bot (Scharfschütze) | `r=0.45m` / `1x1` | Schlanker V-Torso + Mantel, Monokel-Helm, Hände, Stiefel, `10` Gelenke, mehrteiliges `SNIPER_RIFLE` | Monokel-Visier, schmaler Brust-Kern | Tarnung `opacity=0.25` + `invertedHulls` ausblenden | `/models/ghost.glb` |
+| `juggernaut` | Bot (Schwer-Mech) | `r=0.75m` / `1x1` | Massiver V-Torso + Mehrschicht-Brust, Siege-Helm, Schulter-Pods, `10` Gelenke, Doppel-6-Lauf-`MINIGUN` | Visier-Schlitz, Kern, Brust-Vents, Schulter-Streifen | `minigunBarrelPivot` (`28 rad/s`) | `/models/juggernaut.glb` |
+| `mole_sapper` | Bot (Bohr-Sapper) | `r=0.50m` / `1x1` | Keil-Panzerung, Front-Kegelbohrer, 3 gelbe C4-Packs | Bohrer-Führung/Seiten-Streifen | `drillPivot` (`22 rad/s` burrow / `8 rad/s` move), `y=-1.2m` | `/models/mole_sapper.glb` |
+| `spotter_drone` | Drohne (Quad) | `r=0.35m` / `hover=4.0m` | Geformter Rumpf + Kufen, 4 Mantel-Rotoren, Gimbal-Kamera | Triebwerks-LEDs, Sensor-Auge | `4x rotorPivots` (`24 rad/s`), Hover-Bob `±0.12m` | `/models/spotter_drone.glb` |
+| `interceptor_drone` | Drohne (Abfang) | `r=0.35m` / `hover=4.0m` | Pfeil-Rumpf + Mehrschicht-Deck, 2 Gondeln, V-Leitwerk, Doppel-Kanonen | Triebwerks-LEDs, Cockpit-Visier | `rotorPivots`, Hover-Bob | `/models/interceptor_drone.glb` |
 | `CARGO_DRONE` | Transport-Quad | `hover=6.0m` (`low=2.5m`) | Schwerer Quad-Träger, Cargo-Crate, Fallschirm | Positions-/Triebwerks-LEDs | `rotorPivots`, `cargoCratePivot`, `parachuteMesh`, `windVec` Tilt | `/models/CARGO_DRONE.glb` |
-| `awacs_rover` | Fahrzeug (6x6) | `r=0.90m` / `2x1` | Abgeschrägte 6x6-Wanne, Frontscheibe, Radar-Schüssel, `SMG` | Scheiben-/Flanken-Streifen, Radar-Sweep-Ring | `6x wheelPivots`, `turretPivot`, `radarDishPivot` (`2.4 rad/s`), `radarSweepRing` | `/models/awacs_rover.glb` |
-| `heavy_mortar_walker` | Läufer (4-Bein) | `r=0.90m` / `2x1` | 4-Bein-Stabilisatoren, 8 Gelenke, `HEAVY_MORTAR`/`PISTOL`-Turm | Kern, Turm-Streifen | `turretPivot`, `barrelPivot`, Deploy `bodyPivot.y-=0.30m` | `/models/heavy_mortar_walker.glb` |
-| `light_apc` | Panzer (8x8) | `r=1.05m` / `2x1` | Bevel-8x8-Wanne, flacher Turm, `AUTO_CANNON`, 8 Räder | Sehschlitze, schmale Flanken-/Turm-Streifen | `8x wheelPivots`, `turretPivot`, `barrelPivot` | `/models/light_apc.glb` |
-| `siege_tank` | Panzer (Schwer) | `r=1.35m` / `2x2` | Breite Bevel-Wanne, Ketten/8 Laufrollen, Turm, `TANK_CANNON`/`COAX_MG` | Sehschlitze, Turm-Streifen, `MAG_PULSE_SHIELD` | `turretPivot`, `barrelPivot`, `magPulseShieldMesh` (`2.2 rad/s`) | `/models/siege_tank.glb` |
+| `awacs_rover` | Fahrzeug (6x6) | `r=0.90m` / `2x1` | Abgeschrägte 6x6-Wanne, Seitenpanzer, runde AWACS-Radarschüssel, 6 Räder+Radkappen | Scheiben-/Flanken-Streifen, Scheinwerfer, Radar-Sweep | `6x wheelPivots`, `turretPivot`, `radarDishPivot` (`2.4 rad/s`), `radarSweepRing` | `/models/awacs_rover.glb` |
+| `heavy_mortar_walker` | Läufer (4-Bein) | `r=0.90m` / `2x1` | 4-Bein-Stabilisatoren, `8` Gelenke, Mehrschicht-Turm, `HEAVY_MORTAR`+Rückstoßzylinder | Kern, Chassis-Vents, Turm-Streifen | `turretPivot`, `barrelPivot`, Deploy `bodyPivot.y-=0.30m` | `/models/heavy_mortar_walker.glb` |
+| `light_apc` | Panzer (8x8) | `r=1.05m` / `2x1` | Keil-Glacis-8x8-Wanne, Seitenpanzer, Mehrschicht-Turm, mehrteilige `AUTO_CANNON`, 8 Räder | Sehschlitze, Scheinwerfer, Turm-Streifen | `8x wheelPivots`, `turretPivot`, `barrelPivot` | `/models/light_apc.glb` |
+| `siege_tank` | Panzer (Schwer) | `r=1.35m` / `2x2` | Breite Mehrschicht-Wanne+Schürzen, Ketten/8 Laufrollen, Wangen-Turm, Doppel-`TANK_CANNON`+Koax | Sehschlitze, Scheinwerfer, `MAG_PULSE_SHIELD` | `turretPivot`, `barrelPivot`, `magPulseShieldMesh` (`2.2 rad/s`) | `/models/siege_tank.glb` |
 
 ## 5. DYNAMIC STATES, SHIELDS, PROPS & HANGAR SCENE
 - `UNIT_DYNAMIC_STATES`:
@@ -110,24 +110,24 @@
   - `GEMESSEN_IST`:
 | ID | Base-Tris | Hull-Tris (`>40m` culled) | Joints | Contours | Hulls |
 |---|---|---|---|---|---|
-| `scout` | `932` | `360` | `8` | `17` | `13` |
-| `hunter` | `944` | `332` | `8` | `20` | `12` |
-| `aegis` | `916` | `360` | `8` | `17` | `13` |
-| `mule` | `524` | `356` | `0` | `14` | `10` |
-| `mortar` | `540` | `236` | `5` | `12` | `8` |
-| `mine_dog` | `736` | `376` | `8` | `13` | `13` |
-| `leech` | `988` | `256` | `12` | `15` | `9` |
-| `engi` | `776` | `412` | `4` | `17` | `14` |
-| `ghost` | `748` | `280` | `8` | `12` | `10` |
-| `juggernaut` | `872` | `396` | `8` | `13` | `14` |
+| `scout` | `1796` | `360` | `10` | `34` | `13` |
+| `hunter` | `1852` | `360` | `10` | `36` | `13` |
+| `aegis` | `1876` | `388` | `10` | `37` | `14` |
+| `mule` | `824` | `356` | `0` | `17` | `10` |
+| `mortar` | `1624` | `348` | `11` | `34` | `12` |
+| `mine_dog` | `1180` | `500` | `8` | `28` | `17` |
+| `leech` | `1084` | `160` | `12` | `18` | `9` |
+| `engi` | `1424` | `412` | `6` | `29` | `14` |
+| `ghost` | `1784` | `392` | `10` | `35` | `14` |
+| `juggernaut` | `2052` | `484` | `10` | `35` | `17` |
 | `mole_sapper` | `316` | `184` | `0` | `7` | `7` |
-| `spotter_drone` | `1122` | `716` | `0` | `2` | `7` |
-| `interceptor_drone` | `376` | `252` | `0` | `7` | `9` |
+| `spotter_drone` | `1154` | `712` | `0` | `3` | `7` |
+| `interceptor_drone` | `460` | `252` | `0` | `10` | `9` |
 | `CARGO_DRONE` | `1042` | `716` | `0` | `5` | `9` |
-| `awacs_rover` | `464` | `356` | `0` | `10` | `10` |
-| `heavy_mortar_walker` | `732` | `476` | `8` | `17` | `16` |
-| `light_apc` | `640` | `436` | `0` | `12` | `12` |
-| `siege_tank` | `1028` | `488` | `0` | `18` | `16` |
+| `awacs_rover` | `944` | `384` | `0` | `15` | `10` |
+| `heavy_mortar_walker` | `904` | `476` | `8` | `22` | `16` |
+| `light_apc` | `1116` | `436` | `0` | `18` | `12` |
+| `siege_tank` | `1348` | `612` | `0` | `27` | `20` |
 - `SHARED_CACHES_&_DISPOSE`: `_edgesGeoCache` (`WeakMap`), `_sharedContourMat`, `_sharedInvertedHullMat`, `_sharedFrameMat`, `_sharedWeaponMat`, `_sharedJointSphereGeo`, `_sharedJointCylGeo`; `disposeUnitGroup()`, `disposePropGroup()`, `worldRenderer.dispose()` (setzt `activeBlobShadows=0` zurück)
 
 ## 7. EXTENSION CHECKLIST
