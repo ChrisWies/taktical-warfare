@@ -7,7 +7,7 @@
  * WINDOW -> SILL shatter, CRATE break + loot, COLUMN_SPAWN -> RESUPPLY.
  */
 
-import { CHASSIS_STATS, PERF_CONFIG } from '../config/balanceConfig.js';
+import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, PERF_CONFIG, WEAPON_RANGE_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { state } from '../core/state.js';
@@ -30,10 +30,26 @@ export const P1_AVAILABLE_WEAPONS = Object.freeze([
   'SHOTGUN',
 ]);
 
-const AEGIS_CONE_COS = Math.cos((110 * 0.5 * Math.PI) / 180); // cos(55°)
+const AEGIS_CONE_COS = Math.cos((AEGIS_SHIELD_CONFIG.arcDeg * 0.5 * Math.PI) / 180);
 const BOT_HEIGHT = 1.75;
 const CEILING_Y = 3.0;
-const RELOAD_SEC = 1.4;
+
+export function computeFalloffFactor(weaponDef, dist) {
+  if (!weaponDef) return 1.0;
+  const optRange = weaponDef.optimalRange ?? 18;
+  const maxRange = weaponDef.maxRange ?? optRange;
+  if (dist > maxRange) return 0;
+  const mode = weaponDef.falloff?.mode ?? 'none';
+  if (mode === 'none') return 1.0;
+  const minFactor = weaponDef.falloff?.minFactor ?? WEAPON_RANGE_CONFIG.defaultFalloffMin;
+  if (dist <= optRange) return 1.0;
+  if (mode === 'step') return minFactor;
+  if (mode === 'linear' && maxRange > optRange) {
+    const t = Math.min(1, Math.max(0, (dist - optRange) / (maxRange - optRange)));
+    return 1 - t * (1 - minFactor);
+  }
+  return 1.0;
+}
 
 export function aimDirFromYawPitch(yaw = 0, pitch = 0) {
   const cp = Math.cos(pitch);
@@ -116,6 +132,8 @@ export function createWeaponState(weaponId) {
     reserve: Number.isFinite(def.maxReserve) ? def.maxReserve : Infinity,
     cooldown: 0,
     reloadTimer: 0,
+    spinUpTimer: 0,
+    rechargeTimer: 0,
     burstRemaining: 0,
     burstTimer: 0,
   };
@@ -684,9 +702,10 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
   function startReload(bot) {
     if (!bot?.activeWeaponId) return false;
     const { def, state, isFallback } = resolveActiveWeaponDef(bot);
-    if (isFallback || !state || !Number.isFinite(def.magSize)) return false;
+    const reloadSec = def?.reloadSec ?? 0;
+    if (isFallback || !state || def?.infiniteAmmo || !Number.isFinite(def.magSize) || reloadSec <= 0) return false;
     if (state.reloadTimer > 0 || state.mag >= def.magSize || state.reserve <= 0) return false;
-    state.reloadTimer = RELOAD_SEC;
+    state.reloadTimer = reloadSec;
     activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_switch' });
     return true;
   }
@@ -702,7 +721,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     ignoreBounceSelf = false,
     visualOrigin = null,
   } = {}) {
-    const maxRange = weaponDef.optimalRange * 1.4;
+    const baseMaxRange = weaponDef.maxRange ?? (weaponDef.optimalRange * 1.4);
     const spread = spreadOverride !== null ? spreadOverride : weaponDef.spread;
     const jx = (Math.random() - 0.5) * spread;
     const jy = (Math.random() - 0.5) * spread * 0.65;
@@ -714,7 +733,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       z: (baseDir.z + jz) / rawLen,
     };
     let curOrigin = { ...origin };
-    let remaining = maxRange;
+    let remaining = baseMaxRange;
+    let totalDistTraveled = 0;
     let curDamage = weaponDef.damage * damageMult;
     const baseBounces = weaponDef.bounces ?? 0;
     const maxBounces = baseBounces > 0 ? baseBounces : (weaponDef.id !== 'CLUB' && !weaponDef.indirectArc ? 1 : 0);
@@ -728,21 +748,24 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     }
 
     for (let bounce = 0; bounce <= maxBounces && remaining > 0.1; bounce += 1) {
+      // LASER: maxRange applies per segment; all others: total remaining range
+      const segRange = baseBounces > 0 ? baseMaxRange : remaining;
       // 1. Voxel-DDA against world grid
-      const worldHit = castVoxelDDA(curOrigin, curDir, remaining, { mode: 'projectile' });
-      let segmentLimit = worldHit.hit ? worldHit.t : remaining;
+      const worldHit = castVoxelDDA(curOrigin, curDir, segRange, { mode: 'projectile' });
+      let segmentLimit = worldHit.hit ? worldHit.t : segRange;
       let domeHit = null;
       let domeBlockedStop = false;
 
       // 2. Analytical DOME_SHIELD ray-sphere cut (0 mesh raycasts)
+      const domePen = weaponDef.shieldPenetration?.dome ?? weaponDef.domePenetration;
       for (let dIdx = 0; dIdx < domes.length; dIdx += 1) {
         const dome = domes[dIdx];
         if (!dome || dome.active === false) continue;
         const hitDome = intersectRaySphere(curOrigin, curDir, { x: dome.x, y: dome.y ?? 0, z: dome.z }, dome.radius ?? 4.0, segmentLimit);
         if (!hitDome) continue;
-        if (weaponDef.piercing && typeof weaponDef.domePenetration === 'number') {
-          // RAILGUN penetrates dome with 50% damage
-          curDamage *= weaponDef.domePenetration;
+        if (weaponDef.piercing && typeof domePen === 'number') {
+          // RAILGUN penetrates dome with configured shieldPenetration.dome (0.5)
+          curDamage *= domePen;
           stats.domePenetrations += 1;
           worldRenderer?.spawnDebrisBurst?.({ x: hitDome.point.x, y: hitDome.point.y, z: hitDome.point.z, count: 6, color: '#00e5ff', speed: 3.0, size: 0.7 });
         } else {
@@ -784,8 +807,26 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
 
       for (const eh of entityHits) {
         if (eh.t > segmentLimit) break;
+        const hitDist = baseBounces > 0 ? eh.t : (totalDistTraveled + eh.t);
+        const falloffFactor = computeFalloffFactor(weaponDef, hitDist);
+        if (falloffFactor <= 0) {
+          segmentEnd = eh.point;
+          stoppedOnEntity = true;
+          break;
+        }
+        let shotDamage = curDamage * falloffFactor;
+        if (weaponDef.crit && hitDist >= weaponDef.crit.minRange) {
+          shotDamage *= weaponDef.crit.multiplier;
+        }
+        const weatherNow = environmentSystem.getWeather?.();
+        const isRainingNow = weatherNow === 'RAIN_LIGHT' || weatherNow === 'RAIN_HEAVY';
+        if (isRainingNow && typeof weaponDef.weatherMod?.rain?.direct === 'number') {
+          shotDamage *= (1 + weaponDef.weatherMod.rain.direct);
+        }
+
         const deflected = checkAegisDeflection(eh.bot, curDir);
-        if (deflected) {
+        const aegisPen = weaponDef.shieldPenetration?.aegis ?? 0;
+        if (deflected && aegisPen <= 0) {
           stats.aegisDeflections += 1;
           worldRenderer?.spawnDebrisBurst?.({ x: eh.point.x, y: eh.point.y, z: eh.point.z, count: 6, color: '#00e5ff', speed: 4.5, size: 0.65 });
           activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'aegis_deflect' });
@@ -794,9 +835,13 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
           stoppedOnEntity = true;
           break;
         }
+        if (deflected && aegisPen > 0) {
+          shotDamage *= aegisPen;
+        }
+
         const dmgRes = applyDamageToBot(
           eh.bot,
-          curDamage,
+          shotDamage,
           shooter,
           eh.point,
           weaponDef.id,
@@ -804,23 +849,27 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
           onDeath,
         );
         if (dmgRes.damage > 0) onBotDamaged?.(eh.bot, dmgRes.damage);
-        if (weaponDef.id === 'FLAMETHROWER' && eh.bot.hp > 0) {
-          const w = environmentSystem.getWeather?.();
-          if (w !== 'RAIN_LIGHT' && w !== 'RAIN_HEAVY') {
-            eh.bot.burningTimer = 3.0;
+        if (weaponDef.dot && eh.bot.hp > 0) {
+          const rainDotMult = isRainingNow ? (weaponDef.weatherMod?.rain?.dot ?? 0) : 1;
+          if (rainDotMult > 0) {
+            eh.bot.burningTimer = weaponDef.dot.durationSec;
+            eh.bot.burningDps = weaponDef.dot.dps * rainDotMult;
+            eh.bot.burningTickSec = weaponDef.dot.tickSec;
             eh.bot.burningSourceId = shooter?.id ?? null;
           }
         }
-        if (weaponDef.id === 'EMP' && environmentSystem.getWeather?.() === 'RAIN_HEAVY') {
+        if (weaponDef.id === 'EMP' && weatherNow === 'RAIN_HEAVY') {
+          const chainRadius = weaponDef.chain?.radius ?? weaponDef.chainLightningRadius ?? 3.0;
+          const chainMax = weaponDef.chain?.maxTargets ?? weaponDef.chainLightningMaxTargets ?? 2;
           let chained = 0;
           for (const ob of bots) {
             if (!ob || ob.hp <= 0 || ob.id === eh.bot.id || ob.team === shooter?.team) continue;
-            if (Math.hypot(ob.x - eh.bot.x, ob.z - eh.bot.z) <= 3.0) {
+            if (Math.hypot(ob.x - eh.bot.x, ob.z - eh.bot.z) <= chainRadius) {
               ob.stunTimer = Math.max(ob.stunTimer ?? 0, 1.5);
               ob.shieldHits = 0;
               worldRenderer?.spawnEmpChainArc?.(eh.bot, ob, '#00E5FF', 0.35);
               chained += 1;
-              if (chained >= 2) break;
+              if (chained >= chainMax) break;
             }
           }
         }
@@ -861,7 +910,6 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       if (!worldHit.hit) break;
 
       // 5. World tile effect (skip decal on 1x TILE.WALL ricochet bounce)
-      const baseBounces = weaponDef.bounces ?? 0;
       const canReflect = baseBounces > 0
         ? (worldHit.isPlane || Boolean(TILE_PROPERTIES[worldHit.tile]?.reflectsRicochet))
         : (worldHit.tile === TILE.WALL && !worldHit.outOfBounds && bounce < maxBounces);
@@ -872,7 +920,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
 
       // Ricochet reflection (LASER 3x, standard projectiles 1x on TILE.WALL)
       if (willBounce && !tileEffect?.destroyedLowWall && !tileEffect?.shattered) {
-        remaining -= worldHit.t;
+        totalDistTraveled += worldHit.t;
+        if (baseBounces === 0) remaining -= worldHit.t;
         const dot = curDir.x * worldHit.normal.x + curDir.y * worldHit.normal.y + curDir.z * worldHit.normal.z;
         curDir = {
           x: curDir.x - 2 * dot * worldHit.normal.x,
@@ -895,10 +944,12 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
   }
 
   function computeMortarArc(origin, dir, weaponDef = getWeapon('MORTAR'), opts = {}) {
-    const g = 18.0;
+    const g = weaponDef?.projectile?.gravity ?? 9.8;
     const grid = opts.grid ?? arena?.grid;
     const splashRadius = weaponDef?.id === 'HEAVY_MORTAR' ? 4.5 : 3.2;
-    const maxRange = weaponDef?.maxRange ?? weaponDef?.optimalRange ?? 35;
+    const maxRange = (opts.deployed && weaponDef?.maxRangeDeploy)
+      ? weaponDef.maxRangeDeploy
+      : (weaponDef?.maxRange ?? weaponDef?.optimalRange ?? 35);
 
     let vx = 0;
     let vy = 0;
@@ -1100,11 +1151,15 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
 
     if (isFallback) {
       if ((shooter.emergencyCooldown ?? 0) > 0) return { fired: false, reason: 'cooldown' };
-      shooter.emergencyCooldown = def.cooldownSec ?? PERF_CONFIG.lowAmmoPistolCd;
+      shooter.emergencyCooldown = def.autoFallback?.cooldownSec ?? def.cooldownSec ?? PERF_CONFIG.lowAmmoPistolCd;
     } else if (state) {
       if (state.reloadTimer > 0) return { fired: false, reason: 'reloading' };
+      if ((state.rechargeTimer ?? 0) > 0) return { fired: false, reason: 'recharging' };
       if (state.cooldown > 0) return { fired: false, reason: 'cooldown' };
-      if (Number.isFinite(def.magSize) && !shooter.infAmmo) {
+      if ((def.spinUpSec ?? 0) > 0 && ctx.enforceSpinUp && (state.spinUpTimer ?? 0) < def.spinUpSec) {
+        return { fired: false, reason: 'spinning_up' };
+      }
+      if (!def.infiniteAmmo && Number.isFinite(def.magSize) && !shooter.infAmmo) {
         if (state.mag <= 0) {
           if (state.reserve > 0) {
             startReload(shooter);
@@ -1116,10 +1171,17 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
         }
         state.mag = Math.max(0, state.mag - 1);
       }
-      state.cooldown = 1 / Math.max(0.1, def.fireRate);
-      if (def.burstCount && def.burstCount > 1) {
-        state.burstRemaining = def.burstCount - 1;
-        state.burstTimer = 0.075;
+      const burstCount = def.burst?.count ?? def.burstCount ?? 1;
+      const burstInterval = def.burst?.intervalSec ?? 0.075;
+      state.cooldown = (burstCount > 1 && def.burst?.cooldownSec != null)
+        ? def.burst.cooldownSec
+        : (1 / Math.max(0.1, def.fireRate));
+      if (burstCount > 1) {
+        state.burstRemaining = burstCount - 1;
+        state.burstTimer = burstInterval;
+      }
+      if ((def.rechargeSec ?? 0) > 0 && state.mag <= 0) {
+        state.rechargeTimer = def.rechargeSec;
       }
     }
 
@@ -1134,7 +1196,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     const spreadScale = (ctx.isAds ? 0.4 : 1.0) * (ctx.isCrouching ? 0.72 : 1.0);
     const effectiveSpread = (def.spread + (shooter.spreadBloom ?? 0)) * spreadScale;
 
-    if (def.indirectArc) {
+    if (def.projectile?.type === 'arc' || def.indirectArc) {
       const hits = fireMortarShot(shooter, origin, dir, def, {
         ...ctx,
         spreadOverride: ctx.spreadOverride ?? effectiveSpread,
@@ -1165,11 +1227,19 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
 
     if (!bot.weaponStates) return;
     for (const [wId, st] of Object.entries(bot.weaponStates)) {
+      const def = getWeapon(wId);
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
+      if ((st.rechargeTimer ?? 0) > 0) st.rechargeTimer = Math.max(0, st.rechargeTimer - dt);
+      if ((def?.spinUpSec ?? 0) > 0 && wId === bot.activeWeaponId) {
+        if (bot.isSpinningUp || bot.isFiring) {
+          st.spinUpTimer = Math.min(def.spinUpSec, (st.spinUpTimer ?? 0) + dt);
+        } else if ((st.spinUpTimer ?? 0) > 0) {
+          st.spinUpTimer = Math.max(0, st.spinUpTimer - dt);
+        }
+      }
       if (st.reloadTimer > 0) {
         st.reloadTimer = Math.max(0, st.reloadTimer - dt);
         if (st.reloadTimer === 0) {
-          const def = getWeapon(wId);
           if (def && Number.isFinite(def.magSize)) {
             const need = def.magSize - st.mag;
             const take = Math.min(need, st.reserve);
@@ -1182,8 +1252,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
         st.burstTimer -= dt;
         if (st.burstTimer <= 0) {
           st.burstRemaining -= 1;
-          st.burstTimer = 0.075;
-          const def = getWeapon(wId);
+          st.burstTimer = def?.burst?.intervalSec ?? 0.075;
           if (def && (bot.infAmmo || st.mag > 0)) {
             if (!bot.infAmmo) st.mag = Math.max(0, st.mag - 1);
             const origin = ctx.getOrigin
@@ -1225,7 +1294,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
         } else {
           bot.burningTimer = Math.max(0, bot.burningTimer - dt);
           if (!bot.godMode) {
-            bot.hp = Math.max(0, bot.hp - 6.0 * dt);
+            const dps = bot.burningDps ?? 14;
+            bot.hp = Math.max(0, bot.hp - dps * dt);
             if (bot.hp <= 0) {
               const src = bots.find((b) => b.id === bot.burningSourceId) ?? null;
               ctx.onDeath?.(bot, src);

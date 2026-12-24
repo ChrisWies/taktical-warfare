@@ -2005,3 +2005,132 @@ export const USER_SETTINGS_DEFAULTS = Object.freeze({
     lastSyncAt: 0,
   }),
 });
+
+// =============================================================================
+// 12. WEAPON & COMBAT CONSISTENCY CONFIG (v1.6-weapons)
+// =============================================================================
+
+export const OVERHEAT_CONFIG = Object.freeze({
+  afterSec: 4.0,
+  lockoutSec: 1.5,
+});
+
+export const ARMOR_CONFIG = Object.freeze({
+  scout: Object.freeze({ flat: 0, percent: 0 }),
+  hunter: Object.freeze({ flat: 0, percent: 0 }),
+  aegis: Object.freeze({ flat: 0, percent: 0 }),
+  mule: Object.freeze({ flat: 0, percent: 0 }),
+  mortar: Object.freeze({ flat: 0, percent: 0 }),
+  mine_dog: Object.freeze({ flat: 0, percent: 0 }),
+  engi: Object.freeze({ flat: 0, percent: 0 }),
+  leech: Object.freeze({ flat: 0, percent: 0 }),
+  spotter_drone: Object.freeze({ flat: 0, percent: 0 }),
+  interceptor_drone: Object.freeze({ flat: 0, percent: 0 }),
+  ghost: Object.freeze({ flat: 0, percent: 0 }),
+  awacs_rover: Object.freeze({ flat: 0, percent: 0 }),
+  juggernaut: Object.freeze({ flat: 0, percent: 0.25, upgradedPercent: 0.50 }),
+  heavy_mortar_walker: Object.freeze({ flat: 0, percent: 0 }),
+  light_apc: Object.freeze({ flat: 0, percent: 0 }),
+  siege_tank: Object.freeze({ flat: 0, percent: 0 }),
+  mole_sapper: Object.freeze({ flat: 0, percent: 0 }),
+});
+
+export const HITZONE_CONFIG = Object.freeze({
+  enabled: false,
+  head: 1.5,
+  torso: 1.0,
+  legs: 0.75,
+});
+
+export const WEAPON_UPGRADE_RULES = Object.freeze({
+  optRangePerLv: 0.10,
+  maxRangeScales: false,
+  spreadPerLv: -0.12,
+  magPerLv: 0.20,
+  dmgPerLv: 0.10,
+  dotScales: true,
+});
+
+export const AEGIS_SHIELD_CONFIG = Object.freeze({
+  arcDeg: 110,
+  heightMin: 0,
+  heightMax: 2.2,
+});
+
+export const DOME_SHIELD_CONFIG = Object.freeze({
+  hp: 300,
+  coreHp: 50,
+  coreRadius: 0.5,
+});
+
+export const TIME_ZONE_CONFIG = Object.freeze({
+  enemySpeed: 0.5,
+  projectileSpeed: 0.5,
+});
+
+export const SMOKE_CONFIG = Object.freeze({
+  radius: 6,
+  durationSec: 5,
+  windDriftFactor: 0.3,
+});
+
+export const ACID_CONFIG = Object.freeze({
+  durationSec: 5,
+  rainNeutralizeSec: 2,
+});
+
+export const AIM_DELAY_BY_WEAPON = Object.freeze({
+  sniper: 1.2,
+  railgun: 1.0,
+  mg: 0.7,
+  smg: 0.4,
+  default: 0.75,
+});
+
+export const SUPPRESSION_CONFIG = Object.freeze({
+  minShots: 3,
+  windowSec: 1.0,
+});
+
+export const PEEK_CONFIG = Object.freeze({
+  durationSec: 1.5,
+  cooldownSec: 2.5,
+});
+
+export const TERRAIN_MOD_CONFIG = Object.freeze({
+  mud: Object.freeze({ speed: 0.65 }),
+  ice: Object.freeze({ slipFactor: 1.0 }),
+});
+
+export const WEAPON_RANGE_CONFIG = Object.freeze({
+  defaultFalloffMin: 0.3,
+  meleeHardCap: 2.5,
+  applyToBots: false,
+  applyToHitscan: true,
+  applyToProjectile: true,
+  applyToExplosive: true,
+  falloffCurve: 'linear',
+  showInCodex: true,
+  showInDevOverlay: true,
+});
+
+export const WEAPON_HUD_RULES = Object.freeze({
+  hudColorEqualsTracer: true,
+});
+
+export const WEAPON_DESC_TEMPLATE = 'Optimal {optRange} m, max {maxRange} m';
+
+export const SOLAR_HARVESTER_CONFIG = Object.freeze({
+  dayStart: '07:00',
+  dayEnd: '18:00',
+  dayRegenHp: 2,
+  dayEnergyBonus: 0.15,
+  nightRegenHp: 1,
+});
+
+export const OVERCHARGED_CAPACITOR_CONFIG = Object.freeze({
+  fireRateBonus: 0.20,
+  overheatAfterSec: 4.0,
+  lockoutSec: 1.5,
+});
+

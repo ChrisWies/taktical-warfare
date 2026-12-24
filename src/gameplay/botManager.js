@@ -4,6 +4,7 @@
  */
 
 import {
+  AIM_DELAY_BY_WEAPON,
   ARENA_SCALING,
   CHASSIS_STATS,
   ENV_REFLEX_MODES,
@@ -54,6 +55,17 @@ export const CLUSTER_TEMPLATES = Object.freeze({
 
 function dist2D(ax, az, bx, bz) {
   return Math.hypot(ax - bx, az - bz);
+}
+
+function getWeaponAimDelay(weaponId) {
+  if (!weaponId) return AIM_DELAY_BY_WEAPON.default;
+  const key = String(weaponId).toLowerCase();
+  if (key in AIM_DELAY_BY_WEAPON) return AIM_DELAY_BY_WEAPON[key];
+  if (key.includes('sniper')) return AIM_DELAY_BY_WEAPON.sniper;
+  if (key.includes('railgun')) return AIM_DELAY_BY_WEAPON.railgun;
+  if (key.includes('mg') && !key.includes('smg')) return AIM_DELAY_BY_WEAPON.mg;
+  if (key.includes('smg')) return AIM_DELAY_BY_WEAPON.smg;
+  return AIM_DELAY_BY_WEAPON.default;
 }
 
 export function createBotManager({ bus = defaultEventBus } = {}) {
@@ -612,6 +624,10 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     if (cmd === 'A_FIRE' && enemyPos) {
       const wDef = bot.activeWeaponId ? getWeapon(bot.activeWeaponId) : null;
       const optimalRange = wDef?.optimalRange ?? 16;
+      const maxRange = wDef?.maxRange ?? optimalRange;
+      if (sensorCtx.nearestEnemyDist > maxRange) {
+        return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true };
+      }
       const canIndirectFire = Boolean(wDef?.indirectArc) && sensorCtx.nearestEnemyDist <= optimalRange * 0.95;
       if ((sensorCtx.hasLos && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) || canIndirectFire) {
         return { hold: true, speedMult: 1.0, goal: null };
@@ -701,6 +717,16 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
       intent.speedMult = (resolved.speedMult ?? 1.0) * envSpeedMult;
       intent.isSlippery = isSlippery;
       intent.hasLos = sensorCtx.hasLos;
+      const activeWDef = bot.activeWeaponId ? getWeapon(bot.activeWeaponId) : null;
+      const weaponMaxRange = activeWDef?.maxRange ?? activeWDef?.optimalRange ?? Infinity;
+      if (intent.actionCmd === 'A_FIRE' && sensorCtx.nearestEnemyDist > weaponMaxRange) {
+        intent.holdFire = true;
+        intent.canFire = false;
+      } else {
+        intent.holdFire = false;
+      }
+      intent.aimDelay = getWeaponAimDelay(bot.activeWeaponId);
+      bot.aimDelay = intent.aimDelay;
 
       if (!resolved.hold && resolved.goal && flatGrid && arena) {
         const isVeh = CHASSIS_STATS[bot.chassisId]?.unitClass === 'Vehicle';
