@@ -532,7 +532,15 @@ async function bootstrap() {
     bots = [];
     botMap.clear();
     worldRenderer.setSceneEntities({ bots: [], drops: [], wrecks: [], domes: [] });
-    worldRenderer.setHangarMode(true, { squad: buildPlayerSquadConfig(careerManager.getState()) });
+    const meta = state.getSlice('meta');
+    const roster = Array.isArray(meta?.squadState?.roster) ? meta.squadState.roster : [];
+    const hangarSquad = roster.length > 0
+      ? roster.slice(0, 5).map((r) => ({ chassisId: r.chassisId || 'scout', team: 'TEAM_BLUE' }))
+      : undefined;
+    worldRenderer.setHangarMode(true, {
+      ...(hangarSquad ? { squad: hangarSquad } : {}),
+      ...(meta?.squadState?.emblem ? { emblem: meta.squadState.emblem } : {}),
+    });
     uiManager.setTabVisorOpen(false);
     uiManager.setScreen(1);
     syncCombatInputState();
