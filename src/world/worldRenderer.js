@@ -17,6 +17,7 @@ import {
 } from '../config/balanceConfig.js';
 import { assetLoader as defaultAssetLoader } from '../core/assetLoader.js';
 import { TILE, TILE_PROPERTIES } from './arenaRegistry.js';
+import { environmentSystem } from './environmentSystem.js';
 import { getHexVerticesWorld } from './mazeGenerator.js';
 import { ATLAS_SLOTS, textureAtlas as defaultAtlas } from './textureAtlas.js';
 import {
@@ -31,8 +32,10 @@ import {
 } from './models/unitBuilders.js';
 import {
   buildDomeShield,
+  buildFlareOrb,
   buildGroundSurgeRing,
   buildHangarScene,
+  buildHeadlightCone,
   buildJammerProp,
   buildTilePrototypeGeometries,
   buildTowCable,
@@ -175,6 +178,9 @@ export function createWorldRenderer({
   let switchMat = null;
   let beaconMat = null;
 
+  let scorchOverlayMesh = null;
+  const dirtyChunkKeys = new Set();
+
   // Entity solid pools & glow pools
   let poolsRoot = null;
   let botsRoot = null;
@@ -194,7 +200,7 @@ export function createWorldRenderer({
   const poolGeos = [];
   const poolMats = [];
 
-  // Ring buffers for decals, debris, tracers, muzzle flashes, explosions, smoke, killcam
+  // Ring buffers for decals, debris, tracers, muzzle flashes, explosions, smoke, envParticles, lightning, killcam
   const decals = new Array(MAX_DECAL_INSTANCES).fill(null);
   let decalCursor = 0;
   let decalsDirty = false;
@@ -206,6 +212,12 @@ export function createWorldRenderer({
   const explosionFlashes = [];
   const smokeParticles = new Array(MAX_SMOKE_INSTANCES).fill(null);
   let smokeCursor = 0;
+  const MAX_ENV_PARTICLES = 180;
+  const envParticles = new Array(MAX_ENV_PARTICLES).fill(null);
+  let envParticleCursor = 0;
+  const lightningArcs = [];
+  let envVfxAccum = 0;
+  let ionFlashTimer = 0;
   let killcamBeam = null;
   let ricochetPreviewLine = null;
   let ricochetPreviewPositions = null;
@@ -217,6 +229,7 @@ export function createWorldRenderer({
   let timeAccum = 0;
   let lampPositions = [];
   let beaconPositions = [];
+  let relayPositions = [];
   let activeBotsRef = [];
   let activeDropsRef = [];
   let activeWrecksRef = [];
@@ -261,10 +274,13 @@ export function createWorldRenderer({
       solidAtlasMat = new THREE.MeshLambertMaterial(common);
     }
 
+    const pal = activeAtlas?.getSeasonPalette?.() ?? {};
     breachWallMat = new THREE.MeshLambertMaterial({ map: getBreachWallTexture() });
-    bushMat = new THREE.MeshLambertMaterial({ color: '#2E5A36' });
-    mudMat = new THREE.MeshLambertMaterial({ color: '#4B3A2A' });
-    iceMat = new THREE.MeshLambertMaterial({ color: '#88D4F2' });
+    bushMat = new THREE.MeshLambertMaterial({ color: pal.bush ?? '#2E5A36' });
+    mudMat = new THREE.MeshLambertMaterial({ color: '#3F2E1E' });
+    iceMat = isPbr
+      ? new THREE.MeshStandardMaterial({ color: '#AEE6FF', roughness: 0.12, metalness: 0.35 })
+      : new THREE.MeshLambertMaterial({ color: '#A8E4FF', emissive: '#1E4E6E', emissiveIntensity: 0.28 });
     gateMat = new THREE.MeshLambertMaterial({ color: '#2F3B4A' });
     switchMat = new THREE.MeshLambertMaterial({ color: '#FFD600' });
 
@@ -470,6 +486,72 @@ export function createWorldRenderer({
     mortarImpactRing.name = 'tw_mortar_impact_ring';
     mortarImpactRing.visible = false;
     poolsRoot.add(mortarImpactRing);
+
+    // 1-Draw-Call Night Headlight Cones Pool (buildHeadlightCone geometry)
+    const coneGeo = new THREE.ConeGeometry(1.6, 7.5, 10, 1, true);
+    coneGeo.rotateX(Math.PI / 2);
+    coneGeo.translate(0, 0, -3.75);
+    const coneMat = makeGlowMat({ transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    poolGeos.push(coneGeo);
+    glowPool.headlightCones = new THREE.InstancedMesh(coneGeo, coneMat, MAX_BOT_INSTANCES);
+    glowPool.headlightCones.name = 'tw_headlight_cones';
+    initInstancedColors(glowPool.headlightCones, MAX_BOT_INSTANCES, '#FFF3C4');
+    poolsRoot.add(glowPool.headlightCones);
+
+    // 1-Draw-Call Flare Orbs & Ground Light Circles (buildFlareOrb)
+    const flareOrbGeo = new THREE.SphereGeometry(0.28, 8, 8);
+    const flareOrbMat = makeGlowMat({ transparent: true, opacity: 0.95, depthWrite: false });
+    poolGeos.push(flareOrbGeo);
+    glowPool.flareOrbs = new THREE.InstancedMesh(flareOrbGeo, flareOrbMat, 32);
+    glowPool.flareOrbs.name = 'tw_flare_orbs';
+    initInstancedColors(glowPool.flareOrbs, 32, '#FFCA28');
+    poolsRoot.add(glowPool.flareOrbs);
+
+    const flareCircleGeo = new THREE.CircleGeometry(1, 24);
+    flareCircleGeo.rotateX(-Math.PI / 2);
+    const flareCircleMat = makeGlowMat({ transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
+    poolGeos.push(flareCircleGeo);
+    glowPool.flareGroundCircles = new THREE.InstancedMesh(flareCircleGeo, flareCircleMat, 32);
+    glowPool.flareGroundCircles.name = 'tw_flare_ground_circles';
+    initInstancedColors(glowPool.flareGroundCircles, 32, '#FFE082');
+    poolsRoot.add(glowPool.flareGroundCircles);
+
+    // 1-Draw-Call Air/Ground Event Markers & Solar Relays Ring/Disc Pool
+    const eventMarkerGeo = new THREE.RingGeometry(0.84, 1.0, 28);
+    eventMarkerGeo.rotateX(-Math.PI / 2);
+    const eventMarkerMat = makeGlowMat({ transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
+    poolGeos.push(eventMarkerGeo);
+    glowPool.eventMarkers = new THREE.InstancedMesh(eventMarkerGeo, eventMarkerMat, 64);
+    glowPool.eventMarkers.name = 'tw_event_markers';
+    initInstancedColors(glowPool.eventMarkers, 64, '#FF3D00');
+    poolsRoot.add(glowPool.eventMarkers);
+
+    // 1-Draw-Call Parachute Drop Pool (SUPPLY_DROP / FLARE_DROP 3s descent)
+    const paraGeo = new THREE.BoxGeometry(0.95, 0.95, 0.95);
+    const paraMat = makeSolidMat();
+    poolGeos.push(paraGeo);
+    solidPool.parachutes = new THREE.InstancedMesh(paraGeo, paraMat, 16);
+    solidPool.parachutes.name = 'tw_parachute_drops';
+    initInstancedColors(solidPool.parachutes, 16, '#00E676');
+    poolsRoot.add(solidPool.parachutes);
+
+    // 1-Draw-Call Lightning & EMP Chain-Lightning Pool
+    const boltGeo = new THREE.BoxGeometry(0.08, 1.0, 0.08);
+    const boltMat = makeGlowMat({ transparent: true, opacity: 0.92, depthWrite: false });
+    poolGeos.push(boltGeo);
+    glowPool.lightningArcs = new THREE.InstancedMesh(boltGeo, boltMat, 48);
+    glowPool.lightningArcs.name = 'tw_lightning_arcs';
+    initInstancedColors(glowPool.lightningArcs, 48, '#80D8FF');
+    poolsRoot.add(glowPool.lightningArcs);
+
+    // 1-Draw-Call Environment Particles Pool (Flamethrower cone, Autumn leaves, Summer dust, Dawn mist, Mud splashes)
+    const envPartGeo = new THREE.BoxGeometry(0.22, 0.14, 0.22);
+    const envPartMat = makeGlowMat({ transparent: true, opacity: 0.78, depthWrite: false });
+    poolGeos.push(envPartGeo);
+    solidPool.envParticles = new THREE.InstancedMesh(envPartGeo, envPartMat, MAX_ENV_PARTICLES);
+    solidPool.envParticles.name = 'tw_env_particles';
+    initInstancedColors(solidPool.envParticles, MAX_ENV_PARTICLES, '#FF9100');
+    poolsRoot.add(solidPool.envParticles);
   }
 
   function chunkKey(cx, cz) {
@@ -665,6 +747,7 @@ export function createWorldRenderer({
   function rebuildStaticBeacons() {
     lampPositions = [];
     beaconPositions = [];
+    relayPositions = [];
     for (const j of jammerVisuals) {
       propsRoot?.remove(j);
       disposePropGroup(j);
@@ -677,8 +760,10 @@ export function createWorldRenderer({
         const t = arena.grid[z][x];
         if (t === TILE.PEDESTAL) {
           beaconPositions.push({ x: x + 0.5, y: 1.55, z: z + 0.5, s: [0.26, 0.26, 0.26], color: '#ffd600', pulse: true });
+          relayPositions.push({ x: x + 0.5, z: z + 0.5 });
         } else if (t === TILE.RESUPPLY) {
           beaconPositions.push({ x: x + 0.5, y: 0.4, z: z + 0.5, s: [0.32, 0.08, 0.32], color: '#00e676', pulse: true });
+          relayPositions.push({ x: x + 0.5, z: z + 0.5 });
         } else if (t === TILE.JAMMER && propsRoot) {
           const jProp = buildJammerProp({ showContours: allowContours });
           jProp.position.set(x + 0.5, 0, z + 0.5);
@@ -754,12 +839,39 @@ export function createWorldRenderer({
       hexRimLine.name = 'tw_hex_rim';
       chunkRoot.add(hexRimLine);
     }
+    if (scorchOverlayMesh) {
+      scorchOverlayMesh.geometry?.dispose?.();
+      scorchOverlayMesh.material?.dispose?.();
+      chunkRoot?.remove(scorchOverlayMesh);
+      scorchOverlayMesh = null;
+    }
+    const scorchTex = activeAtlas.getScorchTexture?.();
+    if (scorchTex && arena.width > 0 && arena.height > 0) {
+      const sGeo = new THREE.PlaneGeometry(arena.width, arena.height);
+      sGeo.rotateX(-Math.PI / 2);
+      const sMat = new THREE.MeshBasicMaterial({
+        map: scorchTex,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      });
+      scorchOverlayMesh = new THREE.Mesh(sGeo, sMat);
+      scorchOverlayMesh.name = 'tw_scorch_overlay';
+      scorchOverlayMesh.position.set(arena.width * 0.5, 0.012, arena.height * 0.5);
+      scorchOverlayMesh.renderOrder = 1;
+      chunkRoot.add(scorchOverlayMesh);
+    }
+
     renderStats.totalChunks = chunks.size;
     rebuildStaticBeacons();
     // Reset decals/debris/effects for fresh arena
     decals.fill(null);
     debris.fill(null);
     smokeParticles.fill(null);
+    envParticles.fill(null);
+    lightningArcs.length = 0;
     tracers.length = 0;
     muzzleFlashes.length = 0;
     explosionFlashes.length = 0;
@@ -768,6 +880,34 @@ export function createWorldRenderer({
     if (solidPool.decals) {
       initInstancedColors(solidPool.decals, MAX_DECAL_INSTANCES, '#ffffff');
       decalsDirty = false;
+    }
+  }
+
+  function markTileDirty(gx, gz) {
+    if (!arena) return;
+    if (gz < 0 || gz >= arena.height || gx < 0 || gx >= arena.width) return;
+    const cx = Math.floor(gx / chunkSize);
+    const cz = Math.floor(gz / chunkSize);
+    dirtyChunkKeys.add(chunkKey(cx, cz));
+  }
+
+  function rebuildDirtyChunks() {
+    if (dirtyChunkKeys.size === 0) return;
+    for (const key of dirtyChunkKeys) {
+      const [cxStr, czStr] = key.split('_');
+      rebuildChunk(Number(cxStr), Number(czStr));
+    }
+    dirtyChunkKeys.clear();
+  }
+
+  function onSeasonChanged() {
+    const pal = activeAtlas?.getSeasonPalette?.();
+    if (solidAtlasMat) {
+      solidAtlasMat.map = activeAtlas?.getAlbedoTexture?.() ?? solidAtlasMat.map;
+      solidAtlasMat.needsUpdate = true;
+    }
+    if (bushMat && pal?.bush) {
+      bushMat.color.set(pal.bush);
     }
   }
 
@@ -1178,13 +1318,110 @@ export function createWorldRenderer({
     updateGroundSurgeRing(groundSurgeGroup, 0.5);
   }
 
+  function spawnSmoke(x, y = 0.4, z = 0, opts = {}) {
+    spawnSmokeCloud({ x, y, z, ...opts });
+  }
+
+  function spawnDebris(x, y = 0.4, z = 0, opts = {}) {
+    spawnDebrisBurst({ x, y, z, ...opts });
+  }
+
+  function spawnExplosionFlash(x, y = 0.5, z = 0, radius = 1.8, color = '#ff8f00', ttl = 0.25) {
+    if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
+    explosionFlashes.push({ x, y, z, radius, age: 0, ttl, color });
+  }
+
+  function spawnEnvParticle(p) {
+    envParticles[envParticleCursor] = {
+      x: p.x ?? 0,
+      y: p.y ?? 0.5,
+      z: p.z ?? 0,
+      vx: p.vx ?? 0,
+      vy: p.vy ?? 0,
+      vz: p.vz ?? 0,
+      sx: p.sx ?? 1,
+      sy: p.sy ?? 1,
+      sz: p.sz ?? 1,
+      rx: p.rx ?? 0,
+      ry: p.ry ?? 0,
+      color: p.color ?? '#ff9100',
+      age: 0,
+      ttl: p.ttl ?? 0.8,
+      gravity: p.gravity ?? 0,
+      windFactor: p.windFactor ?? 0,
+    };
+    envParticleCursor = (envParticleCursor + 1) % MAX_ENV_PARTICLES;
+  }
+
+  function spawnFlamethrowerCone(origin, dir, range = 8.0) {
+    if (!origin || !dir) return;
+    const density = Math.max(0.25, particleDensity);
+    const count = Math.max(2, Math.round(7 * density));
+    const len = Math.hypot(dir.x ?? 0, dir.y ?? 0, dir.z ?? 0) || 1;
+    const dx = (dir.x ?? 0) / len;
+    const dy = (dir.y ?? 0) / len;
+    const dz = (dir.z ?? 0) / len;
+    for (let i = 0; i < count; i += 1) {
+      const spread = 0.16;
+      const vx = (dx + (Math.random() - 0.5) * spread) * (range * 2.1);
+      const vy = (dy + (Math.random() - 0.5) * spread) * (range * 2.1) + 0.4;
+      const vz = (dz + (Math.random() - 0.5) * spread) * (range * 2.1);
+      spawnEnvParticle({
+        x: origin.x + dx * 0.45,
+        y: origin.y + dy * 0.45,
+        z: origin.z + dz * 0.45,
+        vx,
+        vy,
+        vz,
+        sx: 1.6 + Math.random() * 1.2,
+        sy: 1.6 + Math.random() * 1.2,
+        sz: 1.6 + Math.random() * 1.2,
+        color: i % 2 === 0 ? '#FF6D00' : '#FFD600',
+        ttl: 0.42,
+        windFactor: 0.15,
+      });
+    }
+  }
+
+  function spawnEmpChainArc(fromPos, toPos, color = '#00E5FF', ttl = 0.35) {
+    if (!fromPos || !toPos) return;
+    if (lightningArcs.length >= 48) lightningArcs.shift();
+    lightningArcs.push({
+      x1: fromPos.x ?? 0,
+      y1: fromPos.y ?? 0.9,
+      z1: fromPos.z ?? 0,
+      x2: toPos.x ?? 0,
+      y2: toPos.y ?? 0.9,
+      z2: toPos.z ?? 0,
+      color,
+      ttl,
+      maxTtl: ttl,
+    });
+  }
+
   function setWeatherEffect(mode = 'CLEAR') {
     weatherMode = mode || 'CLEAR';
     if (!weatherPool) return;
     weatherPool.mode = weatherMode;
-    if (weatherMode === 'SNOW') weatherPool.mat.color.set('#E6F4FF');
-    else if (weatherMode === 'SANDSTORM') weatherPool.mat.color.set('#D8A86C');
-    else weatherPool.mat.color.set('#B3E5FC');
+    if (weatherMode === 'SNOW' || weatherMode === 'BLIZZARD') {
+      weatherPool.mat.color.set('#E6F4FF');
+      weatherPool.mat.opacity = 0.78;
+    } else if (weatherMode === 'SANDSTORM') {
+      weatherPool.mat.color.set('#D8A86C');
+      weatherPool.mat.opacity = 0.72;
+    } else if (weatherMode === 'ION_STORM') {
+      weatherPool.mat.color.set('#9E7BFF');
+      weatherPool.mat.opacity = 0.65;
+    } else if (weatherMode === 'DENSE_FOG') {
+      weatherPool.mat.color.set('#CBD5E1');
+      weatherPool.mat.opacity = 0.28;
+    } else if (weatherMode === 'RAIN_HEAVY') {
+      weatherPool.mat.color.set('#90CAF9');
+      weatherPool.mat.opacity = 0.68;
+    } else {
+      weatherPool.mat.color.set('#B3E5FC');
+      weatherPool.mat.opacity = 0.52;
+    }
   }
 
   function setHangarMode(active, opts = {}) {
@@ -1644,28 +1881,465 @@ export function createWorldRenderer({
       }
     }
 
-    // Update 1-Draw-Call Weather Particle Pool (RAIN / SNOW / SANDSTORM)
-    if (weatherPool && weatherMode !== 'CLEAR') {
+    // Update 1-Draw-Call Weather Particle Pool (coupled to windVec)
+    const wv = environmentSystem.getWindVec?.() ?? { x: 1.5, z: 0.5, speed: 1.5 };
+    const envWeather = environmentSystem.getWeather?.() ?? weatherMode;
+    const envSeason = environmentSystem.getSeason?.() ?? activeAtlas?.getSeasonId?.() ?? 'INDUSTRIAL';
+    const envPhase = environmentSystem.getTimePhase?.() ?? 'DAY';
+    const envHour = environmentSystem.getClockHour?.() ?? 12.0;
+
+    // Ground wetness & evening glare tint on solidAtlasMat
+    if (solidAtlasMat) {
+      if (envWeather === 'RAIN_HEAVY') solidAtlasMat.color.set('#7E8A96');
+      else if (envWeather === 'RAIN_LIGHT') solidAtlasMat.color.set('#A5B2BF');
+      else if (envPhase === 'EVENING') solidAtlasMat.color.set('#FFD9C4');
+      else solidAtlasMat.color.set('#FFFFFF');
+    }
+
+    const activeWeatherVis = envWeather !== 'CLEAR' || envSeason === 'WINTER';
+    if (weatherPool && activeWeatherVis) {
       weatherPool.mesh.visible = true;
       const cx = camera?.position?.x ?? 0;
       const cz = camera?.position?.z ?? 0;
-      const isSnow = weatherMode === 'SNOW';
-      const isSand = weatherMode === 'SANDSTORM';
+      const isSnow = envWeather === 'BLIZZARD' || envWeather === 'SNOW' || (envWeather === 'CLEAR' && envSeason === 'WINTER');
+      const isSand = envWeather === 'SANDSTORM';
+      const isFog = envWeather === 'DENSE_FOG';
+      const isHeavy = envWeather === 'RAIN_HEAVY' || envWeather === 'BLIZZARD';
+
+      if (isSnow) weatherPool.mat.color.set('#E6F4FF');
+      else if (isSand) weatherPool.mat.color.set('#D8A86C');
+      else if (envWeather === 'ION_STORM') weatherPool.mat.color.set('#9E7BFF');
+      else if (isFog) weatherPool.mat.color.set('#CBD5E1');
+      else weatherPool.mat.color.set('#90CAF9');
+
+      // Tilt rain/snow streaks along windVec
+      if (isSand) {
+        _dir.set(wv.x || 1, -0.15, wv.z || 0.2).normalize();
+      } else {
+        _dir.set(wv.x * 0.42, -1, wv.z * 0.42).normalize();
+      }
+      _quat.setFromUnitVectors(_up, _dir);
+
+      const windDriftX = wv.x * (isSand ? 3.2 : isSnow ? 1.3 : 1.1);
+      const windDriftZ = wv.z * (isSand ? 3.2 : isSnow ? 1.3 : 1.1);
+      const activeCount = isHeavy || isSand ? weatherPool.count : Math.floor(weatherPool.count * 0.75);
       for (let i = 0; i < weatherPool.count; i += 1) {
+        if (i >= activeCount) {
+          weatherPool.mesh.setMatrixAt(i, ZERO_SCALE_MATRIX);
+          continue;
+        }
         const p = weatherPool.particles[i];
-        p.y -= (isSnow ? p.speed * 0.25 : p.speed) * dt;
-        if (isSand) p.x += dt * 14.0;
+        p.y -= (isSnow ? p.speed * 0.28 : isFog ? p.speed * 0.1 : isSand ? p.speed * 0.35 : p.speed * (isHeavy ? 1.35 : 1.0)) * dt;
+        p.x += windDriftX * dt;
+        p.z += windDriftZ * dt;
         if (p.y < 0.2) p.y = 16.0;
         if (p.x > 20) p.x -= 40;
+        if (p.x < -20) p.x += 40;
+        if (p.z > 20) p.z -= 40;
+        if (p.z < -20) p.z += 40;
         _pos.set(cx + p.x, p.y, cz + p.z);
-        _quat.identity();
-        _scale.set(isSnow ? 2.0 : 1.0, isSand ? 0.4 : 1.0, isSnow ? 2.0 : 1.0);
+        if (isSnow) _scale.set(2.2, 0.35, 2.2);
+        else if (isSand) _scale.set(1.4, 1.8, 1.4);
+        else if (isFog) _scale.set(6.0, 0.4, 6.0);
+        else _scale.set(0.75, isHeavy ? 1.9 : 1.3, 0.75);
         _m4.compose(_pos, _quat, _scale);
         weatherPool.mesh.setMatrixAt(i, _m4);
       }
       weatherPool.mesh.instanceMatrix.needsUpdate = true;
     } else if (weatherPool) {
       weatherPool.mesh.visible = false;
+    }
+
+    // 5b. 1-Draw-Call Night Headlight Cones (20:00–05:00, disabled for STEALTH_DARK)
+    if (glowPool.headlightCones) {
+      let hcIdx = 0;
+      if (envPhase === 'NIGHT') {
+        for (let i = 0; i < activeBotsRef.length && hcIdx < MAX_BOT_INSTANCES; i += 1) {
+          const b = activeBotsRef[i];
+          if (!b || b.hp <= 0) continue;
+          const chassis = CHASSIS_STATS[b.chassisId];
+          const lightsOn = b.headlightsOn ?? (b.envReflex !== 'STEALTH_DARK' && (chassis?.unitClass === 'Vehicle' || b.envReflex === 'AGGRESSIVE_LIGHTS' || b.isPlayerControlled));
+          if (!lightsOn || b.envReflex === 'STEALTH_DARK') continue;
+          _pos.set(b.x, (b.y ?? 0) + 0.65, b.z);
+          _euler.set(0, b.yaw ?? 0, 0);
+          _quat.setFromEuler(_euler);
+          _scale.setScalar(1.0);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.headlightCones.setMatrixAt(hcIdx, _m4);
+          hcIdx += 1;
+        }
+      }
+      glowPool.headlightCones.count = hcIdx;
+      glowPool.headlightCones.instanceMatrix.needsUpdate = true;
+    }
+
+    // 5c. 1-Draw-Call Flare Orbs & Ground Light Circles (18–30m)
+    if (glowPool.flareOrbs && glowPool.flareGroundCircles) {
+      const lightZones = environmentSystem.getActiveLightZones?.() ?? [];
+      let fIdx = 0;
+      for (let i = 0; i < lightZones.length && fIdx < 32; i += 1) {
+        const lz = lightZones[i];
+        const bobY = 3.2 + Math.sin(timeAccum * 2.5 + i) * 0.25;
+        _pos.set(lz.x, bobY, lz.z);
+        _quat.identity();
+        _scale.setScalar(1.0 + Math.sin(timeAccum * 8 + i) * 0.08);
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.flareOrbs.setMatrixAt(fIdx, _m4);
+
+        _pos.set(lz.x, 0.05, lz.z);
+        _scale.set(lz.radius, 1, lz.radius);
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.flareGroundCircles.setMatrixAt(fIdx, _m4);
+        fIdx += 1;
+      }
+      glowPool.flareOrbs.count = fIdx;
+      glowPool.flareOrbs.instanceMatrix.needsUpdate = true;
+      glowPool.flareGroundCircles.count = fIdx;
+      glowPool.flareGroundCircles.instanceMatrix.needsUpdate = true;
+    }
+
+    // 5d. 1-Draw-Call Air/Ground Event Markers, Thermal Vents, Sinkholes & DAY Solar Trickle
+    if (glowPool.eventMarkers) {
+      let emIdx = 0;
+      let pIdx = 0;
+      const pendingAir = environmentSystem.getPendingAirEvents?.() ?? [];
+      const pendingGnd = environmentSystem.getPendingGroundEvents?.() ?? [];
+      const activeZones = environmentSystem.getActiveGroundZones?.() ?? [];
+      const driftM = environmentSystem.getParachuteDriftMeters?.() ?? 1.5;
+      const wNormX = wv.speed > 0.01 ? wv.x / wv.speed : 0;
+      const wNormZ = wv.speed > 0.01 ? wv.z / wv.speed : 0;
+
+      for (const evt of pendingAir) {
+        if (emIdx >= 64) break;
+        const pulse = 0.88 + Math.sin(timeAccum * 9) * 0.12;
+        if (evt.type === 'AIRSTRIKE_RUN') {
+          const len = Math.hypot(evt.dirX ?? 1, evt.dirZ ?? 0) || 1;
+          const ux = (evt.dirX ?? 1) / len;
+          const uz = (evt.dirZ ?? 0) / len;
+          for (let b = 0; b < 5 && emIdx < 64; b += 1) {
+            const off = (b - 2) * 3.5;
+            _pos.set(evt.x + ux * off, 0.07, evt.z + uz * off);
+            _quat.identity();
+            const r = evt.stage === 'WARNING_CIRCLE' ? 3.2 * pulse : 2.2;
+            _scale.set(r, 1, r);
+            _m4.compose(_pos, _quat, _scale);
+            glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+            _color.set(evt.stage === 'WARNING_CIRCLE' ? '#FF1744' : '#FF5252');
+            glowPool.eventMarkers.setColorAt(emIdx, _color);
+            emIdx += 1;
+          }
+        } else {
+          const r = evt.type === 'EMP_BOMBING' ? 15 : evt.type === 'FLARE_DROP' ? 25 : 4.5;
+          const col = evt.type === 'EMP_BOMBING' ? '#00E5FF'
+            : evt.type === 'SUPPLY_DROP' ? '#00E676'
+            : evt.type === 'FLARE_DROP' ? '#FFAB00'
+            : '#FF9100';
+          _pos.set(evt.x, 0.07, evt.z);
+          _quat.identity();
+          _scale.set(r * pulse, 1, r * pulse);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+          _color.set(col);
+          glowPool.eventMarkers.setColorAt(emIdx, _color);
+          emIdx += 1;
+
+          // 3s Parachute descent for SUPPLY_DROP / FLARE_DROP
+          if ((evt.type === 'SUPPLY_DROP' || evt.type === 'FLARE_DROP') && evt.timerSec <= 3.0 && solidPool.parachutes && pIdx < 16) {
+            const prog = 1 - Math.max(0, evt.timerSec) / 3.0;
+            const px = evt.x + wNormX * driftM * prog;
+            const pz = evt.z + wNormZ * driftM * prog;
+            const py = 18 * (1 - prog) + 0.5;
+            _pos.set(px, py, pz);
+            _euler.set(wv.z * 0.04, timeAccum * 0.8, -wv.x * 0.04);
+            _quat.setFromEuler(_euler);
+            _scale.setScalar(1.0);
+            _m4.compose(_pos, _quat, _scale);
+            solidPool.parachutes.setMatrixAt(pIdx, _m4);
+            _color.set(evt.type === 'FLARE_DROP' ? '#FFAB00' : '#00E676');
+            solidPool.parachutes.setColorAt(pIdx, _color);
+            pIdx += 1;
+          }
+        }
+      }
+
+      for (const ge of pendingGnd) {
+        if (emIdx >= 64) break;
+        const pulse = 0.85 + Math.sin(timeAccum * 10) * 0.15;
+        const r = ge.type === 'SINKHOLE_MUD' ? 12 : ge.type === 'THERMAL_VENT' ? 8 : 10;
+        const col = ge.type === 'GROUND_SURGE' ? '#00E5FF' : ge.type === 'SINKHOLE_MUD' ? '#8D6E63' : '#FF6D00';
+        _pos.set(ge.x, 0.07, ge.z);
+        _quat.identity();
+        _scale.set(r * pulse, 1, r * pulse);
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+        _color.set(col);
+        glowPool.eventMarkers.setColorAt(emIdx, _color);
+        emIdx += 1;
+      }
+
+      for (const gz of activeZones) {
+        if (emIdx >= 64) break;
+        if (gz.type === 'THERMAL_VENT') {
+          _pos.set(gz.x, 0.07, gz.z);
+          _quat.identity();
+          _scale.set(gz.radius ?? 6, 1, gz.radius ?? 6);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+          _color.set('#FF9100');
+          glowPool.eventMarkers.setColorAt(emIdx, _color);
+          emIdx += 1;
+          if (emIdx < 64) {
+            const coreR = (gz.coreRadius ?? 3) * (0.9 + Math.sin(timeAccum * 8) * 0.1);
+            _scale.set(coreR, 1, coreR);
+            _m4.compose(_pos, _quat, _scale);
+            glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+            _color.set('#FF3D00');
+            glowPool.eventMarkers.setColorAt(emIdx, _color);
+            emIdx += 1;
+          }
+        } else if (gz.type === 'SINKHOLE_MUD') {
+          _pos.set(gz.x, 0.06, gz.z);
+          _quat.identity();
+          _scale.set(gz.radius ?? 12, 1, gz.radius ?? 12);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+          _color.set('#4E342E');
+          glowPool.eventMarkers.setColorAt(emIdx, _color);
+          emIdx += 1;
+        }
+      }
+
+      // DAY SOLAR_TRICKLE subtle golden glow on relays
+      if (envPhase === 'DAY') {
+        const pulse = 0.9 + Math.sin(timeAccum * 2.5) * 0.1;
+        for (let i = 0; i < relayPositions.length && emIdx < 64; i += 1) {
+          const rp = relayPositions[i];
+          _pos.set(rp.x, 0.06, rp.z);
+          _quat.identity();
+          _scale.set(1.2 * pulse, 1, 1.2 * pulse);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+          _color.set('#FFD54F');
+          glowPool.eventMarkers.setColorAt(emIdx, _color);
+          emIdx += 1;
+        }
+      }
+
+      glowPool.eventMarkers.count = emIdx;
+      glowPool.eventMarkers.instanceMatrix.needsUpdate = true;
+      if (glowPool.eventMarkers.instanceColor) glowPool.eventMarkers.instanceColor.needsUpdate = true;
+      if (solidPool.parachutes) {
+        solidPool.parachutes.count = pIdx;
+        solidPool.parachutes.instanceMatrix.needsUpdate = true;
+        if (solidPool.parachutes.instanceColor) solidPool.parachutes.instanceColor.needsUpdate = true;
+      }
+    }
+
+    // 5e. Periodic Environment VFX Spawner (DAWN_MIST, AUTUMN leaves, SUMMER tank dust, THERMAL_VENT steam, ION_STORM lightning, burning bots)
+    envVfxAccum += dt;
+    if (envVfxAccum >= 0.12) {
+      envVfxAccum = 0;
+      const cx = camera?.position?.x ?? (arena ? arena.width * 0.5 : 20);
+      const cz = camera?.position?.z ?? (arena ? arena.height * 0.5 : 20);
+
+      // DAWN_MIST (MORNING 05:00-08:00) or DENSE_FOG wisps
+      if ((envPhase === 'MORNING' || envHour < 8.0) || envWeather === 'DENSE_FOG') {
+        spawnEnvParticle({
+          x: cx + (Math.random() - 0.5) * 28,
+          y: 0.35 + Math.random() * 0.5,
+          z: cz + (Math.random() - 0.5) * 28,
+          vx: wv.x * 0.5,
+          vy: 0.05,
+          vz: wv.z * 0.5,
+          sx: 6.5,
+          sy: 0.6,
+          sz: 6.5,
+          color: envWeather === 'DENSE_FOG' ? '#B0BEC5' : '#CFD8DC',
+          ttl: 2.4,
+          windFactor: 0.5,
+        });
+      }
+
+      // AUTUMN falling leaves + occasional leaf decal
+      if (envSeason === 'AUTUMN') {
+        const leafColors = ['#E65100', '#FFB300', '#BF360C', '#D84315'];
+        const lx = cx + (Math.random() - 0.5) * 26;
+        const lz = cz + (Math.random() - 0.5) * 26;
+        spawnEnvParticle({
+          x: lx,
+          y: 5.5 + Math.random() * 3.0,
+          z: lz,
+          vx: wv.x * 0.7 + (Math.random() - 0.5) * 0.8,
+          vy: -1.3 - Math.random() * 0.6,
+          vz: wv.z * 0.7 + (Math.random() - 0.5) * 0.8,
+          sx: 0.75,
+          sy: 0.25,
+          sz: 0.75,
+          color: leafColors[Math.floor(Math.random() * leafColors.length)],
+          ttl: 3.5,
+          windFactor: 0.8,
+        });
+        if (Math.random() < 0.25 && arena && lx > 1 && lz > 1 && lx < arena.width - 1 && lz < arena.height - 1) {
+          spawnDecal({ x: lx, y: 0.025, z: lz }, { x: 0, y: 1, z: 0 }, {
+            color: leafColors[Math.floor(Math.random() * leafColors.length)],
+            scale: 0.55,
+            clampToTile: false,
+          });
+        }
+      }
+
+      // RAIN_HEAVY puddles
+      if (envWeather === 'RAIN_HEAVY' && arena && Math.random() < 0.35) {
+        const px = Math.max(1, Math.min(arena.width - 1, cx + (Math.random() - 0.5) * 22));
+        const pz = Math.max(1, Math.min(arena.height - 1, cz + (Math.random() - 0.5) * 22));
+        spawnDecal({ x: px, y: 0.02, z: pz }, { x: 0, y: 1, z: 0 }, {
+          color: '#263849',
+          scale: 1.4,
+          clampToTile: false,
+        });
+      }
+
+      // THERMAL_VENT rising steam/smoke plumes
+      for (const gz of (environmentSystem.getActiveGroundZones?.() ?? [])) {
+        if (gz.type === 'THERMAL_VENT') {
+          spawnSmokeCloud({
+            x: gz.x + (Math.random() - 0.5) * 2.0,
+            y: 0.3,
+            z: gz.z + (Math.random() - 0.5) * 2.0,
+            count: 2,
+            color: '#FFE0B2',
+            riseSpeed: 4.5,
+            ttl: 1.4,
+          });
+        }
+      }
+
+      // Bot movement dust (SUMMER tanks), mud splashes, and burning flames
+      for (const b of activeBotsRef) {
+        if (!b || b.hp <= 0) continue;
+        const speed = Math.hypot(b.vx ?? 0, b.vz ?? 0);
+        const gx = Math.floor(b.x);
+        const gz = Math.floor(b.z);
+        const tile = arena?.grid?.[gz]?.[gx];
+        if (speed > 0.6) {
+          if (envSeason === 'SUMMER' && (b.chassisId === 'siege_tank' || b.chassisId === 'light_apc' || b.chassisId === 'awacs_rover')) {
+            spawnSmokeCloud({ x: b.x, y: 0.2, z: b.z, count: 1, color: '#B5A68A', riseSpeed: 0.8, ttl: 0.9 });
+          }
+          if (tile === TILE.MUD) {
+            spawnEnvParticle({
+              x: b.x + (Math.random() - 0.5) * 0.6,
+              y: 0.25,
+              z: b.z + (Math.random() - 0.5) * 0.6,
+              vx: (Math.random() - 0.5) * 2.5,
+              vy: 1.8 + Math.random() * 1.2,
+              vz: (Math.random() - 0.5) * 2.5,
+              sx: 0.6,
+              sy: 0.6,
+              sz: 0.6,
+              color: '#4E342E',
+              ttl: 0.45,
+              gravity: 9.8,
+            });
+          }
+        }
+        if ((b.burningTimer ?? 0) > 0) {
+          spawnEnvParticle({
+            x: b.x + (Math.random() - 0.5) * 0.5,
+            y: (b.y ?? 0) + 0.8,
+            z: b.z + (Math.random() - 0.5) * 0.5,
+            vx: wv.x * 0.3,
+            vy: 2.2,
+            vz: wv.z * 0.3,
+            sx: 1.2,
+            sy: 1.5,
+            sz: 1.2,
+            color: Math.random() < 0.5 ? '#FF6D00' : '#FFD600',
+            ttl: 0.35,
+          });
+          spawnSmokeCloud({ x: b.x, y: (b.y ?? 0) + 1.1, z: b.z, count: 1, color: '#373A40', riseSpeed: 2.0, ttl: 0.9 });
+        }
+        if (envWeather === 'ION_STORM' && ((b.shieldHits ?? 0) > 0 || b.aegisShieldActive) && Math.random() < 0.35) {
+          spawnEmpChainArc(
+            { x: b.x + (Math.random() - 0.5) * 0.8, y: (b.y ?? 0) + 0.4, z: b.z + (Math.random() - 0.5) * 0.8 },
+            { x: b.x + (Math.random() - 0.5) * 0.8, y: (b.y ?? 0) + 1.5, z: b.z + (Math.random() - 0.5) * 0.8 },
+            '#B388FF',
+            0.18,
+          );
+        }
+      }
+    }
+
+    // ION_STORM sky lightning discharges
+    if (envWeather === 'ION_STORM') {
+      ionFlashTimer -= dt;
+      if (ionFlashTimer <= 0) {
+        ionFlashTimer = 0.5 + Math.random() * 1.4;
+        const cx = camera?.position?.x ?? (arena ? arena.width * 0.5 : 20);
+        const cz = camera?.position?.z ?? (arena ? arena.height * 0.5 : 20);
+        const lx = cx + (Math.random() - 0.5) * 36;
+        const lz = cz + (Math.random() - 0.5) * 36;
+        spawnEmpChainArc({ x: lx, y: 18, z: lz }, { x: lx + (Math.random() - 0.5) * 3, y: 0, z: lz + (Math.random() - 0.5) * 3 }, '#B388FF', 0.22);
+      }
+    }
+
+    // 5f. 1-Draw-Call Lightning & EMP Chain-Lightning Arcs
+    if (glowPool.lightningArcs) {
+      let lIdx = 0;
+      for (let i = lightningArcs.length - 1; i >= 0; i -= 1) {
+        const arc = lightningArcs[i];
+        arc.ttl -= dt;
+        if (arc.ttl <= 0) {
+          lightningArcs.splice(i, 1);
+          continue;
+        }
+        if (lIdx >= 48) continue;
+        _pos.set(arc.x1, arc.y1, arc.z1);
+        _pos2.set(arc.x2, arc.y2, arc.z2);
+        const len = Math.max(0.1, _pos.distanceTo(_pos2));
+        _dir.subVectors(_pos2, _pos).normalize();
+        _pos.add(_pos2).multiplyScalar(0.5);
+        _quat.setFromUnitVectors(_up, _dir);
+        _scale.set(1.2, len, 1.2);
+        _m4.compose(_pos, _quat, _scale);
+        glowPool.lightningArcs.setMatrixAt(lIdx, _m4);
+        _color.set(arc.color);
+        glowPool.lightningArcs.setColorAt(lIdx, _color);
+        lIdx += 1;
+      }
+      glowPool.lightningArcs.count = lIdx;
+      glowPool.lightningArcs.instanceMatrix.needsUpdate = true;
+      if (glowPool.lightningArcs.instanceColor) glowPool.lightningArcs.instanceColor.needsUpdate = true;
+    }
+
+    // 5g. 1-Draw-Call Environment Particles (Flamethrower, Leaves, Mist, Mud Splashes)
+    if (solidPool.envParticles) {
+      let epIdx = 0;
+      for (let i = 0; i < MAX_ENV_PARTICLES; i += 1) {
+        const ep = envParticles[i];
+        if (!ep) continue;
+        ep.age += dt;
+        if (ep.age >= ep.ttl) {
+          envParticles[i] = null;
+          continue;
+        }
+        ep.vy -= ep.gravity * dt;
+        ep.x += (ep.vx + wv.x * ep.windFactor) * dt;
+        ep.y += ep.vy * dt;
+        ep.z += (ep.vz + wv.z * ep.windFactor) * dt;
+        const life = 1 - ep.age / ep.ttl;
+        _pos.set(ep.x, Math.max(0.05, ep.y), ep.z);
+        _euler.set(ep.rx + ep.age * 2.0, ep.ry + ep.age * 2.5, 0);
+        _quat.setFromEuler(_euler);
+        _scale.set(ep.sx * life, ep.sy * life, ep.sz * life);
+        _m4.compose(_pos, _quat, _scale);
+        solidPool.envParticles.setMatrixAt(epIdx, _m4);
+        _color.set(ep.color);
+        solidPool.envParticles.setColorAt(epIdx, _color);
+        epIdx += 1;
+      }
+      solidPool.envParticles.count = epIdx;
+      solidPool.envParticles.instanceMatrix.needsUpdate = true;
+      if (solidPool.envParticles.instanceColor) solidPool.envParticles.instanceColor.needsUpdate = true;
     }
 
     // 6. Tracers + Killcam Beam
@@ -1846,9 +2520,9 @@ export function createWorldRenderer({
           smokeParticles[i] = null;
           continue;
         }
-        sp.x += sp.vx * dt;
+        sp.x += (sp.vx + wv.x * 0.45) * dt;
         sp.y += sp.vy * dt;
-        sp.z += sp.vz * dt;
+        sp.z += (sp.vz + wv.z * 0.45) * dt;
         sp.vx *= 0.96;
         sp.vz *= 0.96;
         const t = sp.age / sp.ttl;
@@ -2121,12 +2795,21 @@ export function createWorldRenderer({
     }
     unitBuilders.dispose();
     propBuilders.dispose();
+    if (scorchOverlayMesh) {
+      scorchOverlayMesh.geometry?.dispose?.();
+      scorchOverlayMesh.material?.dispose?.();
+      chunkRoot?.remove(scorchOverlayMesh);
+      scorchOverlayMesh = null;
+    }
     if (hexRimLine) {
       hexRimLine.geometry?.dispose?.();
       hexRimLine.material?.dispose?.();
       chunkRoot?.remove(hexRimLine);
       hexRimLine = null;
     }
+    envParticles.fill(null);
+    lightningArcs.length = 0;
+    dirtyChunkKeys.clear();
     for (const ch of chunks.values()) disposeChunk(ch);
     chunks.clear();
     for (const g of Object.values(prototypeGeos)) g?.dispose?.();
@@ -2185,6 +2868,9 @@ export function createWorldRenderer({
     dispose,
     loadArena,
     updateTile,
+    markTileDirty,
+    rebuildDirtyChunks,
+    onSeasonChanged,
     setTopDownMode,
     setLighting,
     setArenaTheme,
@@ -2197,6 +2883,11 @@ export function createWorldRenderer({
     spawnCeilingDecal,
     spawnDebrisBurst,
     spawnSmokeCloud,
+    spawnSmoke,
+    spawnDebris,
+    spawnExplosionFlash,
+    spawnFlamethrowerCone,
+    spawnEmpChainArc,
     spawnMuzzleFlash,
     spawnBotExplosion,
     spawnWindowShatter,

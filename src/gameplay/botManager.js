@@ -322,6 +322,25 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
         bot.advanceToSightEdge = false;
       }
     }
+
+    // Auto-deploy FLARE_GRENADE / ILLUMINATION_MORTAR in darkness or extreme weather
+    if (envSystem && (bot.flareCooldown ?? 0) <= 0 && (phase === 'NIGHT' || weather === 'DENSE_FOG' || weather === 'SANDSTORM' || weather === 'BLIZZARD')) {
+      const hasFlareNear = (envSystem.getActiveLightZones?.() ?? []).some((lz) => dist2D(bot.x, bot.z, lz.x, lz.z) <= lz.radius);
+      const isMortar = bot.chassisId === 'mortar' || bot.chassisId === 'heavy_mortar_walker';
+      const hasLowVisChip = (bot.chips ?? bot.chipStack ?? []).some((c) => c?.conditions?.includes?.('C_LOW_VISIBILITY'));
+      if (!hasFlareNear && (isMortar || hasLowVisChip)) {
+        const fx = bot.x - Math.sin(bot.yaw ?? 0) * (isMortar ? 10 : 6);
+        const fz = bot.z - Math.cos(bot.yaw ?? 0) * (isMortar ? 10 : 6);
+        envSystem.addLightZone?.({
+          x: fx,
+          z: fz,
+          radius: isMortar ? 24 : 18,
+          durationSec: 15,
+          clearsDarknessWeather: true,
+        });
+        bot.flareCooldown = 25.0;
+      }
+    }
   }
 
   function hasCycleInLinks(newFromId, newToId) {
@@ -668,9 +687,19 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
       }
 
       const resolved = resolveActionGoal(bot, intent, sensorCtx);
+      const env = ctx.environmentSystem ?? null;
+      const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'interceptor_drone' || bot.chassisId === 'cargo_drone';
+      const envSpeedMult = isDrone
+        ? (env?.getDroneWindMultiplier?.(bot.yaw ?? 0) ?? 1.0)
+        : (env?.getSpeedMultiplierAt?.(bot.x, bot.z) ?? 1.0);
+      const weather = env?.getWeather?.() ?? 'CLEAR';
+      const isSlippery = Boolean(!isDrone && (env?.isOnIce?.(bot.x, bot.z) || weather === 'RAIN_HEAVY' || weather === 'BLIZZARD'));
+      bot.envSpeedMult = envSpeedMult;
+      bot.isSlippery = isSlippery;
       intent.seq = ++intentSeq;
       intent.holdPosition = Boolean(resolved.hold);
-      intent.speedMult = resolved.speedMult ?? 1.0;
+      intent.speedMult = (resolved.speedMult ?? 1.0) * envSpeedMult;
+      intent.isSlippery = isSlippery;
       intent.hasLos = sensorCtx.hasLos;
 
       if (!resolved.hold && resolved.goal && flatGrid && arena) {
@@ -857,6 +886,9 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     simTime += dt;
 
     const allBots = ctx.bots ?? [];
+    for (const b of allBots) {
+      if (b && (b.flareCooldown ?? 0) > 0) b.flareCooldown = Math.max(0, b.flareCooldown - dt);
+    }
     const activeCount = allBots.filter((b) => b.hp > 0).length;
     initWorkerIfNeeded(activeCount);
 

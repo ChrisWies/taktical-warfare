@@ -10,6 +10,7 @@
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
 import { TILE } from '../world/arenaRegistry.js';
+import { environmentSystem } from '../world/environmentSystem.js';
 import { createMinimap } from './minimap.js';
 
 function renderSegmentedBar(pct, total = 12) {
@@ -287,11 +288,17 @@ export function createCombatHud() {
             <input type="range" id="tw-env-wind-slider" min="0" max="12" step="0.5" value="1.5" style="flex:1;accent-color:#ffd600;" aria-label="Windstärke" />
             <span id="tw-env-wind-val" style="font-family:monospace;font-size:10px;min-width:42px;text-align:right;">1.5 m/s</span>
           </div>
+          <button type="button" class="tw-btn" id="tw-env-wind-auto" style="font-size:10px;border-color:#00d8ff;background:rgba(0,216,255,0.18);">[AUTO-WIND / BÖEN]: AN</button>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;">
             <button type="button" class="tw-btn" data-env-event="EARTHQUAKE" style="font-size:10px;">Erdbeben</button>
-            <button type="button" class="tw-btn" data-env-event="AIRSTRIKE_RUN" style="font-size:10px;">Luftschlag</button>
+            <button type="button" class="tw-btn" data-env-event="THERMAL_VENT" style="font-size:10px;">Thermalschlot</button>
             <button type="button" class="tw-btn" data-env-event="GROUND_SURGE" style="font-size:10px;">EMP-Welle</button>
+            <button type="button" class="tw-btn" data-env-event="SINKHOLE_MUD" style="font-size:10px;">Schlammloch</button>
+            <button type="button" class="tw-btn" data-env-event="AIRSTRIKE_RUN" style="font-size:10px;">Luftschlag</button>
+            <button type="button" class="tw-btn" data-env-event="EMP_BOMBING" style="font-size:10px;">EMP-Bombe</button>
+            <button type="button" class="tw-btn" data-env-event="SUPPLY_DROP" style="font-size:10px;">Nachschub</button>
             <button type="button" class="tw-btn" data-env-event="FLARE_DROP" style="font-size:10px;">Leuchtkugel</button>
+            <button type="button" class="tw-btn" data-env-event="ROGUE_REINFORCEMENT" style="font-size:10px;grid-column:span 2;">Rogue-Abwurf</button>
           </div>
         </div>
       `;
@@ -301,21 +308,28 @@ export function createCombatHud() {
       els.envRightToggle = right.querySelector('#tw-env-right-toggle');
       els.envWindSlider = right.querySelector('#tw-env-wind-slider');
       els.envWindVal = right.querySelector('#tw-env-wind-val');
+      els.envWindAutoBtn = right.querySelector('#tw-env-wind-auto');
 
       els.envRightToggle?.addEventListener('click', () => {
         envRightCollapsed = !envRightCollapsed;
         if (els.envRightBody) els.envRightBody.style.display = envRightCollapsed ? 'none' : 'flex';
         if (els.envRightToggle) els.envRightToggle.textContent = envRightCollapsed ? '+' : '−';
       });
+      els.envWindAutoBtn?.addEventListener('click', () => {
+        const cur = environmentSystem.getWindVec?.() ?? { dynamic: true };
+        environmentSystem.setWindDynamic?.(!cur.dynamic);
+      });
       els.envWindSlider?.addEventListener('mousedown', () => { windSliderDragging = true; });
       els.envWindSlider?.addEventListener('mouseup', () => { windSliderDragging = false; });
       els.envWindSlider?.addEventListener('input', (e) => {
         const val = parseFloat(e.target.value);
+        environmentSystem.setWindDynamic?.(false);
         if (els.envWindVal) els.envWindVal.textContent = `${val.toFixed(1)} m/s`;
         onAction?.('envSetWind', val);
       });
       els.envWindSlider?.addEventListener('change', (e) => {
         windSliderDragging = false;
+        environmentSystem.setWindDynamic?.(false);
         onAction?.('envSetWind', parseFloat(e.target.value));
       });
       right.addEventListener('click', (e) => {
@@ -326,9 +340,31 @@ export function createCombatHud() {
         }
         const evBtn = e.target.closest?.('[data-env-event]');
         if (evBtn) {
-          onAction?.('envTriggerEvent', evBtn.getAttribute('data-env-event'));
+          const evType = evBtn.getAttribute('data-env-event');
+          if (evType === 'THERMAL_VENT' || evType === 'SINKHOLE_MUD') {
+            const tx = lastCtx.activeBot?.x ?? lastCtx.dronePose?.x ?? (lastCtx.arena?.width ?? 40) * 0.5;
+            const tz = lastCtx.activeBot?.z ?? lastCtx.dronePose?.z ?? (lastCtx.arena?.height ?? 40) * 0.5;
+            environmentSystem.triggerGroundEvent?.(evType, { x: tx, z: tz });
+          } else {
+            onAction?.('envTriggerEvent', evType);
+          }
         }
       });
+    }
+
+    if (!q('tw-wind-compass')) {
+      const wc = document.createElement('div');
+      wc.id = 'tw-wind-compass';
+      wc.style.cssText = 'position:fixed;right:12px;top:186px;display:flex;align-items:center;gap:6px;background:rgba(13,17,23,0.82);border:1px solid #30363d;padding:4px 8px;font-size:11px;color:#e6edf3;pointer-events:none;z-index:24;';
+      wc.innerHTML = `
+        <span style="font-size:10px;color:#8b949e;">WIND</span>
+        <span id="tw-wind-arrow" style="display:inline-block;font-size:14px;color:#00d8ff;transform:rotate(0deg);transition:transform 0.15s linear;">➤</span>
+        <span id="tw-wind-speed" style="font-family:monospace;font-size:10px;">1.2 m/s</span>
+      `;
+      rootEl.appendChild(wc);
+      els.windCompass = wc;
+      els.windArrow = wc.querySelector('#tw-wind-arrow');
+      els.windSpeed = wc.querySelector('#tw-wind-speed');
     }
 
     if (els.radarCanvas) {
@@ -686,13 +722,27 @@ export function createCombatHud() {
           btn.style.background = active ? 'rgba(255,214,0,0.18)' : '';
         });
         const wSpeed = Number(env.windVec?.speed ?? 1.5);
+        const wDyn = Boolean(env.windVec?.dynamic ?? true);
         if (!windSliderDragging && els.envWindSlider) {
           els.envWindSlider.value = String(wSpeed);
         }
         if (els.envWindVal) {
           els.envWindVal.textContent = `${wSpeed.toFixed(1)} m/s`;
         }
+        if (els.envWindAutoBtn) {
+          els.envWindAutoBtn.textContent = wDyn ? '[AUTO-WIND / BÖEN]: AN' : '[AUTO-WIND / BÖEN]: AUS';
+          els.envWindAutoBtn.style.borderColor = wDyn ? '#00d8ff' : '';
+          els.envWindAutoBtn.style.background = wDyn ? 'rgba(0,216,255,0.18)' : '';
+        }
       }
+    }
+
+    // Live Wind Compass Arrow (always visible in combat)
+    const liveWind = environmentSystem.getWindVec?.() ?? ctx.envState?.windVec;
+    if (liveWind && els.windCompass) {
+      const deg = Math.round(((liveWind.angleRad ?? 0) * 180) / Math.PI);
+      if (els.windArrow) els.windArrow.style.transform = `rotate(${deg}deg)`;
+      if (els.windSpeed) els.windSpeed.textContent = `${Number(liveWind.speed ?? 0).toFixed(1)} m/s`;
     }
 
     // Cheat badges

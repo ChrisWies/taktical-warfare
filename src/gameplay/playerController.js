@@ -11,6 +11,7 @@ import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { keybindManager as defaultKeybindManager } from '../core/keybindManager.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
+import { environmentSystem } from '../world/environmentSystem.js';
 import { getHexMetrics, hexNormDist } from '../world/mazeGenerator.js';
 import { modeManager } from './modeManager.js';
 import { aimDirFromYawPitch } from './weapons.js';
@@ -148,6 +149,7 @@ export function createPlayerController({
   let arrowUpHeld = false;
   let arrowDownHeld = false;
   let mortarCharging = false;
+  let mortarRangeOffset = 0;
   let latestBots = [];
   let latestTestMode = false;
   let listenersBound = false;
@@ -527,6 +529,12 @@ export function createPlayerController({
     if (!activeBot || topDownActive) return;
     if (pointerLocked) evt.preventDefault?.();
 
+    if (mortarCharging) {
+      evt.preventDefault?.();
+      mortarRangeOffset = Math.max(-20, Math.min(25, mortarRangeOffset - Math.sign(delta) * 2.0));
+      return;
+    }
+
     const isTest = Boolean(latestTestMode || modeManager?.getActiveSession?.()?.mode === 'test_mode');
     const weaponList = isTest
       ? Object.keys(WEAPONS_REGISTRY).filter((id) => id !== 'EMERGENCY_PISTOL')
@@ -783,7 +791,8 @@ export function createPlayerController({
           vz /= magH;
         }
         const altDir = (arrowUpHeld ? 1 : 0) - (arrowDownHeld ? 1 : 0);
-        const step = DRONE_BASE_SPEED * boost * camDt;
+        const droneWindMult = environmentSystem.getDroneWindMultiplier?.(yaw) ?? 1.0;
+        const step = DRONE_BASE_SPEED * boost * droneWindMult * camDt;
         dronePos = clampDronePosition({
           x: dronePos.x + vx * step,
           y: dronePos.y + altDir * DRONE_ALT_SPEED * camDt,
@@ -857,7 +866,8 @@ export function createPlayerController({
     const rightZ = -Math.sin(yaw);
 
     const chassisSpeed = CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0;
-    const speedMult = (isSprinting ? SPRINT_MULT : isCrouching ? CROUCH_MULT : 1.0) * (bot.towCableActive ? 0.75 : 1.0);
+    const envSpeedMult = botIsDrone ? (environmentSystem.getDroneWindMultiplier?.(yaw) ?? 1.0) : (environmentSystem.getSpeedMultiplierAt?.(bot.x, bot.z) ?? 1.0);
+    const speedMult = (isSprinting ? SPRINT_MULT : isCrouching ? CROUCH_MULT : 1.0) * (bot.towCableActive ? 0.75 : 1.0) * envSpeedMult;
     const targetSpeed = BASE_SPEED * chassisSpeed * speedMult * Math.max(1.0, globalSpeedScale);
 
     const wishX = fwdX * moveY + rightX * moveX;
@@ -866,8 +876,13 @@ export function createPlayerController({
     const nvx = wishMag > 0.001 ? (wishX / wishMag) * targetSpeed : 0;
     const nvz = wishMag > 0.001 ? (wishZ / wishMag) * targetSpeed : 0;
 
-    // Smooth acceleration / braking
-    const accel = wishMag > 0.001 ? 14.0 : 12.0;
+    // Smooth acceleration / braking (reduced traction & higher inertia on ICE, RAIN_HEAVY, BLIZZARD)
+    const onIce = !botIsDrone && (environmentSystem.isOnIce?.(bot.x, bot.z) ?? false);
+    const weather = environmentSystem.getWeather?.() ?? 'CLEAR';
+    const isSlippery = !botIsDrone && (onIce || weather === 'RAIN_HEAVY' || weather === 'BLIZZARD');
+    const accel = isSlippery
+      ? (wishMag > 0.001 ? (onIce ? 2.4 : 4.5) : (onIce ? 1.4 : 3.2))
+      : (wishMag > 0.001 ? 14.0 : 12.0);
     const blend = Math.min(1, accel * dt);
     velX += (nvx - velX) * blend;
     velZ += (nvz - velZ) * blend;
@@ -961,13 +976,16 @@ export function createPlayerController({
     const isMortarWpn = Boolean(activeWpn?.indirectArc);
     const canFire = Boolean(weapons?.fireWeapon && (pointerLocked || ctx.allowUnlockedFire));
 
-    // Mortar: hold LMB to preview 3D parabola + impact ring; release LMB to fire
+    // Mortar: hold LMB to preview 3D parabola + distance-dependent scatter ring; release LMB to fire
     if (isMortarWpn && canFire) {
+      const maxR = activeWpn.maxRange ?? activeWpn.optimalRange ?? 35;
+      const pitchT = Math.max(0, Math.min(1, (pitch + 0.55) / 1.1));
+      const rangeMeters = Math.max(6.0, Math.min(maxR, 6.0 + pitchT * Math.max(6.0, maxR - 6.0) + mortarRangeOffset));
       if (frame?.fire) {
         mortarCharging = true;
-        const arc = weapons?.computeMortarArc?.(eyeOrigin, aimDir, activeWpn);
+        const arc = weapons?.computeMortarArc?.(eyeOrigin, aimDir, activeWpn, { rangeMeters });
         if (arc) {
-          worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.splashRadius, '#ff9100');
+          worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.scatterRadius ?? arc.splashRadius, '#ff9100');
         }
       } else if (mortarCharging) {
         mortarCharging = false;
@@ -977,6 +995,7 @@ export function createPlayerController({
           domes,
           isAds,
           isCrouching,
+          rangeMeters,
           onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
           onBotDamaged: (hitBot, dmg) => {
             if (hitBot.id === bot.id) notifyDamaged(dmg);
@@ -984,6 +1003,7 @@ export function createPlayerController({
           },
           onTileChanged: ctx.onTileChanged,
         });
+        mortarRangeOffset = 0;
         if (res.fired && res.hits?.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
           hitMarkerTimer = 0.16;
         }
@@ -991,6 +1011,7 @@ export function createPlayerController({
     } else {
       if (mortarCharging) {
         mortarCharging = false;
+        mortarRangeOffset = 0;
         worldRenderer?.clearMortarPreview?.();
       }
       // Standard Firing via CommandFrame

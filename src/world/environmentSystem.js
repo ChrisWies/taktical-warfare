@@ -33,9 +33,9 @@ export const AIR_EVENT_TYPES = Object.freeze(Object.keys(AIR_EVENTS_CONFIG.event
 export const GROUND_EVENT_TYPES = Object.freeze(Object.keys(GROUND_EVENTS_CONFIG.events));
 
 const SKY_RIG_PRESETS = Object.freeze({
-  MORNING: { sky: 0xffb38a, ground: 0x3b332d, sun: 0xffd2a6, sunInt: 0.95, hemiInt: 0.65, fog: 0x7b6a64, fogDens: 0.015 },
+  MORNING: { sky: 0x9ec4db, ground: 0x3b444f, sun: 0xffe4c4, sunInt: 0.95, hemiInt: 0.72, fog: 0x8ea4b5, fogDens: 0.018 },
   DAY: { sky: 0x9ec9f2, ground: 0x5c6e84, sun: 0xfff8eb, sunInt: 1.75, hemiInt: 1.15, fog: 0x8ca6c2, fogDens: 0.005 },
-  EVENING: { sky: 0xd9744c, ground: 0x2c2426, sun: 0xff9458, sunInt: 0.85, hemiInt: 0.55, fog: 0x5c3c3c, fogDens: 0.014 },
+  EVENING: { sky: 0xd9744c, ground: 0x2c2426, sun: 0xff9458, sunInt: 0.9, hemiInt: 0.58, fog: 0x704238, fogDens: 0.014 },
   NIGHT: { sky: 0x0f1828, ground: 0x0a0e14, sun: 0x6d8cc4, sunInt: 0.35, hemiInt: 0.3, fog: 0x0d1522, fogDens: 0.022 },
 });
 
@@ -87,7 +87,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
   let season = 'INDUSTRIAL';
   let weather = 'CLEAR';
 
-  let windVec = { x: 1.5, z: 0.5, speed: 1.58, angleRad: Math.atan2(0.5, 1.5), dynamic: false };
+  let windVec = { x: 1.15, z: 0.38, speed: 1.21, angleRad: Math.atan2(0.38, 1.15), dynamic: true };
   let windDriftTimer = 0;
 
   let skyLerpAccum = 0;
@@ -148,10 +148,13 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       season = nextSeason;
       if (textureAtlas?.setSeason) {
         textureAtlas.setSeason(season);
+      } else if (textureAtlas?.rebuild) {
+        textureAtlas.rebuild({ season });
       }
       if (season === 'WINTER' && arena?.grid) {
         applyWinterIceOverlay();
       }
+      worldRenderer?.onSeasonChanged?.(season);
     }
   }
 
@@ -167,10 +170,33 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       for (let x = 1; x < arena.width - 1; x += 1) {
         if (arena.grid[z][x] === TILE.FLOOR && rand() < ratio) {
           arena.grid[z][x] = TILE.ICE;
+          worldRenderer?.markTileDirty?.(x, z);
         }
       }
     }
     worldRenderer?.rebuildDirtyChunks?.();
+  }
+
+  function thawIceAt(x, z, radius = 2.0) {
+    if (!arena?.grid) return 0;
+    const minX = Math.max(1, Math.floor(x - radius));
+    const maxX = Math.min(arena.width - 2, Math.ceil(x + radius));
+    const minZ = Math.max(1, Math.floor(z - radius));
+    const maxZ = Math.min(arena.height - 2, Math.ceil(z + radius));
+    let thawed = 0;
+    for (let tz = minZ; tz <= maxZ; tz += 1) {
+      for (let tx = minX; tx <= maxX; tx += 1) {
+        if (arena.grid[tz]?.[tx] === TILE.ICE && dist2D(tx + 0.5, tz + 0.5, x, z) <= radius) {
+          arena.grid[tz][tx] = TILE.FLOOR;
+          worldRenderer?.markTileDirty?.(tx, tz);
+          thawed += 1;
+        }
+      }
+    }
+    if (thawed > 0) {
+      worldRenderer?.rebuildDirtyChunks?.();
+    }
+    return thawed;
   }
 
   function setWeather(nextWeather) {
@@ -180,16 +206,17 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
     // Adjust windVec baseline on storm
     if (weather === 'SANDSTORM' || weather === 'BLIZZARD') {
       setWindVec(windVec.angleRad, Math.max(windVec.speed, 4.5), windVec.dynamic);
-    } else if (weather === 'CLEAR' && windVec.speed > 3.0) {
+    } else if (weather === 'CLEAR' && windVec.speed > 3.0 && !windVec.dynamic) {
       setWindVec(windVec.angleRad, 1.5, windVec.dynamic);
     }
+    worldRenderer?.setWeatherEffect?.(weather);
     syncSkyRig(1.0);
     if (prev !== weather) {
       activeBus?.emit(CORE_EVENTS.STATE_MATCH, { weather, season, clockHour });
     }
   }
 
-  function setWindVec(angleRad, speed = 1.5, dynamic = false) {
+  function setWindVec(angleRad, speed = 1.5, dynamic = windVec.dynamic) {
     const clampedSpeed = clamp(Number(speed) || 0, 0, 12);
     windVec = {
       x: Math.cos(angleRad) * clampedSpeed,
@@ -198,6 +225,11 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       angleRad,
       dynamic: Boolean(dynamic),
     };
+  }
+
+  function setWindDynamic(dynamic) {
+    windVec.dynamic = Boolean(dynamic);
+    return windVec.dynamic;
   }
 
   function getWindVec() {
@@ -357,6 +389,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       for (const itemId of cfg.drops) {
         itemsSystem?.spawnDrop?.(itemId, lx + (Math.random() - 0.5) * 1.2, lz + (Math.random() - 0.5) * 1.2, 1);
       }
+      worldRenderer?.spawnSmoke?.(lx, 0.3, lz, { count: 6, color: '#a89f91', size: 0.9 });
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'supply_drop_land', x: lx, z: lz });
     } else if (evt.type === 'AIRSTRIKE_RUN') {
       const bombs = cfg.bombsRange[0] + Math.floor(Math.random() * (cfg.bombsRange[1] - cfg.bombsRange[0] + 1));
@@ -368,6 +401,9 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
         const bx = evt.x + ux * offset;
         const bz = evt.z + uz * offset;
         stampExplosionScorch(bx, bz, 3.0);
+        worldRenderer?.spawnExplosionFlash?.(bx, 0.5, bz, 2.6, '#ff6d00');
+        worldRenderer?.spawnSmoke?.(bx, 0.4, bz, { count: 5, color: '#2b2d30', size: 1.1 });
+        worldRenderer?.spawnDebris?.(bx, 0.4, bz, { count: 6, color: '#4a4e54' });
         // Destroy LOW_WALL / BUSH in radius
         if (arena?.grid) {
           const gx = Math.floor(bx);
@@ -393,14 +429,18 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
           }
         }
       }
+      worldRenderer?.triggerScreenShake?.(0.22, 0.35);
       worldRenderer?.rebuildDirtyChunks?.();
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'airstrike_boom', x: evt.x, z: evt.z });
     } else if (evt.type === 'EMP_BOMBING') {
+      worldRenderer?.spawnExplosionFlash?.(evt.x, 0.6, evt.z, 3.2, '#00e5ff');
+      worldRenderer?.triggerGroundSurge?.(evt.x, evt.z);
       for (const bot of bots) {
         if (bot.hp > 0 && dist2D(bot.x, bot.z, evt.x, evt.z) <= cfg.radius) {
           bot.stunTimer = Math.max(bot.stunTimer ?? 0, cfg.disableSec);
           bot.shieldHits = 0;
           bot.aegisShieldActive = false;
+          worldRenderer?.spawnDebris?.(bot.x, 0.9, bot.z, { count: 4, color: '#00e5ff' });
         }
       }
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'emp_blast', x: evt.x, z: evt.z });
@@ -416,6 +456,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       });
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'flare_hiss', x: lx, z: lz });
     } else if (evt.type === 'ROGUE_REINFORCEMENT') {
+      worldRenderer?.spawnSmoke?.(evt.x, 0.3, evt.z, { count: 6, color: '#ff9100', size: 0.95 });
       activeBus?.emit('env:rogueReinforcement', { x: evt.x, z: evt.z, faction: cfg.faction });
     }
   }
@@ -428,6 +469,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
     if (evt.type === 'EARTHQUAKE') {
       screenShakeTimer = cfg.durationSec;
       screenShakeIntensity = 1.0;
+      worldRenderer?.triggerScreenShake?.(0.32, cfg.durationSec);
       if (arena?.grid) {
         let breached = 0;
         const maxBreach = cfg.breachWallsOpenedRange[0] +
@@ -438,14 +480,23 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
             if (t === TILE.BREACH_WALL && breached < maxBreach) {
               arena.grid[z][x] = TILE.FLOOR;
               worldRenderer?.markTileDirty?.(x, z);
+              worldRenderer?.spawnSmoke?.(x + 0.5, 0.5, z + 0.5, { count: 4, color: '#8a8275', size: 1.0 });
               breached += 1;
             } else if (t === TILE.LOW_WALL && Math.random() < cfg.damagedLowWallDestroyRatio) {
               arena.grid[z][x] = TILE.FLOOR;
               worldRenderer?.markTileDirty?.(x, z);
+              worldRenderer?.spawnSmoke?.(x + 0.5, 0.4, z + 0.5, { count: 3, color: '#8a8275', size: 0.8 });
             }
           }
         }
         worldRenderer?.rebuildDirtyChunks?.();
+      }
+      // Stamp earthquake crack decals & rising dust
+      for (let i = 0; i < 6; i += 1) {
+        const cx = clamp(evt.x + (Math.random() - 0.5) * 18, 2, (arena?.width ?? 40) - 2);
+        const cz = clamp(evt.z + (Math.random() - 0.5) * 18, 2, (arena?.height ?? 40) - 2);
+        stampExplosionScorch(cx, cz, 1.4);
+        worldRenderer?.spawnSmoke?.(cx, 0.2, cz, { count: 3, color: '#7d7468', size: 0.9 });
       }
       if (cfg.triggersMineProx && itemsSystem?.triggerProximityMinesByQuake) {
         itemsSystem.triggerProximityMinesByQuake();
@@ -469,6 +520,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       }
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'thermal_vent_hiss', x: evt.x, z: evt.z });
     } else if (evt.type === 'GROUND_SURGE') {
+      worldRenderer?.triggerGroundSurge?.(evt.x, evt.z);
       activeGroundZones.push({
         id: `gzone_${eventSeq++}`,
         type: 'GROUND_SURGE',
@@ -585,11 +637,12 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
     season = ctx.season ?? 'INDUSTRIAL';
     weather = ctx.weather ?? 'CLEAR';
     if (ctx.timeFlowPreset) setTimeFlowPreset(ctx.timeFlowPreset, { matchDuration: ctx.matchDurationSec ?? 600 });
-    if (ctx.windVec) setWindVec(ctx.windVec.angleRad ?? 0.3, ctx.windVec.speed ?? 1.5, ctx.windVec.dynamic ?? false);
+    if (ctx.windVec) setWindVec(ctx.windVec.angleRad ?? 0.3, ctx.windVec.speed ?? 1.2, ctx.windVec.dynamic ?? true);
     pendingAirEvents = [];
     pendingGroundEvents = [];
     activeGroundZones = [];
     activeLightZones = [];
+    worldRenderer?.setWeatherEffect?.(weather);
     syncSkyRig(1.0);
   }
 
@@ -602,13 +655,18 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       clockHour = (clockHour + (dt * timeScale) / 3600) % 24;
     }
 
-    // 2. Dynamic wind drift
+    // 2. Organic dynamic wind simulation (wave-like direction + natural gusts 0.1..2.0, stronger in storms)
     if (windVec.dynamic) {
-      windDriftTimer += dt;
-      if (windDriftTimer >= 1.0) {
-        windDriftTimer = 0;
-        setWindVec(windVec.angleRad + 0.04, windVec.speed, true);
+      const nextAngle = windVec.angleRad + (Math.sin(matchElapsedSec * 0.23) * 0.14 + 0.035) * dt;
+      const gustWave = 0.1 + 1.9 * (0.5 + 0.35 * Math.sin(matchElapsedSec * 0.52) + 0.15 * Math.cos(matchElapsedSec * 1.17));
+      let targetSpeed = clamp(gustWave, 0.1, 2.0);
+      if (weather === 'SANDSTORM' || weather === 'BLIZZARD') {
+        targetSpeed = 4.5 + gustWave * 2.2;
+      } else if (weather === 'RAIN_HEAVY' || weather === 'ION_STORM') {
+        targetSpeed = 0.8 + gustWave * 1.1;
       }
+      const nextSpeed = lerpNum(windVec.speed, targetSpeed, Math.min(1, dt * 2.0));
+      setWindVec(nextAngle, nextSpeed, true);
     }
 
     // 3. 0.5s Light-Rig & FogExp2 interpolation
@@ -649,6 +707,13 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
           arena.grid[rz][rx] = TILE.ICE;
           worldRenderer?.markTileDirty?.(rx, rz);
           worldRenderer?.rebuildDirtyChunks?.();
+        }
+        // CHARGE_PADs thaw nearby BLIZZARD ice
+        const hazards = ctx.itemsSystem?.getHazards?.() ?? arena.hazards ?? [];
+        for (const hz of hazards) {
+          if (hz?.type === 'CHARGE_PAD' || hz?.id === 'CHARGE_PAD') {
+            thawIceAt(hz.x ?? 0, hz.z ?? 0, 3.0);
+          }
         }
       }
     }
@@ -777,7 +842,9 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
     setWeather,
     getWeather: () => weather,
     setWindVec,
+    setWindDynamic,
     getWindVec,
+    thawIceAt,
     getDroneWindMultiplier,
     getParachuteDriftMeters,
     addLightZone,

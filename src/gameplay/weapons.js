@@ -11,6 +11,7 @@ import { CHASSIS_STATS, PERF_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
+import { environmentSystem } from '../world/environmentSystem.js';
 
 export const P1_BASIS_WEAPONS = Object.freeze([
   'CLUB',
@@ -679,6 +680,11 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     const hitResults = [];
     const piercedIds = new Set();
 
+    if (weaponDef.id === 'FLAMETHROWER') {
+      worldRenderer?.spawnFlamethrowerCone?.(origin, baseDir, weaponDef.optimalRange ?? 8);
+      environmentSystem.thawIceAt?.(origin.x + baseDir.x * 3.5, origin.z + baseDir.z * 3.5, 2.5);
+    }
+
     for (let bounce = 0; bounce <= maxBounces && remaining > 0.1; bounce += 1) {
       // 1. Voxel-DDA against world grid
       const worldHit = castVoxelDDA(curOrigin, curDir, remaining, { mode: 'projectile' });
@@ -756,6 +762,26 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
           onDeath,
         );
         if (dmgRes.damage > 0) onBotDamaged?.(eh.bot, dmgRes.damage);
+        if (weaponDef.id === 'FLAMETHROWER' && eh.bot.hp > 0) {
+          const w = environmentSystem.getWeather?.();
+          if (w !== 'RAIN_LIGHT' && w !== 'RAIN_HEAVY') {
+            eh.bot.burningTimer = 3.0;
+            eh.bot.burningSourceId = shooter?.id ?? null;
+          }
+        }
+        if (weaponDef.id === 'EMP' && environmentSystem.getWeather?.() === 'RAIN_HEAVY') {
+          let chained = 0;
+          for (const ob of bots) {
+            if (!ob || ob.hp <= 0 || ob.id === eh.bot.id || ob.team === shooter?.team) continue;
+            if (Math.hypot(ob.x - eh.bot.x, ob.z - eh.bot.z) <= 3.0) {
+              ob.stunTimer = Math.max(ob.stunTimer ?? 0, 1.5);
+              ob.shieldHits = 0;
+              worldRenderer?.spawnEmpChainArc?.(eh.bot, ob, '#00E5FF', 0.35);
+              chained += 1;
+              if (chained >= 2) break;
+            }
+          }
+        }
         stats.shotsHit += 1;
         hitResults.push({
           type: 'bot',
@@ -821,20 +847,32 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     const g = 18.0;
     const grid = opts.grid ?? arena?.grid;
     const splashRadius = weaponDef?.id === 'HEAVY_MORTAR' ? 4.5 : 3.2;
-    const maxRange = weaponDef?.optimalRange ?? 35;
+    const maxRange = weaponDef?.maxRange ?? weaponDef?.optimalRange ?? 35;
 
     let vx = 0;
     let vy = 0;
     let vz = 0;
     let estTime = 1.6;
+    let horizDist = maxRange * 0.5;
 
-    if (opts.targetPos) {
-      const dx = opts.targetPos.x - origin.x;
-      const dy = (opts.targetPos.y ?? 0) - origin.y;
-      const dz = opts.targetPos.z - origin.z;
-      const horizDist = Math.max(2.0, Math.min(maxRange * 1.15, Math.hypot(dx, dz)));
+    let targetPos = opts.targetPos ?? null;
+    if (!targetPos && Number.isFinite(opts.rangeMeters)) {
+      const lenH = Math.hypot(dir.x, dir.z) || 1;
+      const clampedDist = Math.max(6.0, Math.min(maxRange, opts.rangeMeters));
+      targetPos = {
+        x: origin.x + (dir.x / lenH) * clampedDist,
+        y: 0,
+        z: origin.z + (dir.z / lenH) * clampedDist,
+      };
+    }
+
+    if (targetPos) {
+      const dx = targetPos.x - origin.x;
+      const dy = (targetPos.y ?? 0) - origin.y;
+      const dz = targetPos.z - origin.z;
+      horizDist = Math.max(6.0, Math.min(maxRange, Math.hypot(dx, dz)));
       const scale = Math.hypot(dx, dz) > 0.001 ? horizDist / Math.hypot(dx, dz) : 0;
-      estTime = Math.max(0.85, Math.min(2.4, horizDist / 14.0));
+      estTime = Math.max(0.75, Math.min(2.5, horizDist / 14.0));
       vx = (dx * scale) / estTime;
       vz = (dz * scale) / estTime;
       vy = (dy + 0.5 * g * estTime * estTime) / estTime;
@@ -843,15 +881,18 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       const ndx = dir.x / len;
       const ndy = dir.y / len;
       const ndz = dir.z / len;
-      const v0 = Math.min(26, Math.max(13, maxRange * 0.52));
+      // Map pitch ndy (-0.7 .. +0.7) smoothly to 6m .. maxRange
+      const pitchT = Math.max(0, Math.min(1, (ndy + 0.55) / 1.1));
+      horizDist = 6.0 + pitchT * Math.max(6.0, maxRange - 6.0);
+      estTime = Math.max(0.75, Math.min(2.5, horizDist / 14.0));
       const horiz = Math.hypot(ndx, ndz) || 0.001;
-      const elev = Math.max(0.42, Math.min(1.15, ndy + 0.55));
-      const speedH = v0 * Math.cos(elev);
-      vx = (ndx / horiz) * speedH;
-      vz = (ndz / horiz) * speedH;
-      vy = Math.max(7.2, v0 * Math.sin(elev));
-      estTime = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * Math.max(0.1, origin.y)))) / g;
+      vx = (ndx / horiz) * (horizDist / estTime);
+      vz = (ndz / horiz) * (horizDist / estTime);
+      vy = Math.max(5.5, (-origin.y + 0.5 * g * estTime * estTime) / estTime);
     }
+
+    const distFrac = Math.max(0, Math.min(1, horizDist / Math.max(1, maxRange)));
+    const scatterRadius = Math.max(1.2, splashRadius * (0.55 + distFrac * 0.85));
 
     const steps = 28;
     const dtStep = Math.max(0.04, (estTime * 1.15) / steps);
@@ -912,20 +953,28 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       flightTime = t;
     }
 
-    return { points, impactPos, flightTime, splashRadius };
+    return { points, impactPos, flightTime, splashRadius, scatterRadius, horizDist };
   }
 
   function fireMortarShot(shooter, origin, dir, weaponDef, ctx = {}) {
-    const spread = ctx.spreadOverride !== undefined ? ctx.spreadOverride : (weaponDef.spread ?? 0.08);
-    let targetPos = ctx.targetPos ? { ...ctx.targetPos } : null;
-    if (targetPos && spread > 0) {
-      targetPos.x += (Math.random() - 0.5) * spread * 14;
-      targetPos.z += (Math.random() - 0.5) * spread * 14;
-    }
+    const preArc = computeMortarArc(origin, dir, weaponDef, {
+      targetPos: ctx.targetPos,
+      rangeMeters: ctx.rangeMeters,
+    });
+    const scatterR = preArc.scatterRadius ?? 2.2;
+    const angle = Math.random() * Math.PI * 2;
+    const rOff = Math.random() * scatterR * 0.55;
+    const targetPos = {
+      x: preArc.impactPos.x + Math.cos(angle) * rOff,
+      y: preArc.impactPos.y,
+      z: preArc.impactPos.z + Math.sin(angle) * rOff,
+    };
     const arc = computeMortarArc(origin, dir, weaponDef, { targetPos });
     const impact = arc.impactPos;
     const radius = arc.splashRadius;
     const damageMult = ctx.damageMult ?? 1.0;
+
+    environmentSystem.stampExplosionScorch?.(impact.x, impact.z, radius);
 
     // Render parabolic tracer segments
     for (let i = 0; i < arc.points.length - 1; i += 2) {
@@ -1112,8 +1161,25 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
   function update(dt = 0, ctx = {}) {
     if (ctx.arena) arena = ctx.arena;
     const bots = ctx.bots ?? [];
+    const weather = environmentSystem.getWeather?.();
+    const isRaining = weather === 'RAIN_LIGHT' || weather === 'RAIN_HEAVY';
     for (let i = 0; i < bots.length; i += 1) {
-      updateBotWeapons(bots[i], dt, ctx);
+      const bot = bots[i];
+      updateBotWeapons(bot, dt, ctx);
+      if (bot && bot.hp > 0 && (bot.burningTimer ?? 0) > 0) {
+        if (isRaining) {
+          bot.burningTimer = 0;
+        } else {
+          bot.burningTimer = Math.max(0, bot.burningTimer - dt);
+          if (!bot.godMode) {
+            bot.hp = Math.max(0, bot.hp - 6.0 * dt);
+            if (bot.hp <= 0) {
+              const src = bots.find((b) => b.id === bot.burningSourceId) ?? null;
+              ctx.onDeath?.(bot, src);
+            }
+          }
+        }
+      }
     }
   }
 

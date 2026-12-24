@@ -133,8 +133,8 @@ export const ARENA_THEME_IDS = Object.freeze(Object.keys(ARENA_THEMES));
 export const SEASON_PALETTES = Object.freeze({
   INDUSTRIAL: ARENA_THEMES.ARMY_BLUE,
   SUMMER: Object.freeze({
-    floor: '#6b6352',
-    floorLine: '#575041',
+    floor: '#7a705b',
+    floorLine: '#635a48',
     wall: '#8c7e65',
     wallTrim: '#5c5240',
     wallStripe: '#ff9100',
@@ -146,13 +146,14 @@ export const SEASON_PALETTES = Object.freeze({
     crateTrim: '#54391f',
     column: '#6f6b5a',
     pedestal: '#3a3830',
+    bush: '#436932',
     fog: '#2f2c24',
     skyTop: '#6c8ab0',
     skyBottom: '#8c7a60',
   }),
   AUTUMN: Object.freeze({
-    floor: '#4e4842',
-    floorLine: '#3b3530',
+    floor: '#5c5147',
+    floorLine: '#473e36',
     wall: '#6e5a4f',
     wallTrim: '#3d302a',
     wallStripe: '#e07a2c',
@@ -164,13 +165,14 @@ export const SEASON_PALETTES = Object.freeze({
     crateTrim: '#4c2c16',
     column: '#5e5650',
     pedestal: '#302b28',
+    bush: '#a84420',
     fog: '#282320',
     skyTop: '#566170',
     skyBottom: '#6a5244',
   }),
   WINTER: Object.freeze({
-    floor: '#8ea0b2',
-    floorLine: '#6e8194',
+    floor: '#dce7f2',
+    floorLine: '#b8cadb',
     wall: '#58697a',
     wallTrim: '#33414f',
     wallStripe: '#00e5ff',
@@ -182,6 +184,7 @@ export const SEASON_PALETTES = Object.freeze({
     crateTrim: '#453528',
     column: '#4e6c7c',
     pedestal: '#263440',
+    bush: '#6c828c',
     fog: '#283647',
     skyTop: '#7a9ab8',
     skyBottom: '#9fb4c7',
@@ -1100,6 +1103,13 @@ export function createTextureAtlas() {
     return getSeasonPalette();
   }
 
+  function setSeason(nextSeasonId) {
+    if (!(nextSeasonId in SEASONS_CONFIG)) return getSeasonPalette();
+    seasonId = nextSeasonId;
+    buildMaps();
+    return getSeasonPalette();
+  }
+
   function getCamoColor(camoId) {
     if (camoId && camoId in CAMO_TINTS) return CAMO_TINTS[camoId];
     if (camoId && camoId in CAMO_SKINS_CATALOG) return CAMO_TINTS[camoId] ?? CAMO_TINTS.DEFAULT;
@@ -1111,12 +1121,13 @@ export function createTextureAtlas() {
     return BATTLE_SCARS[clamped];
   }
 
-  function stampScorchDecal(normX, normZ, radiusNorm = 0.04, { isIce = false } = {}) {
+  function stampScorchDecal(normX, normZ, radiusNorm = 0.04, { isIce = false, color = null } = {}) {
     const rec = {
       x: Math.max(0, Math.min(1, normX)),
       z: Math.max(0, Math.min(1, normZ)),
       r: Math.max(0.01, Math.min(0.2, radiusNorm)),
       isIce: Boolean(isIce || seasonId === 'WINTER'),
+      color,
     };
     scorchRecords.push(rec);
     if (scorchRecords.length > 128) scorchRecords.shift();
@@ -1129,10 +1140,11 @@ export function createTextureAtlas() {
         const pr = rec.r * scorchCanvas.width;
         const grad = ctx.createRadialGradient(px, pz, pr * 0.1, px, pz, pr);
         if (rec.isIce) {
-          grad.addColorStop(0, 'rgba(18, 38, 56, 0.72)');
+          grad.addColorStop(0, color || 'rgba(18, 38, 56, 0.78)');
+          grad.addColorStop(0.65, 'rgba(26, 54, 78, 0.45)');
           grad.addColorStop(1, 'rgba(18, 38, 56, 0)');
         } else {
-          grad.addColorStop(0, 'rgba(10, 8, 6, 0.85)');
+          grad.addColorStop(0, color || 'rgba(10, 8, 6, 0.85)');
           grad.addColorStop(1, 'rgba(10, 8, 6, 0)');
         }
         ctx.fillStyle = grad;
@@ -1143,6 +1155,12 @@ export function createTextureAtlas() {
       }
     }
     return rec;
+  }
+
+  function stampScorch(x, z, radius = 2.5, arenaW = 40, arenaH = 40, opts = {}) {
+    const w = Math.max(1, arenaW || 40);
+    const h = Math.max(1, arenaH || 40);
+    return stampScorchDecal(x / w, z / h, radius / Math.max(w, h), opts);
   }
 
   function rebuild({ preset = presetId, season = seasonId, arenaTheme = arenaThemeId } = {}) {
@@ -1213,6 +1231,7 @@ export function createTextureAtlas() {
     dispose,
     rebuild,
     setArenaTheme,
+    setSeason,
     getTileUV: (slot) => getTileUV(slot, texSize, albedoTexture ? albedoTexture.flipY : true),
     getAlbedoTexture: () => albedoTexture,
     getArmorDetailTexture: () => armorDetailTexture,
@@ -1232,6 +1251,7 @@ export function createTextureAtlas() {
     getBattleScarInfo,
     bakeSquadEmblemCanvas,
     stampScorchDecal,
+    stampScorch,
     applyColorblindPalette,
     onPaletteChange,
     hexToRgb,
