@@ -1624,6 +1624,12 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     applyDamageToBot,
     fireRayShot,
     fireWeapon,
+    clearProjectiles: () => {
+      const count = activeProjectiles.length;
+      activeProjectiles.length = 0;
+      worldRenderer?.setMortarProjectiles?.(activeProjectiles);
+      return count;
+    },
     getActiveProjectiles: () => activeProjectiles.slice(),
     resetStats,
     getStats: () => ({ ...stats }),

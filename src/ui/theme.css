@@ -1,12 +1,67 @@
-/* TACTICAL WARFARE (v1.4-final) — Dark-Slate Tactical UI Design System */
-/* Zero external dependencies · 60 FPS GPU-friendly · Pure CSS */
-/* Sources: docs/specs/05_SPEC_UI_EDITORS_REPLAY.md §1 & 01_SPEC_BALANCE_DATA.md §11 */
+/* TACTICAL WARFARE (v1.9-p1) — Dark-Slate Tactical UI Design System */
+/* 100% offline local .woff2 fonts · 60 FPS GPU-friendly · Pure CSS */
+/* Sources: docs/specs/05A_SPEC_UI_HUD_WORKSHOP_CODEX.md & 08_SPEC_UI_THEME_AND_ICONS.md */
+
+@font-face {
+  font-family: 'Orbitron';
+  font-style: normal;
+  font-weight: 700 800;
+  font-display: swap;
+  src: url('/fonts/orbitron-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-700-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Chakra Petch';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/chakra-petch-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/rajdhani-700-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Rajdhani';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/rajdhani-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Share Tech Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/share-tech-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   /* Core Slate Surface & Border Tokens */
   --bg: #0d1117;
   --bg-overlay: rgba(13, 17, 23, 0.88);
   --bg-deep: #090c10;
+  --surface-opaque-black: #05080d;
   --panel: #161b22;
   --panel-alpha: rgba(22, 27, 34, 0.90);
   --panel-elevated: #1c222b;
@@ -40,8 +95,12 @@
   --cb-neutral: #ff9100;
 
   --hud-scale: 1;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Orbitron', 'Chakra Petch', sans-serif;
+  --font-ui: 'Chakra Petch', 'Rajdhani', system-ui, sans-serif;
+  --font-hud: 'Rajdhani', 'Chakra Petch', sans-serif;
+  --font-num: 'Share Tech Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-mono: var(--font-hud);
+  --font-sans: var(--font-ui);
 }
 
 [data-colorblind='DEUTERANOPIA'] {
@@ -83,8 +142,22 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-synthesis-weight: auto;
   -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea,
+optgroup {
+  font-family: inherit;
+  font-weight: 700;
+  text-transform: uppercase;
 }
 
 /* Custom Tactical Scrollbar */
@@ -327,57 +400,57 @@ body {
   color: #090c10;
 }
 
-/* Status Badges */
+/* Status Badges — solid opaque #05080d base under tint/border for Arena readability */
 .tw-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 2px 7px;
   border: 1px solid var(--border);
-  background: rgba(9, 12, 16, 0.92);
-  font-family: var(--font-mono);
+  background: var(--surface-opaque-black);
+  font-family: var(--font-hud);
   font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   color: var(--muted);
   white-space: nowrap;
 }
 
 .tw-badge.is-info {
-  border-color: rgba(0, 216, 255, 0.65);
+  border-color: rgba(0, 216, 255, 0.72);
   color: var(--chip-sensor);
-  background: rgba(0, 216, 255, 0.08);
+  background: linear-gradient(rgba(0, 216, 255, 0.14), rgba(0, 216, 255, 0.14)), #05080d;
 }
 
 .tw-badge.is-ok {
-  border-color: rgba(0, 230, 118, 0.65);
+  border-color: rgba(0, 230, 118, 0.72);
   color: var(--chip-aktion);
-  background: rgba(0, 230, 118, 0.08);
+  background: linear-gradient(rgba(0, 230, 118, 0.14), rgba(0, 230, 118, 0.14)), #05080d;
 }
 
 .tw-badge.is-warn {
-  border-color: rgba(255, 196, 0, 0.7);
+  border-color: rgba(255, 196, 0, 0.78);
   color: var(--chip-bedingung);
-  background: rgba(255, 196, 0, 0.08);
+  background: linear-gradient(rgba(255, 196, 0, 0.14), rgba(255, 196, 0, 0.14)), #05080d;
 }
 
 .tw-badge.is-danger {
-  border-color: rgba(255, 23, 68, 0.7);
+  border-color: rgba(255, 23, 68, 0.78);
   color: #ff5c77;
-  background: rgba(255, 23, 68, 0.10);
+  background: linear-gradient(rgba(255, 23, 68, 0.16), rgba(255, 23, 68, 0.16)), #05080d;
 }
 
 .tw-badge.is-radio {
-  border-color: rgba(213, 0, 249, 0.65);
+  border-color: rgba(213, 0, 249, 0.72);
   color: #ea80fc;
-  background: rgba(213, 0, 249, 0.09);
+  background: linear-gradient(rgba(213, 0, 249, 0.15), rgba(213, 0, 249, 0.15)), #05080d;
 }
 
 .tw-badge.is-mark {
   border-color: rgba(255, 214, 0, 0.85);
   color: #ffe066;
-  background: rgba(13, 17, 23, 0.92);
-  font-weight: 600;
+  background: linear-gradient(rgba(255, 214, 0, 0.12), rgba(255, 214, 0, 0.12)), #05080d;
+  font-weight: 700;
 }
 
 /* Segmented Stat Bar ([||||||||||....]) */
@@ -464,9 +537,9 @@ body {
   background: var(--bg-deep);
   border: 1px solid var(--border);
   color: var(--muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
   transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
@@ -511,10 +584,11 @@ body {
   right: 12px;
   z-index: 60;
   padding: 3px 8px;
-  background: var(--panel-alpha);
+  background: var(--surface-opaque-black);
   border: 1px solid var(--border);
   border-left: 2px solid var(--chip-aktion);
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   font-weight: 700;
   color: var(--chip-aktion);
@@ -580,7 +654,7 @@ body {
 
 .tw-topbar-brand span {
   color: var(--cyan);
-  font-weight: 600;
+  font-weight: 700;
   font-size: 10px;
 }
 
@@ -822,12 +896,13 @@ body {
   transform: translateX(-50%);
   padding: 2px 7px;
   border-radius: 3px;
-  background: rgba(13, 17, 23, 0.88);
-  border: 1px solid rgba(255, 196, 0, 0.72);
+  background: var(--surface-opaque-black);
+  border: 1px solid rgba(255, 196, 0, 0.78);
   color: #ffc400;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.06em;
   pointer-events: none;
   z-index: 23;
@@ -981,9 +1056,9 @@ body {
 .tw-nav-sub {
   display: block;
   font-size: 10px;
-  font-weight: 400;
+  font-weight: 700;
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   margin-top: 2px;
 }
 
@@ -1048,11 +1123,10 @@ body {
 .tw-hangar-caption {
   pointer-events: auto;
   padding: 6px 10px;
-  background: var(--bg-overlay);
-  backdrop-filter: blur(8px);
+  background: var(--surface-opaque-black);
   border: 1px solid var(--border);
   border-left: 2px solid var(--mark);
-  font-family: var(--font-mono);
+  font-family: var(--font-hud);
   font-size: 11px;
   color: var(--muted);
 }
@@ -1064,8 +1138,7 @@ body {
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  background: var(--bg-overlay);
-  backdrop-filter: blur(8px);
+  background: var(--surface-opaque-black);
   border: 1px solid var(--border);
 }
 
@@ -1538,7 +1611,7 @@ body {
 .tw-row-chip-meta {
   font-size: 9px;
   color: var(--muted);
-  font-weight: 400;
+  font-weight: 700;
 }
 
 .tw-row-cond-pill {
@@ -1880,8 +1953,7 @@ body {
   transform: translateX(-50%);
   z-index: 45;
   width: min(580px, 92vw);
-  background: var(--bg-overlay);
-  backdrop-filter: blur(8px);
+  background: var(--surface-opaque-black);
   border: 1px solid var(--chip-funk);
   padding: 10px;
   display: grid;
@@ -1900,12 +1972,12 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 46;
-  width: min(480px, 92vw);
-  background: var(--bg-overlay);
-  backdrop-filter: blur(8px);
+  width: min(640px, 94vw);
+  background: var(--surface-opaque-black);
   border: 1px solid var(--cyan);
+  border-left: 3px solid var(--mark);
   padding: 10px 14px;
-  font-family: var(--font-mono);
+  font-family: var(--font-ui);
   font-size: 11px;
   pointer-events: auto;
 }
@@ -1991,10 +2063,10 @@ body {
   top: 78px;
   transform: translateX(-50%);
   padding: 4px 10px;
-  background: var(--bg-overlay);
+  background: var(--surface-opaque-black);
   border: 1px solid var(--chip-funk);
   color: var(--chip-funk);
-  font-family: var(--font-mono);
+  font-family: var(--font-hud);
   font-size: 11px;
   z-index: 22;
   pointer-events: none;
@@ -2009,10 +2081,10 @@ body {
   top: 82px;
   left: 12px;
   padding: 6px 10px;
-  background: rgba(13, 17, 23, 0.85);
-  border: 1px solid rgba(0, 216, 255, 0.45);
+  background: var(--surface-opaque-black);
+  border: 1px solid rgba(0, 216, 255, 0.55);
   border-left: 3px solid var(--cyan);
-  font-family: var(--font-mono);
+  font-family: var(--font-hud);
   font-size: 11px;
   color: var(--text);
   z-index: 20;
@@ -2043,15 +2115,18 @@ body {
 
 .tw-hud-radar-tr canvas {
   border-radius: 50%;
-  background: rgba(9, 13, 18, 0.85);
+  background: var(--surface-opaque-black);
   box-shadow: 0 0 14px rgba(0, 216, 255, 0.25);
 }
 
 .tw-radar-caption {
-  font-family: var(--font-mono);
+  font-family: var(--font-hud);
   font-size: 9px;
   letter-spacing: 0.1em;
   color: var(--cyan);
+  background: var(--surface-opaque-black);
+  border: 1px solid rgba(0, 216, 255, 0.45);
+  padding: 1px 6px;
 }
 
 .tw-sq-head {
@@ -2586,14 +2661,14 @@ body {
 }
 
 /* ============================================================================
- * 8. PAKET D — HUD/VISOR FONT-WEIGHT & CONTRAST, EXIT SCREEN, SKIRMISH PREVIEW
+ * 8. PAKET D & v1.9-p1 — OFFLINE SCI-FI FONTS, OPAQUE #05080d HUD, EXIT & PREVIEW
  * ============================================================================ */
 
 #tw-hud-root,
 #tw-hud-root *,
 .tw-visor-frame,
 .tw-visor-frame * {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .tw-visor-frame {
@@ -2603,7 +2678,7 @@ body {
 
 .tw-visor-override-group {
   color: #ffe066;
-  background: rgba(13, 17, 23, 0.88);
+  background: var(--surface-opaque-black);
   padding: 4px 8px;
   border-radius: 4px;
 }
@@ -2626,7 +2701,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: rgba(13, 17, 23, 0.98);
+  background: var(--surface-opaque-black);
   border: 1px solid rgba(0, 216, 255, 0.5);
 }
 
@@ -2648,37 +2723,217 @@ body {
   }
 }
 
-/* Phase 4: Bold futuristic/technical UI typography & uppercase tactical labels */
-h1, h2, h3, h4,
+/* ============================================================================
+ * 9. v1.9-p1 FONT ROLE SYSTEM (OFFLINE .woff2) & OPAQUE BLACK BOX SURFACES
+ * ============================================================================ */
+
+/* Standard UI (11–16px): Chakra Petch Bold */
+body,
 .tw-btn,
 .tw-btn-primary,
-.tw-badge,
+.tw-select,
+.tw-input,
+.tw-card,
+.tw-nav-btn,
 .tw-tab,
 .tw-tab-btn,
-.tw-panel-title,
-.tw-start-logo,
-.tw-start-sub,
-.tw-hud-bl,
-.tw-hud-br,
-.tw-crosshair-range,
-.tw-center-banner {
+.tw-tooltip,
+.tw-modal-box,
+.tw-spickzettel,
+.tw-quick-chat {
+  font-family: var(--font-ui);
   font-weight: 700;
-  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.tw-btn,
-.tw-btn-primary,
-.tw-badge,
-.tw-tab,
-.tw-tab-btn {
-  font-family: var(--font-mono);
+/* Display (>=18px titles, main headers, banners, modal titles): Orbitron ExtraBold */
+h1,
+h2,
+.tw-start-logo,
+.tw-reboot-title,
+.tw-reboot-banner,
+.tw-center-banner,
+.tw-mvp-botname,
+.tw-modal-title,
+.tw-brand,
+.tw-topbar-brand,
+.tw-panel-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
+.tw-start-logo {
+  font-size: 24px;
+}
+
+.tw-reboot-title,
+.tw-mvp-botname,
+.tw-modal-title {
+  font-size: 18px;
+}
+
+.tw-center-banner {
+  font-size: 18px;
+}
+
+/* Dense HUD, Chip Editor, Live Gallery, Tables & Keybinds: Rajdhani Bold */
+#tw-hud-root,
+.tw-hud-bl,
+.tw-hud-br,
+.tw-hud-chip-live,
+.tw-hud-metrics,
+.tw-hud-env,
+.tw-hud-radio,
+.tw-pointer-hint,
+.tw-alert-prompt,
+.tw-toast,
+.tw-chip-editor,
+.tw-prio-row,
+.tw-row-chip-pill,
+.tw-chip-item,
+.tw-table,
+.tw-sc-table,
+.tw-arena-test-panel,
+.tw-dev-panel,
+#tw-unit-gallery-modal,
+.tw-badge,
+.tw-nav-sub,
+.tw-start-sub {
+  font-family: var(--font-hud);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* Numbers & Counters: Share Tech Mono Bold + tabular-nums */
+.tw-num,
+.tw-fps-counter,
+.tw-wpn-ammo,
+#tw-active-hp,
+#tw-active-shield,
+#tw-hud-energy-val,
+#tw-env-clock-val,
+#tw-env-wind-val,
+#tw-wind-speed,
+#tw-test-alive-counter,
+#tw-crosshair-range,
+#tw-visor-clock,
+#tw-visor-energy,
+#tw-bp-time-val,
+.tw-sc-grid strong,
+#tw-atest-pos-x,
+#tw-atest-pos-z,
+#tw-train-seed {
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Global bold guarantee across HUD text nodes */
 #tw-hud-root strong,
 #tw-hud-root span,
 #tw-hud-root button {
   font-weight: 700;
 }
 
+/* Opaque #05080d ground under all framed text & HUD overlays */
+.tw-hud-chip-live,
+.tw-pointer-hint,
+.tw-alert-prompt,
+.tw-toast,
+.tw-progress-wrap,
+.tw-fps-counter,
+.tw-crosshair-range,
+.tw-hud-radio,
+.tw-radar-caption,
+.tw-toolbar,
+.tw-unit-box,
+.tw-sq-card,
+.tw-hud-br,
+.tw-spickzettel,
+.tw-quick-chat,
+.tw-hangar-caption,
+.tw-corner-tools,
+.tw-alive-counter,
+.tw-gallery-meta-card {
+  background: var(--surface-opaque-black);
+}
 
+.tw-alive-counter {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid rgba(0, 216, 255, 0.65);
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #e6edf3;
+  pointer-events: none;
+  z-index: 26;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+}
+
+.tw-spick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+
+.tw-spick-sec {
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+
+.tw-spick-sec-title {
+  color: var(--cyan);
+  font-size: 10px;
+  margin-bottom: 2px;
+}
+
+.tw-gallery-meta-card {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  border: 1px solid rgba(0, 216, 255, 0.55);
+  border-left: 3px solid var(--cyan);
+  padding: 8px 10px;
+  border-radius: 4px;
+  max-width: min(510px, calc(100% - 24px));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+}
+
+.tw-chip-stage-hint {
+  font-size: 10px;
+  color: var(--mark);
+  background: var(--surface-opaque-black);
+  border: 1px solid rgba(255, 214, 0, 0.45);
+  padding: 3px 6px;
+}
+
+.tw-chip-item.is-stage-blocked {
+  opacity: 0.38;
+}
+
+/* Protect raw JSON / Backup / Code / URL / File inputs from uppercase distortion */
+textarea,
+code,
+pre,
+input[type='url'],
+input[type='file'],
+input[data-text='cloud.endpointUrl'],
+[data-preserve-case],
+.tw-code-raw,
+.tw-json-raw {
+  text-transform: none !important;
+  font-family: var(--font-num);
+}

@@ -2,6 +2,27 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-p1 — PRE-P5-Welle Paket 1: UI, Offline-Fonts, Chip-Editor, Galerie & Test-UX] — 2026-12-25
+### Added
+- **6 lokale Sci-Fi-Schriften (`.woff2`, 100 % offline, Umlaute `ÄÖÜäöüß`)** in `public/fonts/`: `orbitron-latin.woff2`, `chakra-petch-700-latin.woff2`, `chakra-petch-700-latin-ext.woff2`, `rajdhani-700-latin.woff2`, `rajdhani-700-latin-ext.woff2`, `share-tech-mono-latin.woff2` (inkl. `dist/fonts/` im Vite-Build).
+- **Chip-Editor (`src/ui/chipEditor.js`)**: `CHIP_STAGE_ORDER`, `isChipCompatibleWithChassis()`, `getRowStageState()`, `canInsertChipIntoRow()`, `getInsertableChipsForRow()`, `describePriorityRowLogic()`, `popLastChipFromPriorityRow()` (LIFO `[X]`), `CHIP_ERROR_SOLUTIONS`, `getChipErrorSolution()`, 4 neue Error-Badges (`INVALID_ORDER`/`ORD`, `ORPHAN_WITHOUT_ACTION`/`∅`, `COMPETING_ACTIONS`/`⚔`, `CHASSIS_INCOMPATIBLE`/`CHS`), Header-Button `[? CHIP EXPLAIN]` (`#tw-chip-explain-btn`) & Platzhalter-Modal (`#tw-chip-explain-modal`, `isExplainOpen()`/`closeExplain()` in `ui.js` Escape-Kette).
+- **Live-Galerie (`src/ui/unitGalleryModal.js`)**: `computeUnitBoundingFraming()` (`THREE.Box3`-Zentrierung & Auto-Zoom ohne Lichtkegel), `getUnitMuzzleTransform()` (echte `userData.muzzleAnchors[]`, `-Z`, Mörser `+Y`, Doppelrohr-Wechsel), erweiterte `.tw-gallery-meta-card` (HP, Tempo, Sichtweite/Radar, Panzerung, alle Standardwaffen, `shortDesc` + `proTip`).
+- **UI & Testmodus**: `ONLINE_LOBBY_FORMATS` (alle 9 Modi: `1v1`, `2v1`, `2v2`, `3v2`, `3v3`, `4v1`, `5v1`, `2v2v2`, `1v1v1`), `SPICKZETTEL_SECTIONS` & `renderSpickzettelHtml()`, `[ZUFALL]`-Button (`#tw-train-seed-random`), `formatScenarioModeTitle()` & `computeAliveTeamCounts()` (`src/ui/combatHud.js`), `wreckSystem.clearWrecks()`, `weaponsSystem.clearProjectiles()`, `[FELD LEEREN (ALLE BOTS)]` (`#tw-atest-clear-field`) & `clearField()` in `src/main.js`.
+- **`tests/preP5Paket1.test.js`** als 27. Test-Suite (`130/130 PASS, 0 fail`).
+
+### Changed
+- **`src/ui/theme.css` & `index.html`**: Globales `font-weight: 700; text-transform: uppercase;` (JSON/Backup/Code/URL/File-Inputs geschützt), `tabular-nums` für Zähler, doppelte Inline-Font-Regeln entfernt, deckender schwarzer Grund (`#05080d`) unter allen `.tw-badge.*` & gerahmten HUD-/Top-Overlays (inkl. Waffenrad, Sniper-Scope-Label, Drohnen-Inspektor, Umwelt-Seitenleisten, Windkompass in `combatHud.js`).
+- **`src/ui/ui.js`**: Durchgängig `2–6 SPIELER` (kein `"1v1–5v1"` mehr), `#tw-train-seed` als `Karten-Seed (Layout-Nr.):` (Regressionstest in `tests/phase4RegressionFixes.test.js` synchronisiert), `[F1]` Spickzettel um `Q/X/H/G`, `F+1..8`, `J`, `1–6` und `MITTELKLICK` (Smart-Ping / Radialmenü) ergänzt.
+- **`src/ui/combatHud.js` & `src/main.js`**: `#tw-test-alive-counter` in allen Gefechtsmodi mit dynamischem Modus-Titel & Multi-Team (`BLAU`, `ROT`, opt. `GOLD`/`NEUTRAL`); `activeSession` an `combatHud.update()` übergeben.
+- **Zero-Loss-Spec-Sync** in `docs/specs/` (`05A`, `05B`, `06`, `07`, `08`, `SPEC_INDEX.md`, `BACKLOG_TRACEABILITY.md`) sowie `BUILD_STATUS.md`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`.
+
+### Fixed
+- **Teamfarben-Bug in Live-Galerie**: `createUnitMaterials()` akzeptiert `opts.team ?? opts.teamId ?? 'TEAM_BLUE'`; `unitGalleryModal.js` übergibt `{ team }` (inkl. `NEUTRAL_HOSTILE` `#ff9100`), entfernt hartcodierte Y-Offsets, `muzzleMesh.position.set(0.25, 1.1, 0.95)` und Gesamt-Bot-Z-Rücksprung.
+- **Drohnen-Zentrierung**: `buildSpotterDroneUnit()` unterstützt `{ hideSearchlightCone: true }`; `updateUnitAnimation()` prüft numerisches `unitState.hoverHeight` vor `CARGO_DRONE` `lowFlight`.
+- **Chip-Editor**: `formatParamSummary()` auf Modul-Scope gehoben; `SHADOWED`-Erkennung in `analyzeChipStack()` zeilenbasiert korrigiert (`awacs_rover` `S_RADAR + F_MARK` ohne Fehlalarm -> `17/17` Default-Chassis `0` Fehler); `tooltipManager.js` aktualisiert Tooltips live bei `data-tip-*`-Wechsel (`lastTipSignature`); `data-pop-row` nutzt `removed.removedChipId`.
+
+---
+
 ## [v1.8-stage3 — Stufe 3: P0/P1-Fixes, DEBT-POSS-Entflechtung & Zero-Loss-Spec-Sync] — 2026-12-25
 ### Added
 - **`CORE_EVENTS.COMBAT_MISS` (`'combat:miss'`) & `CORE_EVENTS.PLAYER_HIT` (`'player:hit'`)** in `src/core/eventBus.js`.

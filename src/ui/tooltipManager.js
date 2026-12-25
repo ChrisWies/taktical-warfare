@@ -13,6 +13,7 @@ export function createTooltipManager() {
   let showProTips = true;
   let hoverTimer = null;
   let activeTarget = null;
+  let lastTipSignature = '';
   let initialized = false;
   const registry = new Map();
 
@@ -45,10 +46,16 @@ export function createTooltipManager() {
     tooltipEl.style.top = `${top}px`;
   }
 
+  function tipSignature(data) {
+    if (!data) return '';
+    return `${data.title ?? ''}|${data.shortDesc ?? ''}|${data.stats ?? ''}`;
+  }
+
   function renderTooltip(data, clientX, clientY) {
     if (isPointerLocked() || delayMs < 0) return;
     const el = ensureNode();
     if (!el || !data) return;
+    lastTipSignature = tipSignature(data);
     const statsLine = data.stats ? `<div class="tw-tooltip-stats">${data.stats}</div>` : '';
     const proTipLine = showProTips && data.proTip
       ? `<div class="tw-tooltip-protip">PRO-TIPP: ${data.proTip}</div>`
@@ -72,6 +79,7 @@ export function createTooltipManager() {
       hoverTimer = null;
     }
     activeTarget = null;
+    lastTipSignature = '';
     if (tooltipEl) tooltipEl.hidden = true;
   }
 
@@ -101,14 +109,19 @@ export function createTooltipManager() {
       hide();
       return;
     }
+    if (activeTarget && activeTarget.isConnected === false) {
+      hide();
+    }
     const hit = extractTooltipData(evt.target);
     if (!hit) {
       hide();
       return;
     }
+    const nextSig = tipSignature(hit.data);
     if (activeTarget !== hit.el) {
       hide();
       activeTarget = hit.el;
+      lastTipSignature = nextSig;
       const x = evt.clientX;
       const y = evt.clientY;
       if (delayMs === 0) {
@@ -119,7 +132,11 @@ export function createTooltipManager() {
         }, delayMs);
       }
     } else if (tooltipEl && !tooltipEl.hidden) {
-      positionAt(evt.clientX, evt.clientY);
+      if (nextSig !== lastTipSignature) {
+        renderTooltip(hit.data, evt.clientX, evt.clientY);
+      } else {
+        positionAt(evt.clientX, evt.clientY);
+      }
     }
   }
 

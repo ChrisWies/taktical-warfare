@@ -40,6 +40,56 @@ function formatClockHHMM(hourVal = 12) {
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
+const SCENARIO_MODE_TITLES = Object.freeze({
+  test_mode: 'TESTMODUS',
+  solo_std: 'SOLO-RUN',
+  solo_large: 'SOLO-RUN (GROSS)',
+  squad_vs_squad: 'SQUAD VS SQUAD',
+  mass_warfare: 'MASSENSCHLACHT',
+  missions_coop: 'MISSION / KOOP',
+  endless_siege: 'ENDLOS-BELAGERUNG',
+  horde_bastion: 'HORDE-BASTION',
+  endless_survival: 'ENDLOS-ÜBERLEBEN',
+  online_lobby: 'ONLINE-PVP',
+  league: 'LIGA',
+  training_gen: 'TRAINING',
+  training: 'TRAINING',
+  custom_campaign: 'KAMPAGNE',
+  bootcamp: 'BOOTCAMP',
+});
+
+export function formatScenarioModeTitle(session = null, isTestMode = false) {
+  if (isTestMode || session?.mode === 'test_mode') return 'TESTMODUS';
+  if (!session) return 'GEFECHT';
+  const rawMode = String(session.subMode || session.mode || '').toLowerCase();
+  let title = SCENARIO_MODE_TITLES[rawMode] ?? (session.mode ? String(session.mode).toUpperCase().replaceAll('_', ' ') : 'GEFECHT');
+  if (session.format) title += ` · ${String(session.format).toUpperCase()}`;
+  const wave = Number(session.wave ?? session.currentWave ?? 0);
+  if (wave > 0) title += ` · W${wave}`;
+  return title;
+}
+
+export function computeAliveTeamCounts(allBots = []) {
+  const counts = {
+    blue: { alive: 0, total: 0 },
+    red: { alive: 0, total: 0 },
+    gold: { alive: 0, total: 0 },
+    neutral: { alive: 0, total: 0 },
+  };
+  for (let i = 0; i < (allBots?.length ?? 0); i += 1) {
+    const b = allBots[i];
+    if (!b) continue;
+    const isAlive = b.hp > 0;
+    let bucket = counts.blue;
+    if (b.team === 'TEAM_RED') bucket = counts.red;
+    else if (b.team === 'TEAM_GOLD') bucket = counts.gold;
+    else if (b.team === 'NEUTRAL_HOSTILE' || b.team === 'NEUTRAL') bucket = counts.neutral;
+    bucket.total += 1;
+    if (isAlive) bucket.alive += 1;
+  }
+  return counts;
+}
+
 export function createCombatHud() {
   let rootEl = null;
   let statsOpen = false;
@@ -170,7 +220,7 @@ export function createCombatHud() {
       wheel.hidden = true;
       wheel.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(9,14,22,0.52);pointer-events:auto;z-index:35;';
       wheel.innerHTML = `
-        <div style="width:420px;max-width:calc(100vw - 24px);background:rgba(13,17,23,0.96);border:1px solid #00d8ff;border-radius:6px;padding:10px 12px;box-shadow:0 8px 32px rgba(0,0,0,0.65);">
+        <div style="width:420px;max-width:calc(100vw - 24px);background:#05080d;border:1px solid #00d8ff;border-radius:6px;padding:10px 12px;box-shadow:0 8px 32px rgba(0,0,0,0.65);">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
             <strong style="color:#00d8ff;font-size:12px;letter-spacing:0.6px;">WAFFEN-AUSWAHL [B / MITTELKLICK]</strong>
             <button type="button" class="tw-btn" id="tw-wheel-close" style="padding:2px 8px;font-size:11px;">✕</button>
@@ -207,7 +257,7 @@ export function createCombatHud() {
           <div style="position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;border:1.5px solid #ff3b5c;transform:translate(-50%,-50%);"></div>
           <div style="position:absolute;left:50%;top:50%;width:44%;height:9px;border-left:1px solid rgba(0,216,255,0.55);border-right:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
           <div style="position:absolute;left:50%;top:50%;width:9px;height:44%;border-top:1px solid rgba(0,216,255,0.55);border-bottom:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
-          <div id="tw-sniper-scope-label" style="position:absolute;bottom:8%;left:50%;transform:translateX(-50%);font-family:monospace;font-size:11px;font-weight:700;color:#00d8ff;letter-spacing:1px;background:rgba(3,6,12,0.75);padding:2px 8px;border-radius:3px;">ZIELFERNROHR // 3.6x [MAUSRAD: ZOOM]</div>
+          <div id="tw-sniper-scope-label" class="tw-num" style="position:absolute;bottom:8%;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;color:#00d8ff;letter-spacing:1px;background:#05080d;border:1px solid rgba(0,216,255,0.5);padding:2px 8px;border-radius:3px;">ZIELFERNROHR // 3.6x [MAUSRAD: ZOOM]</div>
         </div>
       `;
       rootEl.appendChild(scope);
@@ -219,11 +269,11 @@ export function createCombatHud() {
       const box = document.createElement('div');
       box.id = 'tw-drone-inspect-box';
       box.hidden = true;
-      box.style.cssText = 'position:fixed;left:50%;top:calc(50% + 26px);transform:translateX(-50%);min-width:210px;max-width:300px;background:rgba(13,17,23,0.94);border:1px solid #00d8ff;border-left:3px solid #00d8ff;padding:6px 10px;font-size:11px;font-weight:600;color:#e6edf3;pointer-events:none;z-index:28;box-shadow:0 4px 16px rgba(0,0,0,0.6);';
+      box.style.cssText = 'position:fixed;left:50%;top:calc(50% + 26px);transform:translateX(-50%);min-width:210px;max-width:300px;background:#05080d;border:1px solid #00d8ff;border-left:3px solid #00d8ff;padding:6px 10px;font-size:11px;font-weight:700;color:#e6edf3;pointer-events:none;z-index:28;box-shadow:0 4px 16px rgba(0,0,0,0.6);';
       box.innerHTML = `
         <div id="tw-drone-inspect-title" style="color:#00d8ff;font-size:12px;font-weight:700;"></div>
         <div id="tw-drone-inspect-chip" style="color:#ffd600;margin-top:2px;"></div>
-        <div id="tw-drone-inspect-stats" style="color:#c9d1d9;font-size:10px;margin-top:2px;"></div>
+        <div id="tw-drone-inspect-stats" class="tw-num" style="color:#c9d1d9;font-size:10px;margin-top:2px;"></div>
       `;
       rootEl.appendChild(box);
       els.droneInspectBox = box;
@@ -236,7 +286,7 @@ export function createCombatHud() {
       const banner = document.createElement('div');
       banner.id = 'tw-env-edit-banner';
       banner.hidden = true;
-      banner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);background:rgba(13,17,23,0.94);border:1px solid #ffd600;padding:5px 12px;font-size:11px;font-weight:700;color:#ffd600;z-index:30;pointer-events:none;letter-spacing:0.4px;';
+      banner.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#05080d;border:1px solid #ffd600;padding:5px 12px;font-size:11px;font-weight:700;color:#ffd600;z-index:30;pointer-events:none;letter-spacing:0.4px;';
       banner.textContent = 'UMWELT-BEARBEITUNG AKTIV · MAUS FREI · [ESC / F4] ZURÜCK INS SPIEL';
       rootEl.appendChild(banner);
       els.envEditBanner = banner;
@@ -269,24 +319,28 @@ export function createCombatHud() {
       els.lowHpBorder = lowHpEl;
     }
 
-    // 2c. Test Mode alive bot counter (own vs enemy)
+    // 2c. Scenario alive bot counter (all combat modes, multi-team ready, opaque #05080d)
     if (!q('tw-test-alive-counter')) {
       const counter = document.createElement('div');
       counter.id = 'tw-test-alive-counter';
+      counter.className = 'tw-alive-counter tw-num';
       counter.hidden = true;
-      counter.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:12px;background:rgba(13,17,23,0.92);border:1px solid rgba(0,216,255,0.55);border-radius:4px;padding:4px 12px;font-family:monospace;font-size:11px;font-weight:700;letter-spacing:0.6px;color:#e6edf3;pointer-events:none;z-index:26;box-shadow:0 4px 12px rgba(0,0,0,0.45);';
-      counter.innerHTML = '<span style="color:#8b949e;">TESTMODUS</span><span id="tw-test-alive-own" style="color:#00d8ff;">EIGENE: 0/0</span><span style="color:#484f58;">|</span><span id="tw-test-alive-enemy" style="color:#ff4d6d;">GEGNER: 0/0</span>';
+      counter.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:10px;background:#05080d;pointer-events:none;z-index:26;';
+      counter.innerHTML = '<span id="tw-alive-mode-title" style="color:#ffd600;">GEFECHT</span><span id="tw-test-alive-own" style="color:#00d8ff;">BLAU: 0/0</span><span style="color:#484f58;">|</span><span id="tw-test-alive-enemy" style="color:#ff4d6d;">ROT: 0/0</span><span id="tw-test-alive-gold" hidden style="color:#ffd600;">| GOLD: 0/0</span><span id="tw-test-alive-neutral" hidden style="color:#ff9100;">| NEUTRAL: 0/0</span>';
       rootEl.appendChild(counter);
       els.testAliveCounter = counter;
+      els.aliveModeTitle = counter.querySelector('#tw-alive-mode-title');
       els.testAliveOwn = counter.querySelector('#tw-test-alive-own');
       els.testAliveEnemy = counter.querySelector('#tw-test-alive-enemy');
+      els.testAliveGold = counter.querySelector('#tw-test-alive-gold');
+      els.testAliveNeutral = counter.querySelector('#tw-test-alive-neutral');
     }
 
     // 2d. Compact Formation HUD indicator + mini formation dot diagram
     if (!q('tw-formation-hud')) {
       const fHud = document.createElement('div');
       fHud.id = 'tw-formation-hud';
-      fHud.style.cssText = 'position:fixed;left:12px;bottom:118px;width:214px;background:rgba(13,17,23,0.88);border:1px solid rgba(0,216,255,0.38);border-left:3px solid #00d8ff;border-radius:4px;padding:6px 8px;font-size:10px;color:#e6edf3;pointer-events:none;z-index:24;box-shadow:0 4px 12px rgba(0,0,0,0.4);';
+      fHud.style.cssText = 'position:fixed;left:12px;bottom:118px;width:214px;background:#05080d;border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;border-radius:4px;padding:6px 8px;font-size:10px;color:#e6edf3;pointer-events:none;z-index:24;box-shadow:0 4px 12px rgba(0,0,0,0.45);';
       fHud.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div style="min-width:0;">
@@ -308,7 +362,7 @@ export function createCombatHud() {
       const left = document.createElement('aside');
       left.id = 'tw-env-left';
       left.hidden = true;
-      left.style.cssText = 'position:fixed;left:12px;top:132px;width:228px;background:rgba(13,17,23,0.9);border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
+      left.style.cssText = 'position:fixed;left:12px;top:132px;width:228px;background:#05080d;border:1px solid rgba(0,216,255,0.5);border-left:3px solid #00d8ff;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
       left.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <strong style="color:#00d8ff;font-size:10px;letter-spacing:0.6px;">UMWELT: ZEIT &amp; SAISON [F4]</strong>
@@ -317,7 +371,7 @@ export function createCombatHud() {
         <div id="tw-env-left-body" style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">
           <div style="display:flex;align-items:center;gap:6px;">
             <input type="range" id="tw-env-time-slider" min="0" max="24" step="0.25" value="12" style="flex:1;accent-color:#00d8ff;" aria-label="Uhrzeit" />
-            <span id="tw-env-clock-val" style="font-family:monospace;font-weight:700;color:#ffd600;min-width:40px;text-align:right;">12:00</span>
+            <span id="tw-env-clock-val" class="tw-num" style="font-weight:700;color:#ffd600;min-width:40px;text-align:right;">12:00</span>
           </div>
           <button type="button" class="tw-btn" id="tw-env-timeflow-btn" style="width:100%;font-size:10px;">Zeitfluss: STATISCH</button>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;" id="tw-env-season-btns">
@@ -363,7 +417,7 @@ export function createCombatHud() {
       const right = document.createElement('aside');
       right.id = 'tw-env-right';
       right.hidden = true;
-      right.style.cssText = 'position:fixed;right:12px;top:226px;width:228px;background:rgba(13,17,23,0.9);border:1px solid rgba(255,214,0,0.45);border-right:3px solid #ffd600;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
+      right.style.cssText = 'position:fixed;right:12px;top:226px;width:228px;background:#05080d;border:1px solid rgba(255,214,0,0.5);border-right:3px solid #ffd600;padding:6px 8px;font-size:11px;color:#e6edf3;pointer-events:auto;z-index:26;';
       right.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <strong style="color:#ffd600;font-size:10px;letter-spacing:0.6px;">UMWELT: WETTER &amp; EVENTS</strong>
@@ -382,7 +436,7 @@ export function createCombatHud() {
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:10px;color:#8b949e;">Wind</span>
             <input type="range" id="tw-env-wind-slider" min="0" max="12" step="0.5" value="1.5" style="flex:1;accent-color:#ffd600;" aria-label="Windstärke" />
-            <span id="tw-env-wind-val" style="font-family:monospace;font-size:10px;min-width:42px;text-align:right;">1.5 m/s</span>
+            <span id="tw-env-wind-val" class="tw-num" style="font-size:10px;min-width:42px;text-align:right;">1.5 m/s</span>
           </div>
           <button type="button" class="tw-btn" id="tw-env-wind-auto" style="font-size:10px;border-color:#00d8ff;background:rgba(0,216,255,0.18);">[AUTO-WIND / BÖEN]: AN</button>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;">
@@ -451,11 +505,11 @@ export function createCombatHud() {
     if (!q('tw-wind-compass')) {
       const wc = document.createElement('div');
       wc.id = 'tw-wind-compass';
-      wc.style.cssText = 'position:fixed;right:12px;top:186px;display:flex;align-items:center;gap:6px;background:rgba(13,17,23,0.82);border:1px solid #30363d;padding:4px 8px;font-size:11px;color:#e6edf3;pointer-events:none;z-index:24;';
+      wc.style.cssText = 'position:fixed;right:12px;top:186px;display:flex;align-items:center;gap:6px;background:#05080d;border:1px solid #30363d;padding:4px 8px;font-size:11px;color:#e6edf3;pointer-events:none;z-index:24;';
       wc.innerHTML = `
         <span style="font-size:10px;color:#8b949e;">WIND</span>
         <span id="tw-wind-arrow" style="display:inline-block;font-size:14px;color:#00d8ff;transform:rotate(0deg);transition:transform 0.15s linear;">➤</span>
-        <span id="tw-wind-speed" style="font-family:monospace;font-size:10px;">1.2 m/s</span>
+        <span id="tw-wind-speed" class="tw-num" style="font-size:10px;">1.2 m/s</span>
       `;
       rootEl.appendChild(wc);
       els.windCompass = wc;
@@ -558,7 +612,7 @@ export function createCombatHud() {
       const ammoTxt = def?.infiniteAmmo || !Number.isFinite(def?.magSize)
         ? '∞'
         : st ? `${st.mag ?? 0}/${st.reserve ?? 0}` : `${def?.magSize ?? '-'}`;
-      return `<button type="button" class="tw-btn" data-wheel-weapon="${wId}" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:2px;border-color:${isCur ? '#00d8ff' : 'rgba(255,255,255,0.16)'};background:${isCur ? 'rgba(0,216,255,0.14)' : 'rgba(22,27,34,0.85)'};">
+      return `<button type="button" class="tw-btn" data-wheel-weapon="${wId}" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:2px;border-color:${isCur ? '#00d8ff' : 'rgba(255,255,255,0.22)'};background:${isCur ? 'linear-gradient(135deg, rgba(0,216,255,0.22), rgba(0,216,255,0.08)), #05080d' : '#05080d'};">
         <strong style="font-size:11px;color:${isCur ? '#00d8ff' : '#e6edf3'};">${def?.name ?? wId}</strong>
         <span style="font-size:10px;color:#8b949e;">DMG ${def?.damage ?? '-'} · ${def?.range ?? '-'}m · ${ammoTxt}</span>
       </button>`;
@@ -652,30 +706,26 @@ export function createCombatHud() {
       }
     }
 
-    // Test Mode alive bot counter (own vs enemy)
+    // Scenario alive bot counter (all combat modes, multi-team ready)
     if (els.testAliveCounter) {
-      const showAlive = Boolean(ctx.isTestMode);
+      const showAlive = Boolean(ctx.isTestMode || ctx.activeSession || allBots.length > 0);
       els.testAliveCounter.hidden = !showAlive;
       els.testAliveCounter.style.display = showAlive ? 'flex' : 'none';
       if (showAlive) {
-        let ownAlive = 0;
-        let ownTotal = 0;
-        let enemyAlive = 0;
-        let enemyTotal = 0;
-        for (let i = 0; i < allBots.length; i += 1) {
-          const b = allBots[i];
-          if (!b) continue;
-          const isEnemy = b.team === 'TEAM_RED' || b.team === 'NEUTRAL_HOSTILE';
-          if (isEnemy) {
-            enemyTotal += 1;
-            if (b.hp > 0) enemyAlive += 1;
-          } else {
-            ownTotal += 1;
-            if (b.hp > 0) ownAlive += 1;
-          }
+        const counts = computeAliveTeamCounts(allBots);
+        if (els.aliveModeTitle) {
+          els.aliveModeTitle.textContent = formatScenarioModeTitle(ctx.activeSession, isTestMode);
         }
-        if (els.testAliveOwn) els.testAliveOwn.textContent = `EIGENE: ${ownAlive}/${ownTotal}`;
-        if (els.testAliveEnemy) els.testAliveEnemy.textContent = `GEGNER: ${enemyAlive}/${enemyTotal}`;
+        if (els.testAliveOwn) els.testAliveOwn.textContent = `BLAU: ${counts.blue.alive}/${counts.blue.total}`;
+        if (els.testAliveEnemy) els.testAliveEnemy.textContent = `ROT: ${counts.red.alive}/${counts.red.total}`;
+        if (els.testAliveGold) {
+          els.testAliveGold.hidden = counts.gold.total === 0;
+          els.testAliveGold.textContent = `| GOLD: ${counts.gold.alive}/${counts.gold.total}`;
+        }
+        if (els.testAliveNeutral) {
+          els.testAliveNeutral.hidden = counts.neutral.total === 0;
+          els.testAliveNeutral.textContent = `| NEUTRAL: ${counts.neutral.alive}/${counts.neutral.total}`;
+        }
       }
     }
 
@@ -758,7 +808,7 @@ export function createCombatHud() {
       els.pointerHint.hidden = Boolean(feedback.pointerLocked);
       els.pointerHint.textContent = isDrone
         ? 'DROHNEN-MODUS: Klick für Maus-Steuerung · Linksklick / W = Flug zum Zielkreuz · Rechtsklick / S = Zurück · [SPACE] Einfrieren · [C] Einsteigen · [T] Top-Down'
-        : 'Klick auf 3D-Szene für PointerLock · WASD · [C] Leitstand/Drohne · [T] Top-Down · J Bot-Sprung · Q/X/H/F+1-4/G Befehle';
+        : 'Klick für PointerLock · WASD · [C] Leitstand/Drohne · [T] Top-Down · [J] Uplink · Q/X/H/G & F+1..8 Befehle · MMB Ping/Radial';
     }
 
     // Active bot HP / Shield OR Drone Observer telemetry

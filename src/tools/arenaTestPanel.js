@@ -180,6 +180,7 @@ export function createArenaTestPanel() {
         <button type="button" class="tw-btn" id="tw-atest-god">Unverwundbarkeit: AUS</button>
         <button type="button" class="tw-btn" id="tw-atest-ammo">Unendlich Munition: AUS</button>
         <button type="button" class="tw-btn" id="tw-atest-heal-all">Alle eigenen heilen</button>
+        <button type="button" class="tw-btn tw-btn-danger" id="tw-atest-clear-field">[FELD LEEREN (ALLE BOTS)]</button>
       </div>
 
       <div class="tw-atest-grid">
@@ -332,6 +333,16 @@ export function createArenaTestPanel() {
       if (target.id === 'tw-atest-heal-all') {
         const count = ctxRef.healAllAllies?.() ?? 0;
         setStatus(`${count} eigene Einheit(en) voll geheilt.`);
+        refreshContent();
+        return;
+      }
+      if (target.id === 'tw-atest-clear-field') {
+        const res = ctxRef.clearField?.() ?? {};
+        const botCount = Number(res.bots ?? 0);
+        const wreckCount = Number(res.wrecks ?? 0);
+        const droneCount = Number(res.drones ?? 0);
+        const projCount = Number(res.projectiles ?? 0);
+        setStatus(`Feld geleert: ${botCount} Bot(s), ${wreckCount} Wrack(s), ${droneCount} Drohne(n), ${projCount} Projektil(e). Leitstand/Drohnen-Modus aktiv.`);
         refreshContent();
         return;
       }

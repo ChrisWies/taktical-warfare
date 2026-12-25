@@ -698,6 +698,30 @@ async function bootstrap() {
     return removed;
   }
 
+  function clearField() {
+    playerController.setDroneMode(true);
+    const botCount = bots.length;
+    const droneCount = crashingDrones.length;
+    bots.length = 0;
+    botMap.clear();
+    crashingDrones.length = 0;
+    const wreckCount = wreckSystem.clearWrecks?.() ?? 0;
+    const projCount = weaponsSystem.clearProjectiles?.() ?? 0;
+    possessionController.clearDefeated(0);
+    possessionController.setBots(botMap);
+    possessionController.setSpectatorMode(true, 0);
+    possessionController.clearDefeated(0);
+    worldRenderer.setSceneEntities({ bots: [], drops: [], wrecks: [], domes: [] });
+    syncAfterSpawnChange();
+    syncCombatInputState();
+    return {
+      bots: botCount,
+      wrecks: wreckCount,
+      drones: droneCount,
+      projectiles: projCount,
+    };
+  }
+
   arenaTestPanel.init({
     getArena: () => currentArena,
     getBots: () => bots,
@@ -748,6 +772,7 @@ async function bootstrap() {
     },
     clearEnemies: () => clearTeamBots('TEAM_RED'),
     clearAllies: () => clearTeamBots('TEAM_BLUE'),
+    clearField,
     spawnMassBattle: ({ countPerSide = 20, placement = 'random', clearExisting = true } = {}) => {
       const safeCount = Math.max(1, Math.min(100, Number(countPerSide) || 20));
       if (clearExisting) {
@@ -1416,6 +1441,7 @@ async function bootstrap() {
         emergencyEject,
         funkEnergy: energyNow,
         isTestMode,
+        activeSession: modeManager.getActiveSession?.() ?? null,
         envEditOpen,
         inspectedBot,
         dronePose,

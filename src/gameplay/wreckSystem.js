@@ -243,6 +243,13 @@ export function createWreckSystem({ bus = defaultEventBus } = {}) {
     towLinks = new Map(Array.isArray(s.towLinks) ? s.towLinks : []);
   }
 
+  function clearWrecks() {
+    const count = wrecks.length;
+    wrecks = [];
+    towLinks.clear();
+    return count;
+  }
+
   function dispose() {
     wrecks = [];
     towLinks.clear();
@@ -262,6 +269,7 @@ export function createWreckSystem({ bus = defaultEventBus } = {}) {
     attachTowCable,
     detachTowCable,
     pushWreckBulldozer,
+    clearWrecks,
     getWrecks: () => wrecks.slice(),
     getTowLinks: () => Array.from(towLinks.entries()),
   };

@@ -277,14 +277,17 @@ export function resolveTeamAccentColor(teamId, palette = COLORBLIND_PALETTES.STA
  * and anthracite weapons (#222730). Team/colorblind color is restricted strictly to
  * MeshBasicMaterial emissives (visors, chest cores, drone thrusters) and narrow accent strips.
  */
-export function createUnitMaterials({
-  team = 'TEAM_BLUE',
-  palette = COLORBLIND_PALETTES.STANDARD,
-  camoColor = null,
-  armorTexture = null,
-  presetId = 'standard',
-} = {}) {
-  const accentHex = resolveTeamAccentColor(team, palette);
+export function createUnitMaterials(opts = {}) {
+  const {
+    team = 'TEAM_BLUE',
+    teamId = null,
+    palette = COLORBLIND_PALETTES.STANDARD,
+    camoColor = null,
+    armorTexture = null,
+    presetId = 'standard',
+  } = opts ?? {};
+  const resolvedTeam = opts?.team ?? teamId ?? team ?? 'TEAM_BLUE';
+  const accentHex = resolveTeamAccentColor(resolvedTeam, palette);
   const baseHex = camoColor || ARMOR_SLATE_HEX;
   const vestHex = accentHex;
   const highlightHex = camoColor || ARMOR_HIGHLIGHT_HEX;
@@ -1831,7 +1834,7 @@ function buildMoleSapperUnit(mats, showContours) {
  * 12. SPOTTER_DRONE: Compact quadcopter (hover y = 4.0m) with 4 shrouded rotors,
  * steel sensor dome, emissive thrusters, and underslung camera/laser pod with faint searchlight cone.
  */
-function buildSpotterDroneUnit(mats, showContours) {
+function buildSpotterDroneUnit(mats, showContours, { hideSearchlightCone = false } = {}) {
   const root = createBaseUnitGroup('spotter_drone', mats);
   const { pivots, meta } = root.userData;
   meta.isDrone = true;
@@ -1890,17 +1893,21 @@ function buildSpotterDroneUnit(mats, showContours) {
     pos: [0, -0.02, -0.09], contour: false,
   });
   addMuzzleAnchor(pivots.headPivot, root, 0, -0.02, -0.14, 'muzzle_spotter_drone');
-  const coneMat = new THREE.MeshBasicMaterial({
-    color: mats.coreMat.color,
-    transparent: true,
-    opacity: 0.14,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-  root.userData.ownedMaterials.push(coneMat);
-  addPart(pivots.headPivot, new THREE.ConeGeometry(0.95, 3.6, 10, 1, true), coneMat, root, {
-    pos: [0, -1.85, -0.28], rot: [0.16, 0, 0], contour: false,
-  });
+  if (!hideSearchlightCone) {
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: mats.coreMat.color,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    root.userData.ownedMaterials.push(coneMat);
+    const coneMesh = addPart(pivots.headPivot, new THREE.ConeGeometry(0.95, 3.6, 10, 1, true), coneMat, root, {
+      pos: [0, -1.85, -0.28], rot: [0.16, 0, 0], contour: false,
+    });
+    coneMesh.name = 'tw_searchlight_cone';
+    coneMesh.userData.isSearchlightCone = true;
+  }
 
   return root;
 }
@@ -2637,7 +2644,9 @@ export function buildUnitModel(chassisId, opts = {}) {
       group = buildMoleSapperUnit(mats, showContours);
       break;
     case 'spotter_drone':
-      group = buildSpotterDroneUnit(mats, showContours);
+      group = buildSpotterDroneUnit(mats, showContours, {
+        hideSearchlightCone: Boolean(opts.hideSearchlightCone),
+      });
       break;
     case 'interceptor_drone':
       group = buildInterceptorDroneUnit(mats, showContours);
@@ -2862,11 +2871,14 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     const baseY = pivots.bodyPivot.userData.baseY ?? pivots.bodyPivot.position.y;
     pivots.bodyPivot.userData.baseY = baseY;
     if (meta.isDrone) {
-      const hoverY = unitState.lowFlight && chassisId === 'CARGO_DRONE'
-        ? ELEVATION_EXCEPTIONS.cargo_drone_low
-        : (unitState.hoverHeight ?? meta.hoverHeight);
+      const hoverY = typeof unitState.hoverHeight === 'number'
+        ? unitState.hoverHeight
+        : (unitState.lowFlight && chassisId === 'CARGO_DRONE'
+          ? ELEVATION_EXCEPTIONS.cargo_drone_low
+          : meta.hoverHeight);
       const yOffset = (unitState.y ?? 0) > 0.5 ? 0 : hoverY;
-      pivots.bodyPivot.position.y = yOffset + Math.sin(anim.time * 3.2) * 0.12;
+      const bobAmp = hoverY === 0 ? 0.06 : 0.12;
+      pivots.bodyPivot.position.y = yOffset + Math.sin(anim.time * 3.2) * bobAmp;
     } else if (chassisId === 'mole_sapper' && unitState.burrowed) {
       pivots.bodyPivot.position.y = -1.2;
     } else if (chassisId === 'heavy_mortar_walker' && isDeployed) {

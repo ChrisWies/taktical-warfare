@@ -1,6 +1,6 @@
 # SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
-# TACTICAL WARFARE v1.8-stage3 IST / v1.8 Zero-Loss Spec
-# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 26 Test-Suiten
+# TACTICAL WARFARE v1.9-p1 IST / v1.9 Zero-Loss Spec
+# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 27 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
@@ -71,8 +71,8 @@
 
 ### `docs/` (Multi-Chat-Gedächtnis)
 - `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8`), Commit-Hashes, Gemini-Modus, Startprompt (`Phase 5`), Zero-Loss-Gate.
-- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3`).
-- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.8-stage3`), ehrliche Schulden & Regressions-Guardrails.
+- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3` -> `v1.9-p1`).
+- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.9-p1`), ehrliche Schulden & Regressions-Guardrails.
 
 ## 5. STATUS-TAG-LEGENDE
 - **`[IMPLEMENTED v1.6]`** — Live im Code vor Phase 1 (verifizierter Bestand).
@@ -82,6 +82,7 @@
 - **`[IMPLEMENTED v1.7-P4]`** — In Phase 4 (`92383dd`) umgesetzt.
 - **`[IMPLEMENTED b4391ac]`** — Im Regressions-Fix-Commit `b4391ac` umgesetzt.
 - **`[IMPLEMENTED Stufe 3]`** — In Stufe 3 (`v1.8-stage3`) umgesetzt.
+- **`[IMPLEMENTED v1.9-p1]`** — In PRE-P5-Welle Paket 1 (`v1.9-p1`) umgesetzt.
 - **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code nachweislich noch offen (z. B. historisch `possession.js:879 updateAutonomousBots()`, in Stufe 3 aufgelöst).
 - **`[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).

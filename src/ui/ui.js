@@ -33,6 +33,7 @@ import {
   replayRecorder,
 } from '../gameplay/replayRecorder.js';
 import { editorSystem } from '../tools/editor.js';
+import { chipEditor } from './chipEditor.js';
 import { dispatchCard } from './dispatchCard.js';
 import { fieldManualModal } from './fieldManualModal.js';
 import { minimap } from './minimap.js';
@@ -41,6 +42,89 @@ import { settingsModal } from './settingsModal.js';
 import { tooltipManager } from './tooltipManager.js';
 import { createUnitGalleryModal } from './unitGalleryModal.js';
 import { workshopView } from './workshopView.js';
+
+export const ONLINE_LOBBY_FORMATS = Object.freeze([
+  Object.freeze({ id: '1v1', label: '1v1 Duell', players: 2, threeTeam: false }),
+  Object.freeze({ id: '2v1', label: '2v1 Asymmetrisch', players: 3, threeTeam: false }),
+  Object.freeze({ id: '2v2', label: '2v2 Allianz', players: 4, threeTeam: false }),
+  Object.freeze({ id: '3v2', label: '3v2 Allianz', players: 5, threeTeam: false }),
+  Object.freeze({ id: '3v3', label: '3v3 Allianz', players: 6, threeTeam: false }),
+  Object.freeze({ id: '4v1', label: '4v1 Boss-Hunt', players: 5, threeTeam: false }),
+  Object.freeze({ id: '5v1', label: '5v1 Belagerung', players: 6, threeTeam: false }),
+  Object.freeze({ id: '2v2v2', label: '2v2v2 Wabe', players: 6, threeTeam: true }),
+  Object.freeze({ id: '1v1v1', label: '1v1v1 Drei-Wege', players: 3, threeTeam: true }),
+]);
+
+export const SPICKZETTEL_SECTIONS = Object.freeze([
+  Object.freeze({
+    title: 'BEWEGUNG & KAMPF',
+    items: Object.freeze([
+      Object.freeze({ key: 'WASD', desc: 'Bewegen' }),
+      Object.freeze({ key: 'LMB / RMB', desc: 'Feuern / Zielen (Scope)' }),
+      Object.freeze({ key: 'R', desc: 'Nachladen' }),
+      Object.freeze({ key: '1–3', desc: 'Waffenslot wechseln' }),
+      Object.freeze({ key: '4', desc: 'Granate / Frag' }),
+      Object.freeze({ key: 'E / B', desc: 'Interagieren / Waffenrad' }),
+    ]),
+  }),
+  Object.freeze({
+    title: 'KAMERA & UPLINK',
+    items: Object.freeze([
+      Object.freeze({ key: 'J', desc: 'Bot-Uplink (Nächster)' }),
+      Object.freeze({ key: '1–6', desc: 'Re-Boot / Slot-Sprung' }),
+      Object.freeze({ key: 'C', desc: 'Leitstand / Drohne' }),
+      Object.freeze({ key: 'T', desc: 'Top-Down Taktik' }),
+      Object.freeze({ key: 'LEERTASTE', desc: 'Freeze / Alarm-Uplink' }),
+    ]),
+  }),
+  Object.freeze({
+    title: 'SQUAD-BEFEHLE',
+    items: Object.freeze([
+      Object.freeze({ key: 'Q', desc: 'Halten' }),
+      Object.freeze({ key: 'X', desc: 'Folgen / Halbkreis' }),
+      Object.freeze({ key: 'H', desc: 'Deckung / Schutz' }),
+      Object.freeze({ key: 'G', desc: 'Rückzug' }),
+      Object.freeze({ key: 'F+1..8', desc: 'Taktik-Makros' }),
+    ]),
+  }),
+  Object.freeze({
+    title: 'PING & FUNK',
+    items: Object.freeze([
+      Object.freeze({ key: 'MITTELKLICK', desc: 'Kurz = Smart-Ping · Halten = Radialmenü' }),
+      Object.freeze({ key: 'Y', desc: 'Smart-Ping' }),
+      Object.freeze({ key: 'TAB', desc: 'Taktik-Visier' }),
+      Object.freeze({ key: 'V', desc: 'Quick-Chat' }),
+    ]),
+  }),
+  Object.freeze({
+    title: 'SYSTEM',
+    items: Object.freeze([
+      Object.freeze({ key: 'F1', desc: 'Spickzettel' }),
+      Object.freeze({ key: 'SHIFT+F1', desc: 'Codex / Handbuch' }),
+      Object.freeze({ key: 'F2', desc: 'Audio-Mixer' }),
+      Object.freeze({ key: 'F3', desc: 'Stats-Konsole' }),
+      Object.freeze({ key: 'STRG+E', desc: 'Arena-Testpanel' }),
+      Object.freeze({ key: 'ESC', desc: 'Menü / Schließen' }),
+    ]),
+  }),
+]);
+
+export function renderSpickzettelHtml() {
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+      <strong style="color:#00d8ff;font-size:12px;">KONTEXT-LIVE-SPICKZETTEL [F1]</strong>
+      <span class="tw-badge is-info">KEINE DOPPELBELEGUNG</span>
+    </div>
+    <div class="tw-spick-grid">
+      ${SPICKZETTEL_SECTIONS.map((sec) => `
+        <div class="tw-spick-sec">
+          <div class="tw-spick-sec-title">${sec.title}</div>
+          ${sec.items.map((it) => `<div><span class="tw-num" style="color:#ffd600;">${it.key}</span>: ${it.desc}</div>`).join('')}
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
 
 export const MAIN_NAV_BUTTONS = Object.freeze([
   { id: 'battle_hub', label: 'EINSATZ STARTEN', sub: 'Solo, Koop, Online-Lobby & Liga', icon: 'play', primary: true },
@@ -57,7 +141,7 @@ const MODE_TILES = [
   { id: 'mass_warfare', title: BRANDING.MASS_WARFARE_MODE_LABEL, size: '120x120', slots: '50v50', control: 'Leitposten / Worker', desc: 'Staggered 50v50 Großschlacht mit Web Worker.' },
   { id: 'missions_coop', title: 'Einsatz-Missionen & Wellen (Solo / 2P-Koop)', size: '60–80', slots: '7 Missionen', control: 'Solo / 2P-Koop', desc: 'Taktische Aufträge & HORDE_BASTION (5 Wellen).' },
   { id: 'endless_siege', title: 'Endlose Belagerung', size: '80x80', slots: 'Endlos', control: 'Extract-or-Push', desc: 'Steigende Wellen mit SURVIVAL_GHOST_PACEMAKER.' },
-  { id: 'online_lobby', title: 'Online-Lobby (Host / Beitreten)', size: '60–200', slots: '1v1–2v2v2', control: 'WebRTC / WEGO', desc: '6-stelliger Raum-Code, WebRTC, WEGO & 2 Spectator-Slots.' },
+  { id: 'online_lobby', title: 'Online-Lobby (Host / Beitreten)', size: '60–200', slots: '2–6 SPIELER', control: 'WebRTC / WEGO', desc: '6-stelliger Raum-Code, 2–6 Spieler (1v1–5v1 / 3-Team), WEGO & 2 Spectator-Slots.' },
   { id: 'league', title: 'Liga', size: 'Bracket', slots: '1v1 Baum', control: 'Drohne (PS)', desc: 'Gewertete Brackets (Bronze–Heavy) & Saison-Rangliste.' },
   { id: 'training_gen', title: 'Trainings-Generator', size: '40/60/80', slots: 'Auto-Match', control: 'Fokus-Übung', desc: 'Dynamisches Trainings-Szenario nach Fokus & Seed.' },
   { id: 'custom_campaign', title: 'Custom / Herausforderungen / Mini-Kampagnen', size: '20–200', slots: '3–5 Stufen', control: 'Szenario', desc: 'Eigene .arena.json & .campaign.json.' },
@@ -245,8 +329,8 @@ export function createUiManager() {
       <div class="tw-panel tw-modal" style="width:min(760px,95vw);padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div>
-            <strong style="color:#00d8ff;font-size:15px;">ARENA-DUELL / TEAM-SKIRMISH [VORSCHAU]</strong>
-            <div class="tw-muted" style="font-size:11px;">Konfigurations-Vorschau für kommende Mehrteam- &amp; Duell-Modi</div>
+            <strong style="color:#00d8ff;font-size:15px;">ARENA-DUELL / TEAM-SKIRMISH [VORSCHAU · 2–6 SPIELER]</strong>
+            <div class="tw-muted" style="font-size:11px;">Konfigurations-Vorschau für kommende Mehrteam- &amp; Duell-Modi (2–6 SPIELER)</div>
           </div>
           <button type="button" class="tw-btn" id="tw-skirmish-close">✕ Schließen [ESC]</button>
         </div>
@@ -257,10 +341,10 @@ export function createUiManager() {
 
         <div class="tw-skirmish-preview-grid">
           <div class="tw-card" style="padding:10px;display:flex;flex-direction:column;gap:8px;">
-            <strong style="font-size:12px;color:#00d8ff;">TEAM-AUFTEILUNG</strong>
+            <strong style="font-size:12px;color:#00d8ff;">TEAM-AUFTEILUNG (2–6 SPIELER)</strong>
             <div style="display:flex;flex-wrap:wrap;gap:6px;" id="tw-skirmish-teams">
-              ${['1v1', '2v2', '3v3', '3v2', '4v1', '5v1'].map((t, idx) => `
-                <button type="button" class="tw-tab-btn${idx === 1 ? ' is-active' : ''}" data-sk-team="${t}">${t}</button>
+              ${ONLINE_LOBBY_FORMATS.map((f) => `
+                <button type="button" class="tw-tab-btn${f.id === '2v2' ? ' is-active' : ''}" data-sk-team="${f.id}">${f.id}</button>
               `).join('')}
             </div>
 
@@ -466,7 +550,7 @@ export function createUiManager() {
                 <span class="tw-nav-icon-box">${getNavIconSvg('radar')}</span>
                 <span>
                   <span>Arena-Duell / Team-Skirmish [VORSCHAU]</span>
-                  <span class="tw-nav-sub">1v1–5v1, Labyrinth, Größe &amp; Umwelt-Vorschau</span>
+                  <span class="tw-nav-sub">2–6 SPIELER, Labyrinth, Größe &amp; Umwelt-Vorschau</span>
                 </span>
               </span>
               <span class="tw-nav-arrow">→</span>
@@ -652,8 +736,9 @@ export function createUiManager() {
               <option value="60">60x60</option>
               <option value="80">80x80</option>
             </select>
-            <label for="tw-train-seed" style="font-size:11px;color:#8b949e;margin-left:4px;">Seed:</label>
-            <input class="tw-input" id="tw-train-seed" value="1337" style="width:80px;" aria-label="Karten-Seed" title="Karten-Seed (Startzahl für reproduzierbare Trainings-Arenen — gleiche Zahl = gleiche Map &amp; Gegner, andere Zahl = neues Layout)" />
+            <label for="tw-train-seed" style="font-size:11px;color:#8b949e;margin-left:4px;">Karten-Seed (Layout-Nr.):</label>
+            <input class="tw-input tw-num" id="tw-train-seed" value="1337" style="width:92px;" aria-label="Karten-Seed (Layout-Nr.)" title="Karten-Seed / Layout-Nr. für reproduzierbare Trainings-Arenen (gleiche Nummer = gleiche Map &amp; Gegner, andere Nummer = neues Layout)" />
+            <button type="button" class="tw-btn" id="tw-train-seed-random" title="Zufälligen Karten-Seed erzeugen">[ZUFALL]</button>
             <button type="button" class="tw-btn tw-btn-ok" id="tw-train-launch">Szenario generieren &amp; starten</button>
           </div>
           <button type="button" class="tw-btn tw-btn-primary" id="tw-goto-prep">&gt;&gt; WEITER ZU PRE-BATTLE-PREP</button>
@@ -1013,30 +1098,32 @@ export function createUiManager() {
   }
 
   function renderOnlineLobby(panelEl) {
-    const formats = [
-      { id: '1v1', label: '1v1 Duell' },
-      { id: '2v1', label: '2v1 Asymmetrisch' },
-      { id: '2v2', label: '2v2 Allianz' },
-      { id: '2v2v2', label: '2v2v2 Wabe' },
-    ];
-    const showGold = lobbyFormat === '2v2v2';
+    const activeFmt = ONLINE_LOBBY_FORMATS.find((f) => f.id === lobbyFormat) ?? ONLINE_LOBBY_FORMATS[0];
+    const showGold = Boolean(activeFmt.threeTeam);
+    const blueDesc = lobbyFormat === '2v1'
+      ? '6–8 Slots · 1200 HP Relais'
+      : (lobbyFormat === '4v1' || lobbyFormat === '5v1')
+        ? 'Allianz-Angriff (2–5 Spieler) · 1200 HP Relais'
+        : showGold
+          ? (lobbyFormat === '1v1v1' ? '1. Waben-Fraktion (1 Spieler)' : '1. Waben-Allianz (2 Spieler)')
+          : '3–4 Slots/Spieler · 900 HP Relais';
     panelEl.innerHTML = `
       <div class="tw-panel-header">
-        <div class="tw-panel-title">EBENE 2 — ONLINE-LOBBY (${lobbyFormat} · ${lobbyModeType})</div>
+        <div class="tw-panel-title">EBENE 2 — ONLINE-LOBBY (2–6 SPIELER · ${lobbyFormat} · ${lobbyModeType})</div>
         <button type="button" class="tw-btn" data-level2-tab="battle_hub">← Zurück</button>
       </div>
       ${renderBattleHubTabs('online_lobby')}
       <div class="tw-grid-3">
         <div class="tw-panel tw-card">
-          <strong>FORMAT, RAUM-CODE &amp; COMMS</strong>
+          <strong>FORMAT (2–6 SPIELER), RAUM-CODE &amp; COMMS</strong>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
-            ${formats.map((f) => `
+            ${ONLINE_LOBBY_FORMATS.map((f) => `
               <button type="button" class="tw-btn${lobbyFormat === f.id ? ' tw-btn-primary' : ''}" data-lobby-format="${f.id}">${f.label}</button>
             `).join('')}
           </div>
           <label>Raum-Code (6-stellig):
             <div style="display:flex;gap:6px;margin-top:4px;">
-              <input class="tw-input" id="tw-lobby-code" value="${lobbyRoomCode}" maxlength="6" style="width:96px;" />
+              <input class="tw-input tw-code-input" id="tw-lobby-code" value="${lobbyRoomCode}" maxlength="6" style="width:96px;" />
               <button type="button" class="tw-btn tw-btn-ok" id="tw-lobby-host">HOST</button>
               <button type="button" class="tw-btn" id="tw-lobby-join">BEITRETEN</button>
             </div>
@@ -1078,14 +1165,14 @@ export function createUiManager() {
               <polygon points="120,16 206,62 120,95 34,62" fill="${showGold ? 'rgba(255,214,0,0.18)' : 'rgba(22,27,34,0.6)'}" stroke="${showGold ? '#FFD600' : '#30363D'}" stroke-width="1.2"/>
               <!-- Zentral-Relais -->
               <polygon points="120,64 152,80 152,110 120,126 88,110 88,80" fill="rgba(255,214,0,0.15)" stroke="#FFD600" stroke-width="1.6"/>
-              <text x="44" y="102" fill="#63a4ff" font-size="9" font-family="monospace" font-weight="bold">WING LEFT</text>
-              <text x="142" y="102" fill="#ff7961" font-size="9" font-family="monospace" font-weight="bold">WING RIGHT</text>
-              <text x="82" y="152" fill="#FFD600" font-size="9" font-family="monospace" font-weight="bold">ZENTRAL-RELAIS</text>
-              <text x="95" y="45" fill="${showGold ? '#FFD600' : '#8b949e'}" font-size="8" font-family="monospace">${showGold ? 'SEKTOR GOLD' : 'NEUTRAL'}</text>
+              <text x="44" y="102" fill="#63a4ff" font-size="9" font-weight="bold">WING LEFT</text>
+              <text x="142" y="102" fill="#ff7961" font-size="9" font-weight="bold">WING RIGHT</text>
+              <text x="82" y="152" fill="#FFD600" font-size="9" font-weight="bold">ZENTRAL-RELAIS</text>
+              <text x="95" y="45" fill="${showGold ? '#FFD600' : '#8b949e'}" font-size="8">${showGold ? 'SEKTOR GOLD' : 'NEUTRAL'}</text>
             </svg>
           </div>
           <div class="tw-card-desc" style="text-align:center;">
-            ${lobbyFormat === '2v2v2' ? '3-Parteien-Wabe · >65% Dominanz = +25% Bonus-Scrap' : 'Allianz-Flügel-Projektion mit FORWARD_RELAY'}
+            ${showGold ? `3-Parteien-Wabe (${lobbyFormat}) · >65% Dominanz = +25% Bonus-Scrap` : `2–6 SPIELER · ${lobbyFormat} · Allianz-Flügel-Projektion mit FORWARD_RELAY`}
           </div>
         </div>
 
@@ -1094,14 +1181,14 @@ export function createUiManager() {
           <div class="tw-alliance-slot">
             <div>
               <strong>TEAM BLAU</strong>
-              <div class="tw-card-desc">${lobbyFormat === '2v1' ? '6–8 Slots · 1200 HP Relais' : '3–4 Slots/Spieler · 900 HP Relais'}</div>
+              <div class="tw-card-desc">${blueDesc}</div>
             </div>
             <span class="tw-badge is-info">HOST BEREIT</span>
           </div>
           <div class="tw-alliance-slot team-red">
             <div>
               <strong>TEAM ROT</strong>
-              <div class="tw-card-desc">Client / KI-Doktrin / .squad.json</div>
+              <div class="tw-card-desc">${(lobbyFormat === '4v1' || lobbyFormat === '5v1') ? 'Boss / Verteidiger (1 Spieler + Elite-Anker)' : showGold ? (lobbyFormat === '1v1v1' ? '2. Waben-Fraktion (1 Spieler)' : '2. Waben-Allianz (2 Spieler)') : 'Client / KI-Doktrin / .squad.json'}</div>
             </div>
             <span class="tw-badge is-danger">BEREIT</span>
           </div>
@@ -1109,7 +1196,7 @@ export function createUiManager() {
             <div class="tw-alliance-slot team-gold">
               <div>
                 <strong>TEAM GOLD</strong>
-                <div class="tw-card-desc">3. Waben-Allianz (2 Slots)</div>
+                <div class="tw-card-desc">${lobbyFormat === '1v1v1' ? '3. Waben-Fraktion (1 Spieler)' : '3. Waben-Allianz (2 Slots)'}</div>
               </div>
               <span class="tw-badge is-mark">3. WABE</span>
             </div>
@@ -1732,10 +1819,7 @@ export function createUiManager() {
       spickEl.id = 'tw-spickzettel';
       spickEl.className = 'tw-spickzettel';
       spickEl.hidden = true;
-      spickEl.innerHTML = `
-        <strong>KONTEXT-LIVE-SPICKZETTEL [F1] (EGO)</strong>
-        <div class="tw-card-desc">WASD Bewegen · LMB Schießen · R Nachladen · F/1-6 Uplink · TAB Visier · V Quick-Chat · F3 Stats · Shift+F1 Codex</div>
-      `;
+      spickEl.innerHTML = renderSpickzettelHtml();
       document.body.appendChild(spickEl);
     }
   }
@@ -2073,6 +2157,15 @@ export function createUiManager() {
         setScreen(3, 'combat');
         return;
       }
+      if (e.target.id === 'tw-train-seed-random') {
+        const input = shellEl.querySelector('#tw-train-seed');
+        if (input) {
+          const randSeed = 1000 + Math.floor(Math.random() * 999000);
+          input.value = String(randSeed);
+          ctxRef.audioEngine?.play?.('ui_setting_tick');
+        }
+        return;
+      }
       if (e.target.id === 'tw-train-launch') {
         const focus = shellEl.querySelector('#tw-train-focus')?.value ?? 'BALANCED_SKIRMISH';
         const size = parseInt(shellEl.querySelector('#tw-train-size')?.value ?? '60', 10);
@@ -2405,6 +2498,11 @@ export function createUiManager() {
         return;
       }
       if (evt.code === 'Escape') {
+        if (chipEditor.isExplainOpen?.()) {
+          evt.preventDefault();
+          chipEditor.closeExplain();
+          return;
+        }
         if (unitGalleryModal?.isOpen?.()) {
           evt.preventDefault();
           unitGalleryModal.close();

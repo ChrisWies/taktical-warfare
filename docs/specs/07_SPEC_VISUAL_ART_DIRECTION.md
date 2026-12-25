@@ -129,3 +129,10 @@
 3. Optionale Pivots in `updateUnitAnimation` + `disposeUnitGroup` einhängen.
 4. Optionales Drop-In `.glb` unter `public/models/<id>.glb` ablegen.
 5. Tests erweitern (`tests/unitBuilders.test.js`, `tests/visualRadarAudioFixes.test.js`, `tests/tacticalBatchFixes.test.js`) -> `npm test && npm run build`.
+
+## 8. `v1.9-p1` PRE-P5-WELLE PAKET 1 ADDENDUM (`[IMPLEMENTED v1.9-p1]`)
+- **`createUnitMaterials(opts)` (`src/world/models/unitBuilders.js`)**: Akzeptiert neben `team` abwärtskompatibel `teamId` (`opts?.team ?? teamId ?? team ?? 'TEAM_BLUE'`), sodass `unitGalleryModal.js` (`{ team }`) und externe Aufrufer alle 4 Teamfarben (`TEAM_BLUE`, `TEAM_RED`, `TEAM_GOLD`, `NEUTRAL_HOSTILE`) zuverlässig umfärben.
+- **`buildSpotterDroneUnit(..., { hideSearchlightCone = false })`**: Erzeugt den Suchscheinwerfer-Kegel nur bei `!hideSearchlightCone` und markiert ihn mit `name = 'tw_searchlight_cone'` + `userData.isSearchlightCone = true` (für `Box3`-Framing-Ausschluss).
+- **`updateUnitAnimation()` `hoverHeight`-Vorrang**: Explizite numerische `unitState.hoverHeight` (inkl. `0` für die Live-Galerie) hat Vorrang vor `unitState.lowFlight && chassisId === 'CARGO_DRONE'`; bei `hoverY === 0` wird das Bobbing auf `±0.06m` halbiert.
+- **Live-Galerie (`unitGalleryModal.js`)**: `computeUnitBoundingFraming()` (sichtbare Struktur-Meshes ohne Kegel/Hulls/Ringe/Fallschirm), `getUnitMuzzleTransform()` über reale `userData.muzzleAnchors[]` (`mortar` `+Y`, sonst `-Z`, Doppelrohr-Wechsel), kein Gesamt-Bot-Z-Rücksprung beim Feuern.
+

@@ -1,8 +1,10 @@
 /**
- * TACTICAL WARFARE (v1.5-paket-d) — Interactive 3D Live-Galerie Modal
+ * TACTICAL WARFARE (v1.9-p1) — Interactive 3D Live-Galerie Modal
  * - Renders all 18 units (17 CHASSIS_STATS + CARGO_DRONE) thumbnails via a single shared Offscreen WebGLRenderer
- * - Interactive 3D pedestal with drag-rotate & wheel-zoom, team color switcher (Blue/Red/Gold/Neutral)
- * - [FEUERN / AKTION TESTEN] with muzzle flash, recoil, audioEngine.play(), and unit-specific 3D effects
+ * - Team color switcher (Blau / Rot / Gold / Neutral) passing `{ team }` to buildUnitModel
+ * - Box3 auto-framing (no searchlight cone, drones centered at hoverHeight = 0), camera auto-reset on unit switch
+ * - Live locomotion/turret/rotor animation + real `userData.muzzleAnchors[]` flash along barrel axis (twin-barrel alternation)
+ * - Extended tactical info card (HP, Tempo, Panzerung, Sichtweite, alle Standardwaffen, shortDesc + proTip)
  * - Cleanly disposes all 3D resources on close()
  */
 import * as THREE from 'three';
@@ -15,11 +17,15 @@ export const GALLERY_UNITS = [
   'CARGO_DRONE',
 ];
 
+const DEFAULT_ORBIT_YAW = Math.PI - 0.52;
+const DEFAULT_ORBIT_PITCH = 0.28;
+const FORWARD_NEG_Z = new THREE.Vector3(0, 0, -1);
+
 const TEAM_CHOICES = [
   { id: 'TEAM_BLUE', label: 'Blau', color: '#2979ff' },
   { id: 'TEAM_RED', label: 'Rot', color: '#ff3d00' },
   { id: 'TEAM_GOLD', label: 'Gold', color: '#ffd600' },
-  { id: 'NEUTRAL', label: 'Neutral', color: '#8b949e' },
+  { id: 'NEUTRAL_HOSTILE', label: 'Neutral', color: '#ff9100' },
 ];
 
 const GALLERY_SOUND_OVERRIDES = Object.freeze({
@@ -38,6 +44,67 @@ const GALLERY_SOUND_OVERRIDES = Object.freeze({
   leech: 'emp',
 });
 
+const EXCLUDED_BOUNDS_NAMES = new Set([
+  'tw_searchlight_cone',
+  'tw_outline_hull',
+  'radarSweepRing',
+  'magPulseShieldMesh',
+  'parachuteMesh',
+]);
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function buildArmorLabel(st) {
+  if (st.frontArmorReduction) {
+    const basePct = Math.round(st.frontArmorReduction * 100);
+    if (st.upgradedFrontArmorReduction) {
+      return `Front -${basePct}% (Upgr. -${Math.round(st.upgradedFrontArmorReduction * 100)}%)`;
+    }
+    return `Front -${basePct}%`;
+  }
+  if (st.shieldArcDeg) {
+    return `Schild ${st.shieldArcDeg}° (${st.shieldDurationSec ?? 3}s / ${st.shieldCooldownSec ?? 10}s CD)`;
+  }
+  if (st.unitClass === 'Panzer' || st.unitClass === 'Fahrzeug') return 'Schwer (Chassis)';
+  if (st.unitClass === 'Schwer') return 'Verstärkte Panzerung';
+  return 'Standard-Stahl';
+}
+
+function buildWeaponMeta(weaponId) {
+  const def = getWeapon(weaponId);
+  if (!def) {
+    return {
+      id: weaponId,
+      name: weaponId,
+      damage: 0,
+      pellets: 1,
+      optimalRange: 0,
+      maxRange: 0,
+      piercing: false,
+      shieldPenetration: false,
+      specialEffects: [],
+    };
+  }
+  return {
+    id: def.id,
+    name: def.name ?? def.id,
+    damage: def.damage ?? 0,
+    pellets: def.pellets ?? 1,
+    optimalRange: def.optimalRange ?? 0,
+    maxRange: def.maxRange ?? 0,
+    piercing: Boolean(def.piercing),
+    shieldPenetration: Boolean(def.shieldPenetration),
+    specialEffects: Array.isArray(def.specialEffects) ? [...def.specialEffects] : [],
+  };
+}
+
 export function getUnitMeta(unitId) {
   if (unitId === 'CARGO_DRONE') {
     return {
@@ -49,25 +116,133 @@ export function getUnitMeta(unitId) {
       soundKey: 'cargo_drone_hum',
       hp: CARGO_DRONE_CONFIG.hp,
       speed: 7.5,
+      sightRange: 18,
+      radarRange: 0,
+      armorLabel: 'Leicht (Lufteinheit)',
+      weapons: [{
+        id: 'SUPPLY_DROP',
+        name: 'Abwurf-Container',
+        damage: 0,
+        pellets: 1,
+        optimalRange: CARGO_DRONE_CONFIG.lowAltitude,
+        maxRange: CARGO_DRONE_CONFIG.normalAltitude,
+        piercing: false,
+        shieldPenetration: false,
+        specialEffects: [`Fallschirm ${CARGO_DRONE_CONFIG.parachuteSinkSec}s`, 'Versorgung / Luftpost'],
+      }],
+      shortDesc: 'Unbewaffnete Transportdrohne für Nachschub-Abwürfe im Gefechtsfeld.',
+      proTip: 'Im Tiefflug (2.5m) wird Winddrift reduziert — vor Luftabwehr schützen.',
     };
   }
   const st = CHASSIS_STATS[unitId] ?? CHASSIS_STATS.scout;
-  const w0 = st.defaultWeapons?.[0] ?? 'BURST_RIFLE';
+  const weaponIds = Array.isArray(st.defaultWeapons) && st.defaultWeapons.length > 0
+    ? st.defaultWeapons
+    : ['BURST_RIFLE'];
+  const w0 = weaponIds[0];
   const weaponAudio = getWeapon(w0)?.audioKey;
   const overrideKey = GALLERY_SOUND_OVERRIDES[unitId];
-  let soundKey = overrideKey && AUDIO_REGISTRY[overrideKey]
+  const soundKey = overrideKey && AUDIO_REGISTRY[overrideKey]
     ? overrideKey
     : (weaponAudio && AUDIO_REGISTRY[weaponAudio] ? weaponAudio : 'burst_rifle');
   return {
     id: unitId,
     name: st.name ?? unitId,
     unitClass: st.unitClass ?? 'Mech',
-    role: st.role ?? 'Kampfeinheit',
+    role: st.role ?? st.shortDesc ?? 'Kampfeinheit',
     weapon: w0,
     soundKey,
     hp: st.hp ?? 100,
     speed: st.speed ?? 4.0,
+    sightRange: st.sightRange ?? 20,
+    radarRange: st.radarRange ?? 0,
+    armorLabel: buildArmorLabel(st),
+    weapons: weaponIds.map(buildWeaponMeta),
+    shortDesc: st.shortDesc ?? 'Taktische Kampfeinheit.',
+    proTip: st.proTip ?? 'Stimme Chip-Stapel und Positionierung auf das Gelände ab.',
   };
+}
+
+function shouldSkipBoundsNode(obj) {
+  if (!obj || obj.visible === false) return true;
+  if (obj.userData?.isSearchlightCone) return true;
+  if (EXCLUDED_BOUNDS_NAMES.has(obj.name)) return true;
+  return false;
+}
+
+export function computeUnitBoundingFraming(model, fovDeg = 42, aspect = 1.6) {
+  const box = new THREE.Box3();
+  if (model) {
+    model.updateMatrixWorld(true);
+    const corner = new THREE.Vector3();
+    const visit = (node) => {
+      if (shouldSkipBoundsNode(node)) return;
+      if (node.isMesh && !node.isLineSegments && node.geometry) {
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        const lb = node.geometry.boundingBox;
+        if (lb && !lb.isEmpty()) {
+          const xs = [lb.min.x, lb.max.x];
+          const ys = [lb.min.y, lb.max.y];
+          const zs = [lb.min.z, lb.max.z];
+          for (const x of xs) {
+            for (const y of ys) {
+              for (const z of zs) {
+                corner.set(x, y, z).applyMatrix4(node.matrixWorld);
+                box.expandByPoint(corner);
+              }
+            }
+          }
+        }
+      }
+      if (Array.isArray(node.children)) {
+        for (let i = 0; i < node.children.length; i += 1) {
+          visit(node.children[i]);
+        }
+      }
+    };
+    visit(model);
+  }
+
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  if (box.isEmpty()) {
+    center.set(0, 0.7, 0);
+    size.set(1.2, 1.4, 1.2);
+    box.setFromCenterAndSize(center, size);
+  } else {
+    box.getCenter(center);
+    box.getSize(size);
+  }
+  const radius = Math.max(0.45, size.length() * 0.5);
+  const vFovRad = (fovDeg * Math.PI) / 180;
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * Math.max(0.4, aspect));
+  const halfMinFov = Math.min(vFovRad, hFovRad) * 0.5;
+  const dist = Math.max(1.8, (radius / Math.max(0.15, Math.sin(halfMinFov))) * 1.18);
+  return { box, center, size, radius, dist };
+}
+
+export function getUnitMuzzleTransform(unitGroup, barrelIndex = 0) {
+  const anchors = Array.isArray(unitGroup?.userData?.muzzleAnchors)
+    ? unitGroup.userData.muzzleAnchors
+    : [];
+  if (anchors.length === 0) {
+    return {
+      position: new THREE.Vector3(0, 0.9, -0.8),
+      direction: new THREE.Vector3(0, 0, -1),
+      anchor: null,
+    };
+  }
+  const idx = ((Number(barrelIndex) || 0) % anchors.length + anchors.length) % anchors.length;
+  const anchor = anchors[idx];
+  unitGroup.updateMatrixWorld(true);
+  const position = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  anchor.getWorldPosition(position);
+  anchor.getWorldQuaternion(quat);
+  const localDir = unitGroup?.userData?.chassisId === 'mortar'
+    ? new THREE.Vector3(0, 1, 0)
+    : new THREE.Vector3(0, 0, -1);
+  const direction = localDir.applyQuaternion(quat).normalize();
+  return { position, direction, anchor };
 }
 
 function disposeObject3D(obj) {
@@ -81,6 +256,27 @@ function disposeObject3D(obj) {
   });
 }
 
+function formatWeaponSummaryHtml(w) {
+  const dmgText = w.damage > 0
+    ? `${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''} DMG`
+    : 'Support';
+  const rangeText = w.maxRange > 0 ? `${w.optimalRange}/${w.maxRange}m` : '—';
+  const tags = [];
+  if (w.piercing) tags.push('DURCHSCHLAG');
+  if (w.shieldPenetration) tags.push('SCHILD-BRUCH');
+  if (Array.isArray(w.specialEffects)) {
+    for (const eff of w.specialEffects) tags.push(String(eff));
+  }
+  return `
+    <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:baseline;font-size:10px;">
+      <strong style="color:#00d8ff;">${escapeHtml(w.name)}</strong>
+      <span class="tw-num" style="color:#ffd600;">${escapeHtml(dmgText)}</span>
+      <span class="tw-num" style="color:#9ec9f2;">RW ${escapeHtml(rangeText)}</span>
+      ${tags.length > 0 ? `<span style="color:#b8c7da;">[${escapeHtml(tags.join(' · '))}]</span>` : ''}
+    </div>
+  `;
+}
+
 export function createUnitGalleryModal({ audioEngine = null, onClose = null } = {}) {
   let modalEl = null;
   let openState = false;
@@ -91,24 +287,21 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   let mainRenderer = null;
   let scene = null;
   let camera = null;
-  let pedestalGroup = null;
   let currentUnitGroup = null;
   let fxGroup = null;
-  let muzzleMesh = null;
-  let radarRingMesh = null;
-  let sensorConeMesh = null;
-  let aegisShieldMesh = null;
+  let muzzleFlashGroup = null;
 
-  let orbitYaw = 0.55;
-  let orbitPitch = 0.32;
+  let orbitYaw = DEFAULT_ORBIT_YAW;
+  let orbitPitch = DEFAULT_ORBIT_PITCH;
   let orbitDist = 4.6;
+  const orbitTarget = new THREE.Vector3(0, 0, 0);
   let isDragging = false;
   let lastMouseX = 0;
   let lastMouseY = 0;
 
   let actionTimer = 0;
   let recoilOffset = 0;
-  let radarRingPhase = 0;
+  let muzzleBarrelIdx = 0;
   let animTime = 0;
   const thumbCache = new Map();
 
@@ -125,22 +318,39 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       offRenderer.setSize(160, 112, false);
 
       const tScene = new THREE.Scene();
-      const tCam = new THREE.PerspectiveCamera(40, 160 / 112, 0.1, 40);
-      tCam.position.set(2.4, 1.85, 2.8);
-      tCam.lookAt(0, 0.75, 0);
+      const aspect = 160 / 112;
+      const tCam = new THREE.PerspectiveCamera(40, aspect, 0.1, 60);
 
       tScene.add(new THREE.AmbientLight(0xdbeafe, 1.1));
-      const dLight = new THREE.DirectionalLight(0xffffff, 1.4);
-      dLight.position.set(3, 5, 4);
+      const dLight = new THREE.DirectionalLight(0xffffff, 1.45);
+      dLight.position.set(-3, 5, -4);
       tScene.add(dLight);
+      const fillLight = new THREE.DirectionalLight(0x8ec5ff, 0.55);
+      fillLight.position.set(4, 2, 3);
+      tScene.add(fillLight);
 
       for (const uid of missing) {
         let model = null;
         try {
-          model = buildUnitModel(uid, { teamId: 'TEAM_BLUE' });
-          if (uid === 'CARGO_DRONE') model.position.y = -4.8;
-          else if (uid === 'spotter_drone' || uid === 'interceptor_drone') model.position.y = -3.2;
-          model.rotation.y = 0.55;
+          model = buildUnitModel(uid, { team: 'TEAM_BLUE', hideSearchlightCone: true });
+          updateUnitAnimation(model, {
+            isMoving: false,
+            hoverHeight: 0,
+            lowFlight: false,
+            timeSec: 0,
+            aegisShieldActive: uid === 'aegis',
+          }, 0);
+          const framing = computeUnitBoundingFraming(model, 40, aspect);
+          model.position.sub(framing.center);
+          const yaw = DEFAULT_ORBIT_YAW;
+          const pitch = 0.24;
+          const cp = Math.cos(pitch);
+          tCam.position.set(
+            Math.sin(yaw) * cp * framing.dist,
+            Math.sin(pitch) * framing.dist,
+            Math.cos(yaw) * cp * framing.dist,
+          );
+          tCam.lookAt(0, 0, 0);
           tScene.add(model);
           offRenderer.render(tScene, tCam);
           thumbCache.set(uid, offCanvas.toDataURL('image/png'));
@@ -170,69 +380,70 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       scene.remove(fxGroup);
       disposeObject3D(fxGroup);
       fxGroup = null;
-      muzzleMesh = null;
-      radarRingMesh = null;
-      sensorConeMesh = null;
-      aegisShieldMesh = null;
+      muzzleFlashGroup = null;
     }
   }
 
-  function buildStageUnit() {
+  function syncMuzzleFlashTransform() {
+    if (!muzzleFlashGroup || !currentUnitGroup) return;
+    const muzzle = getUnitMuzzleTransform(currentUnitGroup, muzzleBarrelIdx);
+    muzzleFlashGroup.position.copy(muzzle.position);
+    muzzleFlashGroup.quaternion.setFromUnitVectors(FORWARD_NEG_Z, muzzle.direction);
+  }
+
+  function buildStageUnit({ resetCamera = true } = {}) {
     if (!scene) return;
     clearCurrentUnit();
 
-    const teamOpt = selectedTeam === 'NEUTRAL' ? 'NEUTRAL' : selectedTeam;
-    currentUnitGroup = buildUnitModel(selectedUnitId, { teamId: teamOpt });
-    if (selectedUnitId === 'CARGO_DRONE') {
-      currentUnitGroup.position.y = -4.2;
-    } else if (selectedUnitId === 'spotter_drone' || selectedUnitId === 'interceptor_drone') {
-      currentUnitGroup.position.y = -3.4;
-    }
+    currentUnitGroup = buildUnitModel(selectedUnitId, {
+      team: selectedTeam,
+      hideSearchlightCone: true,
+    });
+    updateUnitAnimation(currentUnitGroup, {
+      isMoving: false,
+      hoverHeight: 0,
+      lowFlight: false,
+      timeSec: animTime,
+      aegisShieldActive: selectedUnitId === 'aegis',
+    }, 0);
+
+    const aspect = camera?.aspect || 1.6;
+    const framing = computeUnitBoundingFraming(currentUnitGroup, camera?.fov || 42, aspect);
+    currentUnitGroup.position.sub(framing.center);
     scene.add(currentUnitGroup);
+
+    if (resetCamera) {
+      orbitYaw = DEFAULT_ORBIT_YAW;
+      orbitPitch = DEFAULT_ORBIT_PITCH;
+      orbitDist = framing.dist;
+      orbitTarget.set(0, 0, 0);
+      actionTimer = 0;
+      recoilOffset = 0;
+      muzzleBarrelIdx = 0;
+    }
 
     fxGroup = new THREE.Group();
     scene.add(fxGroup);
 
-    // Muzzle flash
-    const mGeo = new THREE.OctahedronGeometry(0.22, 0);
-    mGeo.scale(0.8, 0.8, 1.9);
-    const mMat = new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.95 });
-    muzzleMesh = new THREE.Mesh(mGeo, mMat);
-    muzzleMesh.position.set(0.25, 1.1, 0.95);
-    muzzleMesh.visible = false;
-    fxGroup.add(muzzleMesh);
+    // Muzzle flash group pointing along local -Z (aligned dynamically to userData.muzzleAnchors[])
+    muzzleFlashGroup = new THREE.Group();
+    const coreGeo = new THREE.OctahedronGeometry(0.16, 0);
+    coreGeo.scale(0.85, 0.85, 1.85);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.95 });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    coreMesh.position.z = -0.14;
+    muzzleFlashGroup.add(coreMesh);
 
-    // Unit-specific effects (drones centered cleanly without light cone)
-    sensorConeMesh = null;
+    const plumeGeo = new THREE.ConeGeometry(0.16, 0.56, 8);
+    plumeGeo.rotateX(-Math.PI / 2);
+    const plumeMat = new THREE.MeshBasicMaterial({ color: 0xff6f00, transparent: true, opacity: 0.78 });
+    const plumeMesh = new THREE.Mesh(plumeGeo, plumeMat);
+    plumeMesh.position.z = -0.34;
+    muzzleFlashGroup.add(plumeMesh);
 
-    if (selectedUnitId === 'awacs_rover') {
-      const rGeo = new THREE.RingGeometry(0.55, 0.72, 36);
-      rGeo.rotateX(-Math.PI / 2);
-      const rMat = new THREE.MeshBasicMaterial({
-        color: 0x00d8ff,
-        transparent: true,
-        opacity: 0.75,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      radarRingMesh = new THREE.Mesh(rGeo, rMat);
-      radarRingMesh.position.y = 0.08;
-      fxGroup.add(radarRingMesh);
-    }
-
-    if (selectedUnitId === 'aegis') {
-      const sGeo = new THREE.BoxGeometry(1.45, 1.65, 0.08);
-      const sMat = new THREE.MeshBasicMaterial({
-        color: 0x00d8ff,
-        transparent: true,
-        opacity: 0.34,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      aegisShieldMesh = new THREE.Mesh(sGeo, sMat);
-      aegisShieldMesh.position.set(0, 1.05, 0.95);
-      fxGroup.add(aegisShieldMesh);
-    }
+    muzzleFlashGroup.visible = false;
+    fxGroup.add(muzzleFlashGroup);
+    syncMuzzleFlashTransform();
 
     updateMetaReadout();
   }
@@ -242,9 +453,22 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     const meta = getUnitMeta(selectedUnitId);
     const titleEl = modalEl.querySelector('#tw-gallery-unit-title');
     const infoEl = modalEl.querySelector('#tw-gallery-unit-info');
-    if (titleEl) titleEl.textContent = `${meta.name} (${meta.id})`;
+    if (titleEl) titleEl.textContent = `${meta.name} (${meta.id}) · ${meta.unitClass}`;
     if (infoEl) {
-      infoEl.textContent = `Klasse: ${meta.unitClass} · Rolle: ${meta.role} · Waffe: ${meta.weapon} · HP: ${meta.hp} · Tempo: ${meta.speed} m/s`;
+      const radarPart = meta.radarRange > 0 ? ` · RADAR: ${meta.radarRange}m` : '';
+      infoEl.innerHTML = `
+        <div class="tw-num" style="display:flex;flex-wrap:wrap;gap:8px;font-size:10px;color:#e6edf3;">
+          <span>HP: <strong style="color:#00e676;">${meta.hp}</strong></span>
+          <span>TEMPO: <strong style="color:#00d8ff;">${meta.speed} m/s</strong></span>
+          <span>SICHT: <strong>${meta.sightRange}m</strong>${radarPart}</span>
+          <span>PANZERUNG: <strong style="color:#ffd600;">${escapeHtml(meta.armorLabel)}</strong></span>
+        </div>
+        <div style="margin-top:4px;display:flex;flex-direction:column;gap:2px;">
+          ${meta.weapons.map(formatWeaponSummaryHtml).join('')}
+        </div>
+        <div style="margin-top:4px;font-size:10px;color:#c9d1d9;">${escapeHtml(meta.shortDesc)}</div>
+        <div style="margin-top:2px;font-size:10px;color:#ffd600;">TIPP: ${escapeHtml(meta.proTip)}</div>
+      `;
     }
     modalEl.querySelectorAll('[data-gallery-unit]').forEach((btn) => {
       const active = btn.getAttribute('data-gallery-unit') === selectedUnitId;
@@ -260,8 +484,15 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
 
   function triggerAction() {
     const meta = getUnitMeta(selectedUnitId);
-    actionTimer = 0.45;
-    recoilOffset = 0.24;
+    const anchors = currentUnitGroup?.userData?.muzzleAnchors ?? [];
+    if (anchors.length > 1) {
+      muzzleBarrelIdx = (muzzleBarrelIdx + 1) % anchors.length;
+    } else {
+      muzzleBarrelIdx = 0;
+    }
+    actionTimer = 0.42;
+    recoilOffset = 0.22;
+    syncMuzzleFlashTransform();
     if (audioEngine?.play) {
       audioEngine.play(meta.soundKey, { volume: 0.75 });
     }
@@ -269,37 +500,26 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
 
   function setupMainScene(canvas) {
     try {
+      const width = canvas.clientWidth || 760;
+      const height = canvas.clientHeight || 380;
       mainRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
       mainRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      mainRenderer.setSize(canvas.clientWidth || 720, canvas.clientHeight || 380, false);
+      mainRenderer.setSize(width, height, false);
 
       scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(42, (canvas.clientWidth || 720) / (canvas.clientHeight || 380), 0.1, 60);
+      camera = new THREE.PerspectiveCamera(42, width / Math.max(1, height), 0.1, 80);
 
       scene.add(new THREE.AmbientLight(0xdbeafe, 1.05));
       const hemi = new THREE.HemisphereLight(0x9ec9f2, 0x1b2330, 0.9);
       scene.add(hemi);
       const key = new THREE.DirectionalLight(0xffffff, 1.55);
-      key.position.set(4, 7, 5);
+      key.position.set(-4, 7, -5);
       scene.add(key);
+      const rim = new THREE.DirectionalLight(0x8ec5ff, 0.75);
+      rim.position.set(4, 3, 5);
+      scene.add(rim);
 
-      pedestalGroup = new THREE.Group();
-      pedestalGroup.visible = false;
-      const baseGeo = new THREE.CylinderGeometry(1.7, 1.9, 0.22, 32);
-      const baseMat = new THREE.MeshStandardMaterial({ color: 0x1c2430, metalness: 0.6, roughness: 0.4 });
-      const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-      baseMesh.position.y = -0.11;
-      pedestalGroup.add(baseMesh);
-
-      const rimGeo = new THREE.RingGeometry(1.62, 1.72, 36);
-      rimGeo.rotateX(-Math.PI / 2);
-      const rimMat = new THREE.MeshBasicMaterial({ color: 0x00d8ff, side: THREE.DoubleSide });
-      const rimMesh = new THREE.Mesh(rimGeo, rimMat);
-      rimMesh.position.y = 0.01;
-      pedestalGroup.add(rimMesh);
-      scene.add(pedestalGroup);
-
-      buildStageUnit();
+      buildStageUnit({ resetCamera: true });
 
       let lastTs = performance.now();
       const loop = (now) => {
@@ -308,63 +528,55 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
         lastTs = now;
         animTime += dt;
 
+        const meta = getUnitMeta(selectedUnitId);
         if (currentUnitGroup) {
           const isDrill = selectedUnitId === 'mole_sapper';
           const isMinigun = selectedUnitId === 'juggernaut';
+          const moveSpeed = Math.max(0.6, meta.speed ?? 1.0);
           updateUnitAnimation(currentUnitGroup, {
-            isMoving: false,
+            isMoving: true,
+            actualSpeed: moveSpeed,
+            moveSpeed,
             walkPhase: animTime * 3.0,
             timeSec: animTime,
-            fireRecoil: recoilOffset,
+            yaw: 0,
+            turretYaw: Math.sin(animTime * 0.55) * 0.65,
+            recoilOffset,
+            isFiring: actionTimer > 0,
             aegisShieldActive: selectedUnitId === 'aegis',
             burrowed: false,
-            lowFlight: selectedUnitId === 'CARGO_DRONE',
+            hoverHeight: 0,
+            lowFlight: false,
             windVec: { x: 0, z: 0 },
             drillSpin: isDrill ? animTime * (actionTimer > 0 ? 18 : 6) : 0,
             minigunSpin: isMinigun ? animTime * (actionTimer > 0 ? 22 : 4) : 0,
           }, dt);
 
-          // Rotate recoil smoothly back
           if (recoilOffset > 0) {
-            recoilOffset = Math.max(0, recoilOffset - dt * 1.4);
+            recoilOffset = Math.max(0, recoilOffset - dt * 1.45);
           }
-          currentUnitGroup.position.z = -recoilOffset * 0.45;
+          syncMuzzleFlashTransform();
         }
 
         if (actionTimer > 0) {
           actionTimer = Math.max(0, actionTimer - dt);
-          if (muzzleMesh) {
-            muzzleMesh.visible = selectedUnitId === 'juggernaut'
+          if (muzzleFlashGroup) {
+            muzzleFlashGroup.visible = selectedUnitId === 'juggernaut'
               ? Math.floor(actionTimer * 28) % 2 === 0
-              : actionTimer > 0.25;
-            muzzleMesh.rotation.z = animTime * 15;
+              : actionTimer > 0.16;
+            muzzleFlashGroup.scale.setScalar(0.85 + Math.sin(animTime * 48) * 0.2);
           }
-        } else if (muzzleMesh) {
-          muzzleMesh.visible = false;
-        }
-
-        if (radarRingMesh) {
-          radarRingPhase = (radarRingPhase + dt * 0.85) % 1;
-          const sc = 0.6 + radarRingPhase * 2.4;
-          radarRingMesh.scale.set(sc, sc, 1);
-          radarRingMesh.material.opacity = Math.max(0, (1 - radarRingPhase) * 0.8);
-        }
-
-        if (sensorConeMesh) {
-          sensorConeMesh.rotation.y = animTime * 1.4;
-        }
-
-        if (aegisShieldMesh) {
-          aegisShieldMesh.material.opacity = actionTimer > 0 ? 0.62 : 0.30;
+        } else if (muzzleFlashGroup) {
+          muzzleFlashGroup.visible = false;
         }
 
         const cp = Math.cos(orbitPitch);
         camera.position.set(
-          Math.sin(orbitYaw) * cp * orbitDist,
-          0.95 + Math.sin(orbitPitch) * orbitDist,
-          Math.cos(orbitYaw) * cp * orbitDist,
+          orbitTarget.x + Math.sin(orbitYaw) * cp * orbitDist,
+          orbitTarget.y + Math.sin(orbitPitch) * orbitDist,
+          orbitTarget.z + Math.cos(orbitYaw) * cp * orbitDist,
         );
-        camera.lookAt(0, 0.9, 0);
+        camera.lookAt(orbitTarget);
 
         mainRenderer.render(scene, camera);
         rafId = requestAnimationFrame(loop);
@@ -384,10 +596,10 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     modalEl.className = 'tw-modal-backdrop';
     modalEl.id = 'tw-unit-gallery-modal';
     modalEl.innerHTML = `
-      <div class="tw-panel tw-modal" style="width:min(1040px,96vw);max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:14px;">
+      <div class="tw-panel tw-modal" style="width:min(1080px,96vw);max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:14px;background:#05080d;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div>
-            <strong style="color:#00d8ff;font-size:15px;">3D-LIVE-GALERIE // ALLE 18 EINHEITEN</strong>
+            <strong style="color:#00d8ff;font-size:18px;">3D-LIVE-GALERIE // ALLE 18 EINHEITEN</strong>
             <div class="tw-muted" style="font-size:11px;">Ziehen = Drehen · Mausrad = Zoom · Teamfarbe umschalten · Aktion testen</div>
           </div>
           <button type="button" class="tw-btn" id="tw-gallery-close">✕ Schließen [ESC]</button>
@@ -399,19 +611,19 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
             const img = thumbCache.get(uid) || '';
             return `
               <button type="button" class="tw-card is-clickable" data-gallery-unit="${uid}" style="min-width:0;width:100%;padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;">
-                ${img ? `<img src="${img}" alt="${m.name}" style="width:100%;height:50px;object-fit:contain;background:rgba(10,14,22,0.8);border-radius:3px;" />` : `<div style="width:100%;height:50px;display:flex;align-items:center;justify-content:center;background:#0d1117;font-size:10px;">3D</div>`}
-                <strong style="font-size:9px;color:#e6edf3;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;">${m.name}</strong>
-                <span class="tw-badge" style="font-size:8px;padding:1px 4px;">${m.unitClass}</span>
+                ${img ? `<img src="${img}" alt="${escapeHtml(m.name)}" style="width:100%;height:50px;object-fit:contain;background:#05080d;border-radius:3px;" />` : `<div style="width:100%;height:50px;display:flex;align-items:center;justify-content:center;background:#05080d;font-size:10px;">3D</div>`}
+                <strong style="font-size:9px;color:#e6edf3;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;">${escapeHtml(m.name)}</strong>
+                <span class="tw-badge" style="font-size:8px;padding:1px 4px;">${escapeHtml(m.unitClass)}</span>
               </button>
             `;
           }).join('')}
         </div>
 
-        <div style="position:relative;flex:1;min-height:320px;background:radial-gradient(circle at center, rgba(0,216,255,0.12), #090f17 75%);border:1px solid rgba(0,216,255,0.35);border-radius:6px;overflow:hidden;">
-          <canvas id="tw-gallery-canvas" width="760" height="360" style="width:100%;height:100%;min-height:320px;display:block;cursor:grab;"></canvas>
-          <div style="position:absolute;left:12px;bottom:12px;background:rgba(11,16,24,0.92);border:1px solid rgba(0,216,255,0.4);padding:8px 10px;border-radius:4px;max-width:460px;">
+        <div style="position:relative;flex:1;min-height:360px;background:radial-gradient(circle at center, rgba(0,216,255,0.12), #05080d 75%);border:1px solid rgba(0,216,255,0.35);border-radius:6px;overflow:hidden;">
+          <canvas id="tw-gallery-canvas" width="760" height="380" style="width:100%;height:100%;min-height:360px;display:block;cursor:grab;"></canvas>
+          <div class="tw-gallery-meta-card" style="position:absolute;left:12px;bottom:12px;max-width:480px;">
             <div id="tw-gallery-unit-title" style="color:#00d8ff;font-weight:700;font-size:13px;"></div>
-            <div id="tw-gallery-unit-info" style="color:#e6edf3;font-size:11px;margin-top:2px;"></div>
+            <div id="tw-gallery-unit-info" style="margin-top:4px;"></div>
           </div>
           <div style="position:absolute;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
             ${TEAM_CHOICES.map((t) => `
@@ -437,7 +649,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     window.addEventListener('mouseup', onMouseUp);
     canvas?.addEventListener('wheel', (e) => {
       e.preventDefault();
-      orbitDist = Math.max(2.4, Math.min(9.0, orbitDist + Math.sign(e.deltaY) * 0.45));
+      orbitDist = Math.max(1.8, Math.min(12.0, orbitDist + Math.sign(e.deltaY) * 0.45));
     }, { passive: false });
 
     modalEl.addEventListener('click', (e) => {
@@ -448,13 +660,13 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       const uBtn = e.target.closest?.('[data-gallery-unit]');
       if (uBtn) {
         selectedUnitId = uBtn.getAttribute('data-gallery-unit');
-        buildStageUnit();
+        buildStageUnit({ resetCamera: true });
         return;
       }
       const tBtn = e.target.closest?.('[data-gallery-team]');
       if (tBtn) {
         selectedTeam = tBtn.getAttribute('data-gallery-team');
-        buildStageUnit();
+        buildStageUnit({ resetCamera: false });
         return;
       }
       if (e.target.closest?.('#tw-gallery-fire')) {
@@ -470,7 +682,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
     orbitYaw -= dx * 0.012;
-    orbitPitch = Math.max(-0.25, Math.min(1.15, orbitPitch + dy * 0.01));
+    orbitPitch = Math.max(-0.35, Math.min(1.18, orbitPitch + dy * 0.01));
   }
 
   function onMouseUp() {
@@ -491,11 +703,6 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       window.removeEventListener('mouseup', onMouseUp);
     }
     clearCurrentUnit();
-    if (pedestalGroup && scene) {
-      scene.remove(pedestalGroup);
-      disposeObject3D(pedestalGroup);
-      pedestalGroup = null;
-    }
     mainRenderer?.dispose?.();
     mainRenderer = null;
     scene = null;

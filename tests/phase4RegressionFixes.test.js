@@ -351,6 +351,6 @@ test('Regression: combatHud contains alive counter & formation HUD, ui.js labels
   assert.match(hudSrc, /tw-sniper-scope-label/);
 
   const uiSrc = fs.readFileSync('src/ui/ui.js', 'utf8');
-  assert.match(uiSrc, /<label for="tw-train-seed"[^>]*>Seed:<\/label>/);
-  assert.match(uiSrc, /aria-label="Karten-Seed"/);
+  assert.match(uiSrc, /<label for="tw-train-seed"[^>]*>Karten-Seed \(Layout-Nr\.\):<\/label>/);
+  assert.match(uiSrc, /aria-label="Karten-Seed \(Layout-Nr\.\)"/);
 });

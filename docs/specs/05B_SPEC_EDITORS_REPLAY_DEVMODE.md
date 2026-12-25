@@ -75,3 +75,10 @@
 
 ## 8. DEVMODE (`src/tools/devMode.js`, `F2`, `[IMPLEMENTED v1.6]`)
 - Einklappbare, scrollbare linke Sidebar-Accordion (`max-height + overflow-y: auto`, `tw_v1_devmode` localStorage), Suche, Live-Bot-Monitor, FPS-/Raycast-Zähler, Cheats (`Ctrl+Alt+C` god/infAmmo, `Ctrl+Alt+X` instant exit, `noclip`, `T` top-down), Arena-Modus-Schalter, JSON-Export, `Reload sounds`, `TEST_STARTING_SCRAP`-Gating über `testerMode` (`[IMPLEMENTED v1.7-P1]`).
+
+## 9. `v1.9-p1` PRE-P5-WELLE PAKET 1 ADDENDUM (`[IMPLEMENTED v1.9-p1]`)
+- **Testmodus (`Strg + E`) — `[FELD LEEREN (ALLE BOTS)]` (`#tw-atest-clear-field`)**:
+  - `wreckSystem.clearWrecks()` (leert `wrecks` + `towLinks`, gibt Anzahl zurück).
+  - `weaponsSystem.clearProjectiles()` (leert `activeProjectiles` + synchronisiert `worldRenderer.setMortarProjectiles`, gibt Anzahl zurück).
+  - `clearField()` in `src/main.js` schaltet zuerst sauber in den Drohnen-/Leitstand-Modus (`playerController.setDroneMode(true)`), löscht alle Bots, `botMap`, `crashingDrones`, Wracks und Projektile, ruft `possessionController.clearDefeated(0)` + `setBots(botMap)` + `setSpectatorMode(true, 0)` + `clearDefeated(0)`, setzt `worldRenderer.setSceneEntities({ bots: [], drops: [], wrecks: [], domes: [] })`, erzeugt **keine** neuen Bots und löst keinen `DEFEATED`-Trigger aus.
+

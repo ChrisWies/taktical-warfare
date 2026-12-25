@@ -147,3 +147,9 @@
 ## 9. JSON-AUSTAUSCH & INTEGRITÄTS-PRÜFUNG (`[IMPLEMENTED v1.6]`)
 - **Alle 11 Dateiformate**: `.bot.json` (Bot, Waffe+Lv, Module, Chips, Version, Power-Score) | `.cluster.json` (Formation, Rollen, Rotation) | `.squad.json` (Team, Chips, Cluster, Gesamt-PS) | `.battleplan.json` (normalisiert `0.0..1.0`, Links, Go-Codes, ROE, Prios, `recommendedArenaId`) | `.sector.json` (Arena-Hälfte, Budget, `2D-BFS` OK) | `.arena.json` (Voll-Map, Regeln, Umwelt, Events, Neutrale) | `.campaign.json` (`3–5` Szenarien) | `.test.json` (Testarena) | `.replay.json` | `.rank.json` | `.twarfare.bak`.
 - **`verifySetupIntegrity(payload)`**: Prüft Chassis-Limits, Slot-Anzahl, Chip-Budget (`[ACE-RESERVE-SLOT]` auto-deaktiviert falls `<Rang 3` / Liga-Spiegel), Waffen-Lv `1..5`, Prüfsumme & berechnet `powerScore` lokal neu.
+
+## 10. `v1.9-p1` PRE-P5-WELLE PAKET 1 ADDENDUM (`[IMPLEMENTED v1.9-p1]`)
+- **PvP / Online-Lobby (`2–6 SPIELER`)**: `ONLINE_LOBBY_FORMATS` in `src/ui/ui.js` stellt alle `9` Modi sowohl in `renderOnlineLobby` als auch in `openSkirmishPreviewModal` bereit: `1v1`, `2v1`, `2v2`, `3v2`, `3v3`, `4v1`, `5v1`, `2v2v2`, `1v1v1` (kein `"1v1–5v1"` mehr in UI-Labels; `showGold` aktiv für `2v2v2` & `1v1v1`; dynamische Slot-Beschreibungen für 2-Team-, Boss-/Asymmetrie- und 3-Team-Formate). WebRTC-Transport bleibt `[DEFERRED P8]`.
+- **Trainings-Seed**: `#tw-train-seed` als `Karten-Seed (Layout-Nr.):` mit `[ZUFALL]`-Button (`#tw-train-seed-random`).
+- **Bot-Zähler in allen Szenarien**: `#tw-test-alive-counter` (`combatHud.js`) ist in allen Gefechtsmodi aktiv und zeigt `formatScenarioModeTitle()` + Multi-Team-Zähler (`BLAU`, `ROT`, optional `GOLD`/`NEUTRAL`).
+

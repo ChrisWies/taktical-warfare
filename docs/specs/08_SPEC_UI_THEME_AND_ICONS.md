@@ -109,3 +109,22 @@
 - `SMART_TOOLTIPS` (`tooltipManager.js`): `1` DOM-Node `#tw-smart-tooltip` (`max-width:280px`), Delay `0|300|700|-1(aus)ms`, pausiert bei PointerLock.
 - **PointerLock & `Escape`-Kette (`playerController.js`, `main.js`)**: **`hasBlockingModalOpen()`** + **`releasePointerLockProgrammatically()`** geben die Maus bei offenen Modalen frei, ohne den Pause-Dialog auszulösen; manuelles `Escape` im Gefecht öffnet direkt das Pause-Menü.
 - **Einheitliche `Escape`-Priorität**: Post-Match -> Codex -> Settings -> Test-Panel -> Live-Galerie -> `TAB`-Visier -> QuickChat -> Stats-Console -> Ebene 2 -> Startscreen -> Ebene 3 Pause.
+
+## 7. `v1.9-p1` PRE-P5-WELLE PAKET 1 ADDENDUM (`[IMPLEMENTED v1.9-p1]`)
+- **Offline Sci-Fi-Schriften (`public/fonts/*.woff2`, 100 % offline, Umlaute `ÄÖÜäöüß`, `0` externe Font-URLs)**:
+  - `Orbitron` (700/800, `orbitron-latin.woff2`): Titel, Hauptmenü-Header, Wellen-/Sieg-Banner, Modaltitel (`>=18px`).
+  - `Chakra Petch` (700, `chakra-petch-700-latin.woff2` + `latin-ext`): Standard-UI, Buttons, Karten, Tooltips, Codex, Einstellungen, Dialoge (`11–16px`).
+  - `Rajdhani` (700, `rajdhani-700-latin.woff2` + `latin-ext`): Dichte HUD-Boxen, Chip-Editor-Zeilen, Live-Galerie-Daten, Tabellen, Keybinds.
+  - `Share Tech Mono` (400-Fontdatei, synthetisch bold 700, `tabular-nums`, `share-tech-mono-latin.woff2`): Zahlen/Zähler (FPS, Munition, Timer, HP, Koordinaten).
+  - Global `font-weight: 700; text-transform: uppercase;` in `src/ui/theme.css`; reine JSON-/Backup-/Code-/URL-/Datei-Felder geschützt (`text-transform: none`); doppelte Inline-Font-Regeln aus `index.html` bereinigt.
+- **Deckender schwarzer Grund (`--surface-opaque-black: #05080d`)**: Alle `.tw-badge.*` (`.is-info`, `.is-ok`, `.is-warn`, `.is-danger`, `.is-radio`, `.is-mark`) sowie alle gerahmten Top-/HUD-Overlays (`.tw-hud-chip-live`, `.tw-pointer-hint`, `.tw-alert-prompt`, `.tw-toast`, `.tw-progress-wrap`, `.tw-fps-counter`, `.tw-crosshair-range`, `.tw-hud-radio`, `.tw-radar-caption`, `.tw-toolbar`, `.tw-unit-box`, `.tw-sq-card`, `.tw-hud-br`, `.tw-spickzettel`, `.tw-quick-chat`, `.tw-hangar-caption`, `.tw-corner-tools`, `.tw-alive-counter`, `.tw-gallery-meta-card`, Waffenrad, Sniper-Scope-Label, Drohnen-Inspektor, Umwelt-Seitenleisten, Windkompass) liegen auf deckendem `#05080d` (volle Lesbarkeit auf Armeeblau `#4B5F78`).
+- **Chip-Editor Upgrades (`src/ui/chipEditor.js`, `src/ui/tooltipManager.js`)**:
+  - `describePriorityRowLogic()` -> dynamische `data-tip-*`-Hover-Erklärung auf jeder Prioritätszeile (`WENN ... MIT ... → ...` / `LEER — WIRD ÜBERSPRUNGEN`) inkl. Live-Tooltip-Refresh (`lastTipSignature` in `tooltipManager.js`).
+  - Kanonische Reihenfolge & Filter: `CHIP_STAGE_ORDER` (`SENSOR → BEDINGUNG → AKTION/FUNK`), `getRowStageState()`, `canInsertChipIntoRow()`, `getInsertableChipsForRow()`, `isChipCompatibleWithChassis()`; `handleAddChip` erzwingt `enforceOrder: true, enforceChassis: true` (Default `enforceChassis: false` bleibt für Legacy-Test-Kompatibilität erhalten).
+  - Erweiterte `analyzeChipStack()`-Prüfungen (zusätzlich zu den 5 Basis-Badges): `INVALID_ORDER` (`ORD`), `ORPHAN_WITHOUT_ACTION` (`∅`), `COMPETING_ACTIONS` (`⚔`), `CHASSIS_INCOMPATIBLE` (`CHS`); `SHADOWED` nun zeilenbasiert (`unconditionalActionRowSeen` + `rowHasGate`/`rowHasAction`), sodass **alle 17 `DEFAULT_CHIP_CONFIGS` exakt `0` Fehler** liefern.
+  - Reparierter Error-Lösungs-Matcher `getChipErrorSolution()` gegen alle `CHIP_ERROR_BADGES`-Keys + `BUDGET`.
+  - **LIFO-`[X]`-Button (`data-pop-row`, `popLastChipFromPriorityRow`)** ersetzt `Leeren` in der Zeilen-UI (`clearPriorityRow` bleibt exportiert).
+  - **Header-Button `[? CHIP EXPLAIN]` (`#tw-chip-explain-btn`)** öffnet Platzhalter-Modal `#tw-chip-explain-modal` für die künftige komplette 62-Chip-Referenz (`isExplainOpen()` / `closeExplain()` in `Escape`-Kette vor `unitGalleryModal`).
+- **Live-Galerie (`src/ui/unitGalleryModal.js`)**: Teamfarben-Fix (`{ team }` + `NEUTRAL_HOSTILE` `#ff9100`), `{ hideSearchlightCone: true }`, `hoverHeight: 0`, `computeUnitBoundingFraming()` (ohne Lichtkegel), Kamera-Auto-Reset (`DEFAULT_ORBIT_YAW/PITCH`) beim Bot-Wechsel, Live-Animation (`isMoving: true`, `actualSpeed`, Turm-Schwenk), `getUnitMuzzleTransform()` über echte `userData.muzzleAnchors[]` (`-Z`, Mörser `+Y`, Doppelrohr-Wechsel bei `siege_tank` & `interceptor_drone`), erweiterte Info-Karte (`.tw-gallery-meta-card`) mit HP, Tempo, Sichtweite/Radar, Panzerung, allen Standardwaffen, `shortDesc` & `proTip`.
+- **Tests**: `tests/preP5Paket1.test.js` (27. Test-Suite, `130/130 PASS`).
+

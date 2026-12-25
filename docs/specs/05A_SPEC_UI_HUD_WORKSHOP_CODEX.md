@@ -97,3 +97,13 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
   - Aufruf via `[?]`-Button (Ebene 1), Pause-Menü oder **`Shift + F1`** (pausiert Solo automatisch; Sound: `codex_page_flip`).
   - **Live-Suchleiste** (filtert z. B. *„Tunnel“*, *„Nacht“*, *„Scrap“*, *„Abschleppseil“*).
   - **Alle 6 Register-Tabs**: `1) SCHNELLSTART & STEUERUNG` (`quickstart`) | `2) EINHEITEN & KONTER (17)` (`units`) | `3) CHIPS & OVERCLOCK (62)` (`chips`) | `4) WETTER, NACHT & EVENTS` (`weather`) | `5) MODI, RÄNGE & WERKSTATT` (`modes`) | `6) MULTIPLAYER & REPLAY-KINO` (`multiplayer`).
+
+## 7. `v1.9-p1` PRE-P5-WELLE PAKET 1 ADDENDUM (`[IMPLEMENTED v1.9-p1]`)
+- **Offline-Fonts & `#05080d`**: Siehe `08_SPEC_UI_THEME_AND_ICONS.md` §7 (`Orbitron`, `Chakra Petch`, `Rajdhani`, `Share Tech Mono` lokal in `public/fonts/` + deckender `#05080d`-Grund unter allen gerahmten Boxen & `.tw-badge.*`).
+- **PvP / Multiplayer-Beschriftung (`src/ui/ui.js`)**: Überall eindeutig **`2–6 SPIELER`** (kein `"1v1–5v1"` mehr); `ONLINE_LOBBY_FORMATS` bietet in `renderOnlineLobby` und `openSkirmishPreviewModal` alle **9 Modi**: `1v1`, `2v1`, `2v2`, `3v2`, `3v3`, `4v1`, `5v1`, `2v2v2`, `1v1v1` (`showGold` für `2v2v2` & `1v1v1`).
+- **Seed-Feld (`src/ui/ui.js`)**: `#tw-train-seed` klar als **`Karten-Seed (Layout-Nr.):`** (`aria-label="Karten-Seed (Layout-Nr.)"`, `.tw-num`) beschriftet + **`[ZUFALL]`**-Button (`#tw-train-seed-random`, `1000..999999`).
+- **Bot-Zähler in allen Szenarien (`src/ui/combatHud.js`, `src/main.js`)**: `#tw-test-alive-counter` (`.tw-alive-counter.tw-num`, `#05080d`) zeigt über `formatScenarioModeTitle(activeSession, isTestMode)` und `computeAliveTeamCounts(allBots)` in **allen** Gefechtsmodi (`ctx.isTestMode || ctx.activeSession || allBots.length > 0`) den dynamischen Modus-Titel + `BLAU`, `ROT`, optional `GOLD` & `NEUTRAL`.
+- **Live-Spickzettel `[F1]` (`src/ui/ui.js`)**: `SPICKZETTEL_SECTIONS` / `renderSpickzettelHtml()` ohne altes `F/1-6 Uplink`, ergänzt um **`Q/X/H/G`**, **`F+1..8`**, **`J`** (Bot-Uplink), **`1–6`** (Re-Boot/Slot) und **`MITTELKLICK`** (kurz = Smart-Ping · halten = Radialmenü), konfliktfrei (`#tw-pointer-hint` synchronisiert).
+- **Chip-Editor & Live-Galerie**: Siehe `08` §7 (Zeilen-Hover-Tooltips, `SENSOR → BEDINGUNG → AKTION/FUNK`-Filter, `analyzeChipStack` 0 Fehler auf 17 Default-Chassis, `getChipErrorSolution`, LIFO `[X]`, `[? CHIP EXPLAIN]`, Galerie `{ team }`, `hideSearchlightCone`, `hoverHeight: 0`, `Box3`-Auto-Framing, echte `muzzleAnchors[]` inkl. Doppelrohr-Wechsel, erweiterte Info-Karte).
+- **Tests**: `tests/preP5Paket1.test.js` (`tests/phase4RegressionFixes.test.js` Seed-Regex auf `Karten-Seed (Layout-Nr.):` aktualisiert).
+
