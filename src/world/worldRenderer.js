@@ -17,6 +17,7 @@ import {
   WRECK_DECAY_CONFIG,
 } from '../config/balanceConfig.js';
 import { assetLoader as defaultAssetLoader } from '../core/assetLoader.js';
+import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { TILE, TILE_PROPERTIES } from './arenaRegistry.js';
 import { environmentSystem } from './environmentSystem.js';
 import { getHexVerticesWorld } from './mazeGenerator.js';
@@ -59,7 +60,7 @@ const MAX_DEBRIS_INSTANCES = 384;
 const MAX_TRACER_INSTANCES = 64;
 const MAX_MUZZLE_INSTANCES = 32;
 const MAX_EXPLOSION_FLASHES = 24;
-const MAX_SMOKE_INSTANCES = 192;
+const MAX_SMOKE_INSTANCES = 512;
 const MAX_MORTAR_ARC_POINTS = 32;
 const MAX_BEACON_INSTANCES = 32;
 const MAX_DOME_INSTANCES = 12;
@@ -212,8 +213,11 @@ export function createWorldRenderer({
   const tracers = [];
   const muzzleFlashes = [];
   const explosionFlashes = [];
+  const pendingExplosions = [];
+  const wreckSmokeEmitters = [];
   const smokeParticles = new Array(MAX_SMOKE_INSTANCES).fill(null);
   let smokeCursor = 0;
+  let smokeAlphaAttr = null;
   const MAX_ENV_PARTICLES = 180;
   const envParticles = new Array(MAX_ENV_PARTICLES).fill(null);
   let envParticleCursor = 0;
@@ -461,7 +465,20 @@ export function createWorldRenderer({
 
     // Rising Smoke Cloud Particle Pool
     const smokeGeo = new THREE.DodecahedronGeometry(0.32, 0);
-    const smokeMat = makeGlowMat({ transparent: true, opacity: 0.52, depthWrite: false });
+    const smokeAlphas = new Float32Array(MAX_SMOKE_INSTANCES).fill(1);
+    smokeAlphaAttr = new THREE.InstancedBufferAttribute(smokeAlphas, 1);
+    smokeGeo.setAttribute('aSmokeAlpha', smokeAlphaAttr);
+    const smokeMat = makeGlowMat({ transparent: true, opacity: 0.58, depthWrite: false });
+    if (typeof document !== 'undefined') {
+      smokeMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aSmokeAlpha;\nvarying float vSmokeAlpha;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSmokeAlpha = aSmokeAlpha;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vSmokeAlpha;')
+          .replace('#include <dithering_fragment>', 'gl_FragColor.a *= vSmokeAlpha;\n#include <dithering_fragment>');
+      };
+    }
     poolGeos.push(smokeGeo);
     solidPool.smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE_INSTANCES);
     solidPool.smoke.name = 'tw_smoke_particles';
@@ -878,6 +895,8 @@ export function createWorldRenderer({
     tracers.length = 0;
     muzzleFlashes.length = 0;
     explosionFlashes.length = 0;
+    pendingExplosions.length = 0;
+    wreckSmokeEmitters.length = 0;
     killcamBeam = null;
     clearMortarPreview();
     if (solidPool.decals) {
@@ -1093,6 +1112,11 @@ export function createWorldRenderer({
     spread = 0.75,
     riseSpeed = 1.85,
     ttl = 1.45,
+    size = 0.75,
+    windAmp = 0.35,
+    windFreq = 1.2,
+    growScale = 1.4,
+    fadeAlpha = true,
   }) {
     const density = Math.max(0.25, particleDensity);
     const finalCount = Math.max(1, Math.round(count * density));
@@ -1106,10 +1130,15 @@ export function createWorldRenderer({
         vx: Math.cos(angle) * (0.4 + Math.random() * 0.7),
         vy: riseSpeed * (0.75 + Math.random() * 0.55),
         vz: Math.sin(angle) * (0.4 + Math.random() * 0.7),
-        size: 0.75 + Math.random() * 0.6,
+        size: size + Math.random() * 0.6,
         color,
         age: 0,
         ttl: ttl * (0.8 + Math.random() * 0.4),
+        windPhase: Math.random() * Math.PI * 2,
+        windAmp,
+        windFreq,
+        growScale,
+        fadeAlpha,
       };
       smokeCursor = (smokeCursor + 1) % MAX_SMOKE_INSTANCES;
     }
@@ -1146,7 +1175,48 @@ export function createWorldRenderer({
     });
   }
 
-  function spawnBotExplosion({ x, y = 0, z, color = '#4d5b68', radius = 0.6 } = {}) {
+  const HEAVY_EXPLOSION_CHASSIS = new Set(['siege_tank', 'light_apc', 'heavy_mortar_walker', 'awacs_rover', 'juggernaut']);
+
+  function spawnBotExplosion({ x, y = 0, z, color = '#4d5b68', radius = 0.6, chassisId = null, hitPoint = null } = {}) {
+    if (chassisId && HEAVY_EXPLOSION_CHASSIS.has(chassisId)) {
+      // Stage 1 (t = 0.0s): Bright spark/metal burst at hit point + short dry bang
+      const hx = hitPoint?.x ?? x;
+      const hy = hitPoint?.y ?? (y + 0.85);
+      const hz = hitPoint?.z ?? z;
+      if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
+      explosionFlashes.push({
+        x: hx,
+        y: hy,
+        z: hz,
+        radius: 0.75,
+        age: 0,
+        ttl: 0.14,
+        color: '#fff3b0',
+      });
+      spawnDebrisBurst({
+        x: hx,
+        y: hy,
+        z: hz,
+        count: 14,
+        color: '#ffe082',
+        speed: 7.5,
+        size: 0.75,
+        fallSec: 0.55,
+        sinkAfterSec: 0.75,
+      });
+      defaultEventBus.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_hit' });
+      // Schedule Stage 2 (t = 0.25s): Main fireball explosion + debris + deep blast + 22.5s smoke plume
+      pendingExplosions.push({
+        delay: 0.25,
+        x,
+        y,
+        z,
+        radius: Math.max(1.1, radius),
+        color,
+      });
+      return;
+    }
+
     if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
     explosionFlashes.push({
       x,
@@ -1686,12 +1756,15 @@ export function createWorldRenderer({
     for (const [key, entry] of botVisuals.entries()) {
       if (!seenBots.has(key)) {
         const deadMatch = activeBotsRef.find((b) => b && (b.id || '') === key && b.hp <= 0);
-        if (deadMatch) {
+        if (deadMatch && !deadMatch._explosionTriggered) {
+          deadMatch._explosionTriggered = true;
           spawnBotExplosion({
             x: entry.lastX,
             y: entry.lastY,
             z: entry.lastZ,
             radius: CHASSIS_STATS[entry.chassisId]?.radius ?? 0.6,
+            chassisId: entry.chassisId,
+            hitPoint: deadMatch._lastHitPoint ?? null,
           });
         }
         botsRoot?.remove(entry.group);
@@ -2548,7 +2621,95 @@ export function createWorldRenderer({
       if (glowPool.muzzleFlashes.instanceColor) glowPool.muzzleFlashes.instanceColor.needsUpdate = true;
     }
 
-    // 10. 1-Draw-Call Bot Death Explosion Flashes
+    // 10. Pending Stage-2 Heavy Explosions (t = 0.25s) & Continuous Wreck Smoke Emitters (22.5s)
+    for (let i = pendingExplosions.length - 1; i >= 0; i -= 1) {
+      const pe = pendingExplosions[i];
+      pe.delay -= dt;
+      if (pe.delay <= 0) {
+        pendingExplosions.splice(i, 1);
+        if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
+        explosionFlashes.push({
+          x: pe.x,
+          y: pe.y + 0.9,
+          z: pe.z,
+          radius: Math.max(2.2, pe.radius * 2.2),
+          age: 0,
+          ttl: 0.55,
+          color: '#ff6d00',
+        });
+        if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
+        explosionFlashes.push({
+          x: pe.x,
+          y: pe.y + 0.95,
+          z: pe.z,
+          radius: Math.max(1.2, pe.radius * 1.15),
+          age: 0,
+          ttl: 0.30,
+          color: '#ffd54f',
+        });
+        spawnDebrisBurst({
+          x: pe.x,
+          y: pe.y + 0.8,
+          z: pe.z,
+          count: 24,
+          color: pe.color || '#3a424d',
+          speed: 8.5,
+          size: 2.0,
+          fallSec: 2.2,
+          sinkAfterSec: WRECK_DECAY_CONFIG.large?.sinkAfterSec ?? 12,
+        });
+        spawnDebrisBurst({
+          x: pe.x,
+          y: pe.y + 0.75,
+          z: pe.z,
+          count: 12,
+          color: '#ff8f00',
+          speed: 6.8,
+          size: 1.0,
+          fallSec: 1.4,
+          sinkAfterSec: 1.8,
+        });
+        defaultEventBus.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+        wreckSmokeEmitters.push({
+          x: pe.x,
+          y: pe.y + 0.55,
+          z: pe.z,
+          remainingSec: 22.5,
+          accum: 0,
+          rate: 4.5,
+        });
+      }
+    }
+
+    for (let i = wreckSmokeEmitters.length - 1; i >= 0; i -= 1) {
+      const em = wreckSmokeEmitters[i];
+      em.remainingSec -= dt;
+      if (em.remainingSec <= 0) {
+        wreckSmokeEmitters.splice(i, 1);
+        continue;
+      }
+      em.accum += dt * em.rate;
+      while (em.accum >= 1) {
+        em.accum -= 1;
+        spawnSmokeCloud({
+          x: em.x,
+          y: em.y,
+          z: em.z,
+          count: 1,
+          color: '#2c3138',
+          spread: 0.75,
+          riseSpeed: 2.9,
+          ttl: 8.2,
+          size: 0.95,
+          windAmp: 0.85,
+          windFreq: 1.4,
+          growScale: 2.6,
+          fadeAlpha: true,
+        });
+      }
+    }
+
+    // 10b. 1-Draw-Call Bot Death Explosion Flashes
     if (glowPool.explosionFlashes) {
       let efIdx = 0;
       for (let i = explosionFlashes.length - 1; i >= 0; i -= 1) {
@@ -2575,7 +2736,7 @@ export function createWorldRenderer({
       if (glowPool.explosionFlashes.instanceColor) glowPool.explosionFlashes.instanceColor.needsUpdate = true;
     }
 
-    // 11. 1-Draw-Call Rising Smoke Cloud Particles
+    // 11. 1-Draw-Call Rising Smoke Cloud Particles (buoyancy + sinusoidal wind drift + growth + alpha->0)
     if (solidPool.smoke) {
       let smIdx = 0;
       for (let i = 0; i < MAX_SMOKE_INSTANCES; i += 1) {
@@ -2586,13 +2747,15 @@ export function createWorldRenderer({
           smokeParticles[i] = null;
           continue;
         }
-        sp.x += (sp.vx + wv.x * 0.45) * dt;
+        const wave = Math.sin(sp.age * (sp.windFreq ?? 1.2) + (sp.windPhase ?? 0)) * (sp.windAmp ?? 0.35);
+        sp.x += (sp.vx + wv.x * 0.45 + wave) * dt;
         sp.y += sp.vy * dt;
-        sp.z += (sp.vz + wv.z * 0.45) * dt;
+        sp.z += (sp.vz + wv.z * 0.45 + wave * 0.5) * dt;
         sp.vx *= 0.96;
         sp.vz *= 0.96;
         const t = sp.age / sp.ttl;
-        const sc = sp.size * (0.65 + t * 1.4) * (t > 0.75 ? Math.max(0.05, (1 - t) * 4) : 1);
+        const sc = sp.size * (0.65 + t * (sp.growScale ?? 1.4));
+        const alpha = sp.fadeAlpha !== false ? Math.max(0, 1 - t) : 1;
         _pos.set(sp.x, sp.y, sp.z);
         _quat.identity();
         _scale.setScalar(sc);
@@ -2600,11 +2763,13 @@ export function createWorldRenderer({
         solidPool.smoke.setMatrixAt(smIdx, _m4);
         _color.set(sp.color);
         solidPool.smoke.setColorAt(smIdx, _color);
+        if (smokeAlphaAttr) smokeAlphaAttr.setX(smIdx, alpha);
         smIdx += 1;
       }
       solidPool.smoke.count = smIdx;
       solidPool.smoke.instanceMatrix.needsUpdate = true;
       if (solidPool.smoke.instanceColor) solidPool.smoke.instanceColor.needsUpdate = true;
+      if (smokeAlphaAttr) smokeAlphaAttr.needsUpdate = true;
     }
   }
 
@@ -2926,6 +3091,8 @@ export function createWorldRenderer({
     mortarImpactRing = null;
     muzzleFlashes.length = 0;
     explosionFlashes.length = 0;
+    pendingExplosions.length = 0;
+    wreckSmokeEmitters.length = 0;
     smokeParticles.fill(null);
     activeMortarProjectilesRef = [];
     renderer?.dispose?.();

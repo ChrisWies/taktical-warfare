@@ -524,11 +524,15 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       point: hitPoint,
     });
 
+    const HEAVY_EXPLOSION_CHASSIS = new Set(['siege_tank', 'light_apc', 'heavy_mortar_walker', 'awacs_rover', 'juggernaut']);
     let killed = false;
     if (target.hp === 0) {
       killed = true;
       stats.kills += 1;
-      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_destroy' });
+      target._lastHitPoint = hitPoint ? { ...hitPoint } : null;
+      if (!HEAVY_EXPLOSION_CHASSIS.has(target.chassisId)) {
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_destroy' });
+      }
       activeBus?.emit(CORE_EVENTS.COMBAT_KILL, {
         targetId: target.id,
         shooterId: shooter?.id ?? null,
@@ -1271,8 +1275,31 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     return [];
   }
 
+  function normalizeAngle(a) {
+    let x = a;
+    while (x > Math.PI) x -= Math.PI * 2;
+    while (x < -Math.PI) x += Math.PI * 2;
+    return x;
+  }
+
+  const AIM_LOCK_CHASSIS = new Set(['siege_tank', 'light_apc', 'mortar', 'heavy_mortar_walker']);
+  const TURRET_AIM_CHASSIS = new Set(['siege_tank', 'light_apc', 'heavy_mortar_walker', 'awacs_rover']);
+
   function fireWeapon(shooter, origin, dir, ctx = {}) {
     if (!shooter || shooter.hp <= 0) return { fired: false, reason: 'dead' };
+    if (ctx.enforceAimLock && AIM_LOCK_CHASSIS.has(shooter.chassisId) && dir) {
+      const horizLen = Math.hypot(dir.x ?? 0, dir.z ?? 0);
+      if (horizLen > 1e-4) {
+        const aimYaw = Math.atan2(-(dir.x ?? 0), -(dir.z ?? 0));
+        const lookYaw = TURRET_AIM_CHASSIS.has(shooter.chassisId)
+          ? (shooter.turretYaw ?? shooter.yaw ?? 0)
+          : (shooter.yaw ?? 0);
+        const angleDiff = Math.abs(normalizeAngle(aimYaw - lookYaw));
+        if (angleDiff >= 0.05) {
+          return { fired: false, reason: 'aim_not_aligned', angleDiff };
+        }
+      }
+    }
     const { def, state, isFallback } = resolveActiveWeaponDef(shooter);
     if (!def) return { fired: false, reason: 'no_weapon' };
 

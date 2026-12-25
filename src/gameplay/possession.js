@@ -357,12 +357,21 @@ export function createPossessionController({
     const slot = deadBot.ownerSlot ?? 0;
     const st = slots[slot];
 
-    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_explode' });
+    const isHeavyVeh = deadBot.chassisId === 'siege_tank'
+      || deadBot.chassisId === 'light_apc'
+      || deadBot.chassisId === 'heavy_mortar_walker'
+      || deadBot.chassisId === 'awacs_rover'
+      || deadBot.chassisId === 'juggernaut';
+    if (!isHeavyVeh) {
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_explode' });
+    }
     worldRenderer?.spawnBotExplosion?.({
       x: deadBot.x,
       y: deadBot.y ?? 0,
       z: deadBot.z,
       radius: deadBot.radius ?? 0.6,
+      chassisId: deadBot.chassisId,
+      hitPoint: deadBot._lastHitPoint ?? null,
     });
 
     // Last-Stand: F_MARK all enemies in 12m radius (5.0s)
@@ -590,11 +599,42 @@ export function createPossessionController({
       }
     }
 
-    bot.yaw = Math.atan2(-dx, -dz);
+    const prevYaw = bot.yaw ?? 0;
+    const moveYaw = Math.atan2(-dx, -dz);
+    const moveTurnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
+    if (AIM_LOCK_CHASSIS_SET.has(bot.chassisId) || bot.chassisId === 'awacs_rover') {
+      bot.yaw = rotateTowardsAngle(prevYaw, moveYaw, moveTurnRate * 1.35 * dt);
+    } else {
+      bot.yaw = moveYaw;
+    }
+    bot.turnRateVel = normalizeAngle(bot.yaw - prevYaw) / Math.max(dt, 1e-4);
     bot.isMoving = true;
     bot.walkPhase = (bot.walkPhase ?? 0) + dt * 9.0 * Math.max(0.5, speedMult);
     return true;
   }
+
+  function normalizeAngle(a) {
+    let x = a;
+    while (x > Math.PI) x -= Math.PI * 2;
+    while (x < -Math.PI) x += Math.PI * 2;
+    return x;
+  }
+
+  function rotateTowardsAngle(current, target, maxStep) {
+    const diff = normalizeAngle(target - current);
+    if (Math.abs(diff) <= maxStep) return target;
+    return normalizeAngle(current + Math.sign(diff) * maxStep);
+  }
+
+  const CHASSIS_TURN_RATES = {
+    siege_tank: 1.35,
+    light_apc: 1.85,
+    heavy_mortar_walker: 1.4,
+    mortar: 2.2,
+    awacs_rover: 2.0,
+  };
+  const TURRET_CHASSIS_SET = new Set(['siege_tank', 'light_apc', 'heavy_mortar_walker', 'awacs_rover']);
+  const AIM_LOCK_CHASSIS_SET = new Set(['siege_tank', 'light_apc', 'mortar', 'heavy_mortar_walker']);
 
   function updateAutonomousBots(dt) {
     if (!aiEnabled) return;
@@ -612,6 +652,10 @@ export function createPossessionController({
       const bot = allBots[i];
       if (!bot || bot.hp <= 0 || activeIds.has(bot.id)) continue;
       bot.simTime = simTime;
+      bot.turnRateVel = 0;
+      if (TURRET_CHASSIS_SET.has(bot.chassisId) && typeof bot.turretYaw !== 'number') {
+        bot.turretYaw = bot.yaw ?? 0;
+      }
 
       const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone';
       if (isDrone && (bot.y ?? 0) < 3.0) {
@@ -922,17 +966,32 @@ export function createPossessionController({
         bot.isMoving = false;
       }
 
-      // Engage visible (or indirect-arc mortar) target with realistic AI cooldown
+      // Engage visible (or indirect-arc mortar) target with realistic AI cooldown & turnRate aim-lock
       const skipFire = intent?.actionCmd === 'A_RETREAT' || bot.roe === 'NICHT_SCHIESSEN';
+      const turnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
       if (!skipFire && target && target.hp > 0 && weapons?.fireWeapon) {
         const dx = target.x - bot.x;
         const dz = target.z - bot.z;
-        bot.yaw = Math.atan2(-dx, -dz);
+        const targetYaw = Math.atan2(-dx, -dz);
+        let angleDiff = 0;
+        if (TURRET_CHASSIS_SET.has(bot.chassisId)) {
+          bot.turretYaw = rotateTowardsAngle(bot.turretYaw ?? bot.yaw ?? 0, targetYaw, turnRate * dt);
+          angleDiff = Math.abs(normalizeAngle(targetYaw - bot.turretYaw));
+        } else {
+          const prevYaw = bot.yaw ?? 0;
+          bot.yaw = rotateTowardsAngle(prevYaw, targetYaw, turnRate * dt);
+          if (!bot.isMoving) {
+            bot.turnRateVel = normalizeAngle(bot.yaw - prevYaw) / Math.max(dt, 1e-4);
+          }
+          angleDiff = Math.abs(normalizeAngle(targetYaw - bot.yaw));
+        }
+        const aimAligned = !AIM_LOCK_CHASSIS_SET.has(bot.chassisId) || angleDiff < 0.05;
+        bot.aimAligned = aimAligned;
         const fireMode = intent?.params?.mode ?? (intent?.fireMode === 'SUPPRESS' ? 'Sperrfeuer' : 'Salve');
         const cdMin = fireMode === 'Sperrfeuer' ? 0.6 : fireMode === 'Einzelschuss' ? 1.3 : 0.95;
         const spread = fireMode === 'Sperrfeuer' ? 0.2 : fireMode === 'Einzelschuss' ? 0.08 : 0.14;
         bot.aiFireCd = (bot.aiFireCd ?? 0.9) - dt;
-        if (bot.aiFireCd <= 0) {
+        if (aimAligned && bot.aiFireCd <= 0) {
           bot.aiFireCd = cdMin + Math.random() * 0.45;
           const muzzleOrigin = worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot);
           const targetIsDrone = target.chassisId === 'spotter_drone' || target.chassisId === 'cargo_drone';
@@ -951,6 +1010,7 @@ export function createPossessionController({
             { x: dirX / dist3D, y: dirY / dist3D, z: dirZ / dist3D },
             {
               bots: allBots,
+              enforceAimLock: true,
               spreadOverride: spread,
               damageMult: bot.team === 'TEAM_RED' ? 0.55 : 0.85,
               targetPos: isIndirectMortar ? { x: target.x, y: target.y ?? 0, z: target.z } : null,
@@ -963,6 +1023,8 @@ export function createPossessionController({
             },
           );
         }
+      } else if (TURRET_CHASSIS_SET.has(bot.chassisId)) {
+        bot.turretYaw = rotateTowardsAngle(bot.turretYaw ?? bot.yaw ?? 0, bot.yaw ?? 0, turnRate * 0.7 * dt);
       }
     }
   }

@@ -374,7 +374,13 @@ function createBaseUnitGroup(chassisId, mats) {
       turretPivot: createPivotGroup('turretPivot'),
       barrelPivot: createPivotGroup('barrelPivot'),
       wheelPivots: [],
+      leftWheelPivots: [],
+      rightWheelPivots: [],
+      trackLinksLeft: [],
+      trackLinksRight: [],
       rotorPivots: [],
+      bipedLegs: [],
+      dogLegs: [],
       spiderLegPivots: [],
       mineCylinders: [],
       drillPivot: null,
@@ -398,6 +404,9 @@ function createBaseUnitGroup(chassisId, mats) {
     },
     anim: {
       walkPhase: 0,
+      trackPhaseL: 0,
+      trackPhaseR: 0,
+      lastYaw: null,
       recoil: 0,
       stutterPhase: 0,
       time: 0,
@@ -687,7 +696,7 @@ function buildHumanoidLeg(legPivot, root, mats, showContours, {
 } = {}) {
   const hipR = thighW * 0.44;
   addJointBall(legPivot, hipR, [0, 0, 0], root);
-  // Thigh
+  // Thigh (attached to hip/thigh pivot)
   addPart(legPivot, createChamferedBoxGeometry(thighW, thighH, thighD, 0.022), mats.armorMat, root, {
     pos: [0, -thighH * 0.52, 0], outline: true, showContours,
   });
@@ -695,28 +704,42 @@ function buildHumanoidLeg(legPivot, root, mats, showContours, {
   addPart(legPivot, createChamferedBoxGeometry(thighW * 0.34, thighH * 0.76, thighD * 0.82, 0.015), mats.armorHighlightMat, root, {
     pos: [side * (thighW * 0.50), -thighH * 0.50, 0], showContours,
   });
-  // Knee joint + angled knee guard
+
+  // Knee pivot at bottom of thigh; shin + boot are children of kneePivot
   const kneeY = -thighH - 0.02;
-  addJointCylinder(legPivot, hipR * 0.86, thighW * 0.95, [0, kneeY, 0], root);
-  addPart(legPivot, createWedgeGeometry(shinW * 0.92, thighH * 0.34, shinD * 0.45, 0.65, 0.015), mats.armorHighlightMat, root, {
-    pos: [0, kneeY, -shinD * 0.45], showContours,
+  const kneePivot = createPivotGroup(`${legPivot.name}_knee`, 0, kneeY, 0);
+  legPivot.add(kneePivot);
+
+  addJointCylinder(kneePivot, hipR * 0.86, thighW * 0.95, [0, 0, 0], root);
+  addPart(kneePivot, createWedgeGeometry(shinW * 0.92, thighH * 0.34, shinD * 0.45, 0.65, 0.015), mats.armorHighlightMat, root, {
+    pos: [0, 0, -shinD * 0.45], showContours,
   });
-  // Shin + front shin guard
-  const shinY = kneeY - shinH * 0.52;
-  addPart(legPivot, createChamferedBoxGeometry(shinW, shinH, shinD, 0.02), mats.frameMat, root, {
+  // Shin + front shin guard (relative to kneePivot)
+  const shinY = -shinH * 0.52;
+  addPart(kneePivot, createChamferedBoxGeometry(shinW, shinH, shinD, 0.02), mats.frameMat, root, {
     pos: [0, shinY, 0.01], outline: true, showContours,
   });
-  addPart(legPivot, createChamferedBoxGeometry(shinW * 0.86, shinH * 0.80, shinD * 0.36, 0.015), mats.armorMat, root, {
+  addPart(kneePivot, createChamferedBoxGeometry(shinW * 0.86, shinH * 0.80, shinD * 0.36, 0.015), mats.armorMat, root, {
     pos: [0, shinY, -shinD * 0.42], showContours,
   });
   // Wide mech boot (sole + sloped armored toe)
-  const bootY = kneeY - shinH - bootH * 0.32;
-  addPart(legPivot, createChamferedBoxGeometry(bootW, bootH * 0.65, bootD, 0.018), mats.frameMat, root, {
+  const bootY = -shinH - bootH * 0.32;
+  addPart(kneePivot, createChamferedBoxGeometry(bootW, bootH * 0.65, bootD, 0.018), mats.frameMat, root, {
     pos: [0, bootY - bootH * 0.2, -0.04], outline: true, showContours,
   });
-  addPart(legPivot, createWedgeGeometry(bootW * 0.92, bootH * 0.72, bootD * 0.72, 0.55, 0.018), mats.armorMat, root, {
+  addPart(kneePivot, createWedgeGeometry(bootW * 0.92, bootH * 0.72, bootD * 0.72, 0.55, 0.018), mats.armorMat, root, {
     pos: [0, bootY + bootH * 0.12, -0.07], showContours,
   });
+
+  const ikInfo = {
+    thighPivot: legPivot,
+    kneePivot,
+    side,
+    thighLen: thighH + 0.02,
+    shinLen: shinH + bootH * 0.5,
+  };
+  legPivot.userData.ikLeg = ikInfo;
+  root.userData.pivots.bipedLegs.push(ikInfo);
 }
 
 /**
@@ -1249,22 +1272,37 @@ function buildMineDogUnit(mats, showContours) {
     pivots.mineCylinders.push(mineGrp);
   }
 
-  // 4 crouched canine legs with hip/knee joints & armored paws
+  // 4 crouched canine legs with hip/knee joints & armored paws (diagonal cross-gait + 2-segment IK)
   for (const [side, zOff] of [[-1, -0.30], [1, -0.30], [-1, 0.30], [1, 0.30]]) {
+    const isFront = zOff < 0;
+    // Diagonal cross-gait: (front-left & rear-right) vs (front-right & rear-left)
+    const phaseOff = ((side < 0) === isFront) ? 0 : Math.PI;
     const legPivot = createPivotGroup(`dogLeg_${side}_${zOff}`, side * 0.25, 0.40, zOff);
     root.add(legPivot);
     addJointBall(legPivot, 0.062, [0, 0, 0], root);
     addPart(legPivot, createChamferedBoxGeometry(0.11, 0.23, 0.13, 0.015), mats.armorHighlightMat, root, {
-      pos: [0, -0.12, 0.03], rot: [0.22, 0, 0], outline: true, showContours,
+      pos: [0, -0.11, 0], outline: true, showContours,
     });
-    addJointBall(legPivot, 0.05, [0, -0.22, 0.04], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.085, 0.21, 0.10, 0.015), mats.frameMat, root, {
-      pos: [0, -0.31, -0.02], rot: [-0.18, 0, 0], outline: true, showContours,
+    const kneePivot = createPivotGroup(`dogKnee_${side}_${zOff}`, 0, -0.22, 0);
+    legPivot.add(kneePivot);
+    addJointBall(kneePivot, 0.05, [0, 0, 0], root);
+    addPart(kneePivot, createChamferedBoxGeometry(0.085, 0.21, 0.10, 0.015), mats.frameMat, root, {
+      pos: [0, -0.10, 0], outline: true, showContours,
     });
-    addPart(legPivot, createChamferedBoxGeometry(0.11, 0.06, 0.15, 0.012), mats.armorMat, root, {
-      pos: [0, -0.40, -0.06], showContours,
+    addPart(kneePivot, createChamferedBoxGeometry(0.11, 0.06, 0.15, 0.012), mats.armorMat, root, {
+      pos: [0, -0.20, -0.04], showContours,
     });
-    pivots.spiderLegPivots.push({ pivot: legPivot, side, phaseOff: zOff < 0 ? 0 : Math.PI });
+    const dogLegEntry = {
+      pivot: legPivot,
+      kneePivot,
+      side,
+      isFront,
+      phaseOff,
+      thighLen: 0.22,
+      shinLen: 0.20,
+    };
+    pivots.dogLegs.push(dogLegEntry);
+    pivots.spiderLegPivots.push(dogLegEntry);
   }
 
   return root;
@@ -1316,21 +1354,31 @@ function buildLeechUnit(mats, showContours) {
   }
   addMuzzleAnchor(pivots.bodyPivot, root, 0, 0.08, -0.62, 'muzzle_leech');
 
-  // 6 articulated spider legs with hip & knee joint balls & tapered spikes
+  // 6 articulated spider legs (inner segment up/outward + outer segment down to ground, tripod gait)
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i += 1) {
       const zOff = -0.32 + i * 0.32;
+      // Alternating tripod gait: (L0, R1, L2) vs (R0, L1, R2)
+      const phaseOff = ((i + (side > 0 ? 1 : 0)) % 2 === 0) ? 0 : Math.PI;
       const legPivot = createPivotGroup(`leechLeg_${side}_${i}`, side * 0.34, 0.32, zOff);
       root.add(legPivot);
       addJointBall(legPivot, 0.052, [0, 0, 0], root);
       addPart(legPivot, createChamferedBoxGeometry(0.32, 0.075, 0.085, 0.012), mats.frameMat, root, {
         pos: [side * 0.16, 0.06, 0], rot: [0, 0, side * 0.38], showContours,
       });
-      addJointBall(legPivot, 0.045, [side * 0.30, 0.10, 0], root);
-      addPart(legPivot, new THREE.ConeGeometry(0.055, 0.42, 6), mats.armorMat, root, {
-        pos: [side * 0.32, -0.14, 0], rot: [Math.PI, 0, side * 0.16], outline: true, showContours,
+      const kneePivot = createPivotGroup(`leechKnee_${side}_${i}`, side * 0.30, 0.10, 0);
+      legPivot.add(kneePivot);
+      addJointBall(kneePivot, 0.045, [0, 0, 0], root);
+      addPart(kneePivot, new THREE.ConeGeometry(0.055, 0.42, 6), mats.armorMat, root, {
+        pos: [side * 0.02, -0.24, 0], rot: [Math.PI, 0, side * 0.16], outline: true, showContours,
       });
-      pivots.spiderLegPivots.push({ pivot: legPivot, side, phaseOff: i * 1.1 });
+      pivots.spiderLegPivots.push({
+        pivot: legPivot,
+        kneePivot,
+        side,
+        phaseOff,
+        isSpiderLeg: true,
+      });
     }
   }
 
@@ -2117,15 +2165,18 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
     addPart(legPivot, createChamferedBoxGeometry(0.24, 0.22, 0.68, 0.025), mats.armorHighlightMat, root, {
       pos: [0, 0.08, -0.30], rot: [0.32, 0, 0], outline: true, showContours,
     });
-    addJointCylinder(legPivot, 0.095, 0.24, [0, 0.04, -0.58], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.21, 0.90, 0.23, 0.025), mats.armorMat, root, {
-      pos: [0, -0.36, -0.62], rot: [-0.20, 0, 0], outline: true, showContours,
+    const kneePivot = createPivotGroup(`walkerKnee_${i}`, 0, 0.04, -0.58);
+    legPivot.add(kneePivot);
+    addJointCylinder(kneePivot, 0.095, 0.24, [0, 0, 0], root);
+    addPart(kneePivot, createChamferedBoxGeometry(0.21, 0.90, 0.23, 0.025), mats.armorMat, root, {
+      pos: [0, -0.40, -0.04], rot: [-0.20, 0, 0], outline: true, showContours,
     });
     // Heavy anchor spade foot + front toe claw
-    addPart(legPivot, createChamferedBoxGeometry(0.34, 0.14, 0.40, 0.02), mats.frameMat, root, {
-      pos: [0, -0.80, -0.72], outline: true, showContours,
+    addPart(kneePivot, createChamferedBoxGeometry(0.34, 0.14, 0.40, 0.02), mats.frameMat, root, {
+      pos: [0, -0.84, -0.14], outline: true, showContours,
     });
-    pivots.spiderLegPivots.push({ pivot: legPivot, side: sx, phaseOff: i * 1.5, isWalkerAnchor: true });
+    const phaseOff = (i === 0 || i === 3) ? 0 : Math.PI;
+    pivots.spiderLegPivots.push({ pivot: legPivot, kneePivot, side: sx, phaseOff, isWalkerAnchor: true });
   }
 
   return root;
@@ -2141,6 +2192,7 @@ function buildLightApcUnit(mats, showContours) {
   meta.hasIndependentTurret = true;
   meta.veteranMountPos = [0, 1.52, 0];
 
+  pivots.bodyPivot.name = 'chassis';
   pivots.bodyPivot.position.set(0, 0.36, 0);
   root.add(pivots.bodyPivot);
 
@@ -2167,6 +2219,7 @@ function buildLightApcUnit(mats, showContours) {
   });
 
   // Low-profile multi-layer beveled turret + AUTO_CANNON + optic + smoke launchers
+  pivots.turretPivot.name = 'turret';
   pivots.turretPivot.position.set(0, 0.60, -0.10);
   pivots.bodyPivot.add(pivots.turretPivot);
   addPart(pivots.turretPivot, createWedgeGeometry(0.76, 0.32, 0.88, 0.65, 0.03), mats.armorHighlightMat, root, {
@@ -2220,6 +2273,8 @@ function buildLightApcUnit(mats, showContours) {
         rot: [0, 0, Math.PI / 2], contour: false,
       });
       pivots.wheelPivots.push(wPivot);
+      if (side < 0) pivots.leftWheelPivots.push(wPivot);
+      else pivots.rightWheelPivots.push(wPivot);
     }
   }
 
@@ -2236,12 +2291,15 @@ function buildSiegeTankUnit(mats, showContours) {
   meta.hasIndependentTurret = true;
   meta.veteranMountPos = [0, 1.72, 0];
 
-  // Wide tracked sponsons + armored side skirts + 8 outlined road wheels
+  // Wide tracked sponsons + armored side skirts + 8 outlined road wheels + 18 animated track cleats per side
   const wg = new THREE.CylinderGeometry(0.22, 0.22, 0.48, 8);
   wg.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wg);
+  const cleatGeo = createChamferedBoxGeometry(0.49, 0.045, 0.13, 0.008);
+  root.userData.ownedGeometries.push(cleatGeo);
+  const TRACK_CLEAT_COUNT = 18;
   for (const side of [-1, 1]) {
-    addPart(root, createChamferedBoxGeometry(0.46, 0.56, 2.52, 0.03), mats.frameMat, root, {
+    addPart(root, createChamferedBoxGeometry(0.46, 0.50, 2.44, 0.03), mats.frameMat, root, {
       pos: [side * 0.88, 0.30, 0], outline: true, showContours,
     });
     addPart(root, createChamferedBoxGeometry(0.50, 0.16, 2.42, 0.025), mats.armorMat, root, {
@@ -2262,10 +2320,20 @@ function buildSiegeTankUnit(mats, showContours) {
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
       pivots.wheelPivots.push(wPivot);
+      if (side < 0) pivots.leftWheelPivots.push(wPivot);
+      else pivots.rightWheelPivots.push(wPivot);
+    }
+    const trackArr = side < 0 ? pivots.trackLinksLeft : pivots.trackLinksRight;
+    for (let t = 0; t < TRACK_CLEAT_COUNT; t += 1) {
+      const cleat = new THREE.Mesh(cleatGeo, mats.weaponMat);
+      cleat.position.set(side * 0.88, 0.55, 0);
+      root.add(cleat);
+      trackArr.push(cleat);
     }
   }
 
-  // Heavy multi-layer sloped tank hull
+  // Heavy multi-layer sloped tank hull (chassis)
+  pivots.bodyPivot.name = 'chassis';
   pivots.bodyPivot.position.set(0, 0.42, 0);
   root.add(pivots.bodyPivot);
   addPart(pivots.bodyPivot, createChamferedBoxGeometry(1.36, 0.52, 2.38, 0.03), mats.armorMat, root, {
@@ -2284,11 +2352,12 @@ function buildSiegeTankUnit(mats, showContours) {
     });
   }
 
-  // Multi-layer sloped independent steel turret (main hull + angled cheek armor + bustle + cupola)
-  pivots.turretPivot.position.set(0, 0.58, -0.06);
+  // Multi-layer sloped independent steel turret (pivot centered at turret center)
+  pivots.turretPivot.name = 'turret';
+  pivots.turretPivot.position.set(0, 0.58, 0);
   pivots.bodyPivot.add(pivots.turretPivot);
   addPart(pivots.turretPivot, createWedgeGeometry(1.18, 0.50, 1.48, 0.66, 0.03), mats.armorHighlightMat, root, {
-    pos: [0, 0.25, 0.06], outline: true, showContours,
+    pos: [0, 0.25, 0], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
     // Overlapping angled turret cheek armor plates
@@ -2493,6 +2562,61 @@ export function buildUnitModel(chassisId, opts = {}) {
   return group;
 }
 
+function solve2BoneIK(L1, L2, targetZ, targetY, kneeSign = 1) {
+  const minD = Math.abs(L1 - L2) + 0.02;
+  const maxD = L1 + L2 - 0.008;
+  const d = Math.max(minD, Math.min(maxD, Math.hypot(targetZ, targetY)));
+  const targetAngle = Math.atan2(-targetZ, -targetY);
+  const cosA = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const alpha = Math.acos(cosA);
+  const cosB = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2)));
+  const beta = Math.acos(cosB);
+  return {
+    thighRotX: targetAngle + kneeSign * alpha,
+    kneeRotX: -kneeSign * (Math.PI - beta),
+  };
+}
+
+function updateTankTrackCleats(cleats, phaseDist, xPos) {
+  if (!cleats || cleats.length === 0) return;
+  const zHalf = 1.02;
+  const r = 0.27;
+  const yCenter = 0.29;
+  const straightLen = zHalf * 2;
+  const arcLen = Math.PI * r;
+  const loopLen = straightLen * 2 + arcLen * 2;
+  const n = cleats.length;
+  for (let i = 0; i < n; i += 1) {
+    const s = (((-phaseDist + (i / n) * loopLen) % loopLen) + loopLen) % loopLen;
+    let z = 0;
+    let y = yCenter;
+    let rotX = 0;
+    if (s < straightLen) {
+      z = -zHalf + s;
+      y = yCenter + r;
+      rotX = 0;
+    } else if (s < straightLen + arcLen) {
+      const a = (s - straightLen) / r;
+      z = zHalf + Math.sin(a) * r;
+      y = yCenter + Math.cos(a) * r;
+      rotX = -a;
+    } else if (s < straightLen * 2 + arcLen) {
+      const u = s - (straightLen + arcLen);
+      z = zHalf - u;
+      y = yCenter - r;
+      rotX = Math.PI;
+    } else {
+      const a = (s - (straightLen * 2 + arcLen)) / r;
+      z = -zHalf - Math.sin(a) * r;
+      y = yCenter - Math.cos(a) * r;
+      rotX = Math.PI - a;
+    }
+    const c = cleats[i];
+    c.position.set(xPos, y, z);
+    c.rotation.set(rotX, 0, 0);
+  }
+}
+
 /**
  * Central joint animation system for all 18 unit types.
  */
@@ -2501,40 +2625,107 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   const { pivots, anim, mats, meta, chassisId } = meshGroup.userData;
   anim.time += dt;
 
-  // 1. Movement / Gait / Wheel Rotation / Spider Legs
+  // 1. Movement / Gait / Wheel & Track Rotation / 2-Bone IK
   const speed = typeof unitState.moveSpeed === 'number'
     ? unitState.moveSpeed
-    : (unitState.isMoving ? (CHASSIS_STATS[unitState.chassisId]?.speed ?? 1.0) : 0);
+    : (Number.isFinite(unitState.vx) || Number.isFinite(unitState.vz))
+      ? Math.hypot(unitState.vx ?? 0, unitState.vz ?? 0)
+      : (unitState.isMoving ? (CHASSIS_STATS[unitState.chassisId]?.speed ?? 1.0) : 0);
+
+  let turnVel = 0;
+  if (typeof unitState.turnRateVel === 'number') {
+    turnVel = unitState.turnRateVel;
+  } else if (anim.lastYaw !== null && typeof unitState.yaw === 'number' && dt > 1e-4) {
+    let dy = unitState.yaw - anim.lastYaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    turnVel = dy / dt;
+  }
+  if (typeof unitState.yaw === 'number') anim.lastYaw = unitState.yaw;
+  const isTurning = Math.abs(turnVel) > 0.08;
+
+  const movingFactor = unitState.isMoving || speed > 0.05 ? Math.min(1.4, Math.max(0.3, speed)) : 0;
+  const turnFactor = isTurning ? Math.min(1.0, Math.abs(turnVel) * 0.45) : 0;
+  const activeGaitFactor = (chassisId === 'mortar' || chassisId === 'heavy_mortar_walker')
+    ? Math.max(movingFactor, turnFactor * 0.75)
+    : movingFactor;
 
   if (typeof unitState.walkPhase === 'number' && unitState.isMoving) {
     anim.walkPhase = unitState.walkPhase;
   } else if (speed > 0.05) {
-    anim.walkPhase += dt * (4.5 + speed * 4.2);
+    const legSample = pivots.bipedLegs?.[0];
+    const totalLen = legSample ? (legSample.thighLen + legSample.shinLen) : 0.6;
+    const strideLen = Math.min(0.85 * totalLen, 0.30 * totalLen + speed * 0.28);
+    const freq = (speed * Math.PI) / Math.max(0.22, strideLen);
+    anim.walkPhase += dt * Math.max(3.5, freq);
+  } else if ((chassisId === 'mortar' || chassisId === 'heavy_mortar_walker') && isTurning) {
+    anim.walkPhase += dt * Math.min(8.5, Math.abs(turnVel) * 3.8);
   }
 
-  const movingFactor = unitState.isMoving || speed > 0.05 ? Math.min(1.4, Math.max(0.3, speed)) : 0;
-  const swing = Math.sin(anim.walkPhase) * 0.42 * movingFactor;
-  const bob = Math.abs(Math.cos(anim.walkPhase)) * 0.045 * movingFactor;
+  const swing = Math.sin(anim.walkPhase) * 0.42 * activeGaitFactor;
+  const bob = Math.abs(Math.cos(anim.walkPhase)) * 0.045 * activeGaitFactor;
 
-  if (pivots.leftLegPivot && pivots.rightLegPivot) {
+  // Biped 2-Bone Analytical IK (thigh + knee/shin)
+  if (pivots.bipedLegs && pivots.bipedLegs.length >= 2) {
+    for (let i = 0; i < pivots.bipedLegs.length; i += 1) {
+      const leg = pivots.bipedLegs[i];
+      const totalL = leg.thighLen + leg.shinLen;
+      const standingH = totalL * 0.94;
+      const strideLen = Math.min(0.82 * totalL, 0.28 * totalL + speed * 0.26);
+      const phi = anim.walkPhase + (i % 2 === 0 ? 0 : Math.PI);
+      const footZ = -Math.sin(phi) * (strideLen * 0.5) * activeGaitFactor;
+      const lift = Math.max(0, Math.cos(phi)) * (0.22 * totalL) * activeGaitFactor;
+      const footY = -standingH + lift;
+      const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen, leg.shinLen, footZ, footY, 1);
+      leg.thighPivot.rotation.x = thighRotX;
+      leg.kneePivot.rotation.x = kneeRotX;
+    }
+  } else if (pivots.leftLegPivot && pivots.rightLegPivot) {
     pivots.leftLegPivot.rotation.x = swing;
     pivots.rightLegPivot.rotation.x = -swing;
   }
+
   if (pivots.leftArmPivot && pivots.rightArmPivot) {
     pivots.leftArmPivot.rotation.x = -swing * 0.55;
     pivots.rightArmPivot.rotation.x = swing * 0.4;
   }
 
-  // Quadruped / 6-leg spider / 4-leg mortar walker gait & deploy stance
-  const isDeployed = Boolean(unitState.deployed || unitState.stance === 'HALTEN');
+  // Quadruped (mine_dog), 6-leg spider (leech), and 4-leg mortar walker gait & deploy stance
+  const isDeployed = Boolean(unitState.deployed || unitState.stance === 'HALTEN') && !isTurning && movingFactor === 0;
   if (pivots.spiderLegPivots.length > 0) {
     for (const leg of pivots.spiderLegPivots) {
+      const phi = anim.walkPhase + leg.phaseOff;
       if (leg.isWalkerAnchor) {
-        leg.pivot.rotation.x = isDeployed
-          ? -0.34
-          : Math.sin(anim.walkPhase + leg.phaseOff) * 0.25 * movingFactor;
+        if (isDeployed || (movingFactor === 0 && !isTurning)) {
+          leg.pivot.rotation.x = -0.34;
+          if (leg.kneePivot) leg.kneePivot.rotation.x = 0.28;
+        } else {
+          const lift = Math.max(0, Math.cos(phi)) * 0.26 * activeGaitFactor;
+          leg.pivot.rotation.x = -0.34 + Math.sin(phi) * 0.28 * activeGaitFactor + lift * 0.4;
+          if (leg.kneePivot) leg.kneePivot.rotation.x = 0.28 - lift * 0.7;
+        }
+      } else if (leg.isSpiderLeg) {
+        // 6-legged alternating tripod gait: swing in X, lift in Z during recovery
+        const lift = Math.max(0, Math.cos(phi)) * 0.34 * movingFactor;
+        leg.pivot.rotation.x = Math.sin(phi) * 0.38 * movingFactor;
+        leg.pivot.rotation.z = leg.side * lift;
+        if (leg.kneePivot) {
+          leg.kneePivot.rotation.z = -leg.side * lift * 0.85;
+        }
+      } else if (leg.thighLen && leg.kneePivot) {
+        // Mine Dog: 4-legged diagonal cross-gait with 2-Bone IK (front knees forward, rear knees backward)
+        const totalL = leg.thighLen + leg.shinLen;
+        const standingH = totalL * 0.90;
+        const strideLen = Math.min(0.85 * totalL, 0.32 * totalL + speed * 0.22);
+        const footZ = -Math.sin(phi) * (strideLen * 0.5) * movingFactor;
+        const lift = Math.max(0, Math.cos(phi)) * (0.24 * totalL) * movingFactor;
+        const footY = -standingH + lift;
+        const kneeSign = leg.isFront ? 1 : -1;
+        const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen, leg.shinLen, footZ, footY, kneeSign);
+        leg.pivot.rotation.x = thighRotX;
+        leg.kneePivot.rotation.x = kneeRotX;
       } else {
-        leg.pivot.rotation.x = Math.sin(anim.walkPhase + leg.phaseOff) * 0.38 * movingFactor;
+        leg.pivot.rotation.x = Math.sin(phi) * 0.38 * movingFactor;
       }
     }
   }
@@ -2558,9 +2749,28 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     }
   }
 
-  // Wheel rotation
-  if (pivots.wheelPivots.length > 0 && movingFactor > 0) {
-    const wheelDelta = dt * speed * 5.2;
+  // Differential Track & Wheel Rotation (supports skid-steer turning in place)
+  const vFwd = movingFactor > 0 ? Math.max(0.2, speed) : 0;
+  const trackHalfW = 0.88;
+  const vLeft = vFwd + turnVel * trackHalfW;
+  const vRight = vFwd - turnVel * trackHalfW;
+  if (pivots.trackLinksLeft?.length > 0 || pivots.trackLinksRight?.length > 0) {
+    anim.trackPhaseL += vLeft * dt * 1.4;
+    anim.trackPhaseR += vRight * dt * 1.4;
+    updateTankTrackCleats(pivots.trackLinksLeft, anim.trackPhaseL, -0.88);
+    updateTankTrackCleats(pivots.trackLinksRight, anim.trackPhaseR, 0.88);
+  }
+  if (pivots.leftWheelPivots?.length > 0 && pivots.rightWheelPivots?.length > 0) {
+    if (Math.abs(vLeft) > 0.01) {
+      const dL = dt * vLeft * 4.5;
+      for (const wp of pivots.leftWheelPivots) wp.rotation.x -= dL;
+    }
+    if (Math.abs(vRight) > 0.01) {
+      const dR = dt * vRight * 4.5;
+      for (const wp of pivots.rightWheelPivots) wp.rotation.x -= dR;
+    }
+  } else if (pivots.wheelPivots.length > 0 && (movingFactor > 0 || isTurning)) {
+    const wheelDelta = dt * (vFwd + Math.abs(turnVel) * 0.5) * 5.2;
     for (const wp of pivots.wheelPivots) {
       wp.rotation.x -= wheelDelta;
     }
