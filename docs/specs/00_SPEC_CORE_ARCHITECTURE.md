@@ -1,5 +1,5 @@
 # 00_SPEC_CORE_ARCHITECTURE.md — KERN-ARCHITEKTUR, DETERMINISMUS, SAVE, BACKUP & AUDIO
-# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# TACTICAL WARFARE v1.8-stage3 IST / v1.8 Zero-Loss Spec
 # Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/b4391ac] · [OPEN DEBT] · [PLANNED P5/P7] · [DEFERRED P6/P8] · [SUPERSEDED] · [NON-GOAL]
 # OWNS_FILES: src/main.js, src/core/eventBus.js, src/core/state.js, src/core/keybindManager.js, src/core/assetLoader.js, src/core/rng.js, src/core/fixedStep.js, src/gameplay/inputRouter.js, src/storage/saveManager.js, src/storage/backupVault.js, src/audio/audioEngine.js, src/audio/adaptiveSynthScore.js, src/tools/devMode.js
 # EXPORTS_SOT: BRANDING, STORAGE_KEYS, PERF_CONFIG, USER_SETTINGS_DEFAULTS, NET_CONFIG, AUDIO_REGISTRY, AUDIO_KEYS, EPILEPSY_SAFETY_CONFIG, MUZZLE_FLASH_CONFIG, COMBAT_FEEDBACK_CONFIG
@@ -29,7 +29,7 @@
 - **Zero-External-Dependency-Start**: Offline-Solo/Lokal startet ohne Internet, ohne Server, ohne Pflicht-Assets (alle Texturen, Modelle, Icons & Sounds prozedural mit optionalem Drop-In-Override).
 
 ## 3. TECH STACK & BUILD SETUP (`[IMPLEMENTED v1.6]`)
-- **Stack**: Vite (`^6.4.6`) + Vanilla ES Modules + Three.js (`^0.188.0`) + Web Audio API + IndexedDB + Web Worker + WebRTC (optional, `DataChannel` + Opus `24kbps`). `25` Node-Test-Suiten (`node --test`).
+- **Stack**: Vite (`^6.4.6`) + Vanilla ES Modules + Three.js (`^0.188.0`) + Web Audio API + IndexedDB + Web Worker + WebRTC (optional, `DataChannel` + Opus `24kbps`). `26` Node-Test-Suiten (`node --test`).
 - **Windows-Portable-Setup**: `Install.bat` (portables Node.js LTS in `.node/`, kein Python/Admin nötig) + `start.bat`.
 - **Browser-Anforderung**: PointerLock API, WebGL 2, Web Audio, IndexedDB, Web Workers, optional WebRTC/Canvas2D.
 - **Offline-First**: Cloud-Sync (`asyncCloudAdapter.js`, `CLOUD_RANKING_SYNC`) standardmäßig `enabled=false`. WebRTC-Transport (`src/net/*`) ist aktuell **noch nicht** im Repo vorhanden (`[DEFERRED P8]`).
@@ -59,7 +59,7 @@
 - **Single Source of Truth**: Alle Konstanten, Preise, HP, Cooldowns, Farben, Keybinds & Audio-Keys kommen ausschließlich live aus `src/config/balanceConfig.js` (Barrel) / Sub-Configs & `src/config/weaponsRegistry.js` (0 Magic Numbers in Logik-Dateien).
 - **Isolierte Änderungen**: Ein Feature-Edit betrifft i. d. R. nur `1–3` Module.
 
-## 6. ACTUAL DIRECTORY TREE (`src/` = 54 JS-Dateien, `tests/` = 25 Dateien, `docs/specs/` = 14 Dateien)
+## 6. ACTUAL DIRECTORY TREE (`src/` = 54 JS-Dateien, `tests/` = 26 Dateien, `docs/specs/` = 14 Dateien)
 ```text
 taktical-warfare/
 ├── index.html                      # document.title = TACTICAL WARFARE // Tactical Robotics & Command
@@ -71,7 +71,7 @@ taktical-warfare/
 │   ├── sounds/                     # Optional Drop-In MP3/OGG/WAV (<audioKey>.*) + manifest.json
 │   ├── icons/                      # chips-sprite.svg (fill="currentColor") + optional Drop-In *.svg
 │   └── models/                     # Optional Drop-In *.glb (override procedural unit meshes)
-├── tests/                          # 25 Node-Test-Suiten (node --test)
+├── tests/                          # 26 Node-Test-Suiten (node --test)
 └── src/
     ├── main.js                     # Bootstrap, AssetLoader, Init-Pipeline, FIXED_DT Render-Loop, Abort, F4, Inspection
     ├── config/
@@ -101,10 +101,10 @@ taktical-warfare/
     ├── gameplay/
     │   ├── inputRouter.js          # 18-Feld-CommandFrame (OFFLINE 0ms / HOST / CLIENT / WEGO Queue)
     │   ├── playerController.js     # PointerLock, WASD, Continuous 3D, Drohne (3–50m), Scope, F5, Wheel, Live-Aim #16
-    │   ├── possession.js           # 6-Slot PossessionController, Uplink, Eject, Killcam, TAB-Cmds, Home-Recharge* [OPEN DEBT]
+    │   ├── possession.js           # 6-Slot PossessionController, Uplink, Eject, Killcam, Direct-Cmd & Formation-State [IMPLEMENTED Stufe 3]
     │   ├── weapons.js              # Voxel-DDA, CORE_WALL-Ricochet, LASER 3x, Piercing, Shatter, Dome-Sphere, Mortar-Ballistik
     │   ├── chipEvaluatorCore.js    # Geteilter KI-Kern (Sync/Worker-Parität, schlanke Imports)
-    │   ├── botManager.js           # 17 Einheiten, Staggered AI (4 Grp), mapRevision, Chips, Cluster, Doktrinen, 1m-Spacing
+    │   ├── botManager.js           # Einziger KI-/Locomotion-Owner (DEBT-POSS [IMPLEMENTED Stufe 3]), 17 Einheiten, Staggered AI, mapRevision, Chips, Cluster, Doktrinen, 1m-Spacing
     │   ├── aiWorker.js             # Web Worker (>=30 Einheiten): Chip-Eval + mapRevision + Hierarchische 2D-BFS
     │   ├── items.js                # Items, Minen, DOME_SHIELD, TIME-Zonen, CARGO_DRONE, Recon-Sweep, Gadgets
     │   ├── wreckSystem.js          # 3-Phasen-Wracks, Cook-Off, Booby-Trap, Bulldozer, Core/Tow
@@ -143,7 +143,7 @@ taktical-warfare/
         ├── editor.js               # Testarena, Sektor (.sector), Voll-Arena (<=200x200 + 5 Makros), Campaign-Pack
         └── arenaTestPanel.js       # Ctrl+E Spawner & Massenschlacht (5v5–100v100)
 ```
-*\*`[OPEN DEBT]` — Verifizierte Code-Schuld (`b4391ac`):* `src/gameplay/possession.js:879` enthält weiterhin **`updateAutonomousBots(dt)`** (alte P1-KI-Schleife, aufgerufen in `possession.js:1444`), obwohl Phase 3 die Entflechtung als erledigt markiert hatte. Finaler Split (`botManager.js` = einzige KI/Locomotion, `possession.js` = Slot-Uplink/Eject/Direct-Command-Dispatch) ist für Stufe 3 / Phase 5 offen. Zudem optionale spätere Splits: `worldRenderer.js`, `unitBuilders.js`, `ui.js`, `chipEditor.js`.
+*\*`[IMPLEMENTED Stufe 3]` — Früheres `[OPEN DEBT]` (`b4391ac`):* Die alte P1-KI-Schleife `updateAutonomousBots(dt)` in `src/gameplay/possession.js:879` wurde in Stufe 3 vollständig entfernt und in `src/gameplay/botManager.js` (alleiniger KI- & Locomotion-Owner) überführt (`possession.js` behält ausschließlich 6-Slot-Uplink/Switch/Cancel/Eject/Reboot/Killcam/Alarm-Jump/Direct-Command-State & Formations-State). Optionale spätere Splits: `worldRenderer.js`, `unitBuilders.js`, `ui.js`, `chipEditor.js`.
 
 ## 7. `state.js` & `eventBus.js` ARCHITECTURE (`[IMPLEMENTED v1.6/v1.7-P4]`)
 - **`state.js`**: Single runtime store divided into 6 slices:
@@ -294,7 +294,7 @@ Object Stores: `profile` (singleton `main`), `replays` (Ringpuffer max. `10`), `
 
 ## 14. BUILD PHASES (`P0`–`P8`) & HISTORISCHES P0-ERFOLGSKRITERIUM
 *Verbindlicher Live-Tracker, Commit-Hashes, Gemini-Modus & Startprompt -> **`docs/ROADMAP_PROGRESS.md`**.*
-- **Aktive Phasen-Linie (`v1.7/v1.8`)**: `P0` Spec-Basis (`c8cf593`, `DONE`) -> `P1` Determinismus/Config-Split/Audio-120/Worker-Parität (`7e17dc4`, `DONE`) -> `P2` Bugfix-Welle A + Audio/Arena/Drohnen/Survival (`DONE`, `81735d7`) -> `P3` Bewegung/Kollision/Drohnen-Absturz/KI-Fix-Welle B (`DONE`, `81735d7`; **Ausnahme `[OPEN DEBT]`: `possession.js:879 updateAutonomousBots()`**) -> `P4` Spinnenbein-IK, Live-Fadenkreuz, `B1–B5`, `A6/A7`, Epilepsie-Cap, 18er 2-Reihen-Galerie, Audio-`129`, 3D-Mörsergranaten (`DONE`, `92383dd` + `b4391ac`) -> `v1.8` Zero-Loss-Spec-Konsolidierung (`Stufe 1` aktuell) -> `P5` (`NEXT`) TTK/Pacing, Uplink-CD, `TAB 0.20x`, `FREE_LOOK`, `G1–G8`, `HITZONE`, `battleScars`, `A5`/`A8`/`C1`/`C5`/`K4`/`K8` -> `P7` Bot-Upgrades (`J1/J3–J8` mit Caps) & 3-Säulen-Fokus + `H1/H3/H5` -> `[DEFERRED P6]` `F1–F7` Destructible Cover & XXL-Scaling -> `[DEFERRED P8]` WebRTC-Stern (`1+5`), `I1–I5` Editor, `D1–D4`, `K2/K3/K5/K6`, `H2/H4/H6`.
+- **Aktive Phasen-Linie (`v1.7/v1.8`)**: `P0` Spec-Basis (`c8cf593`, `DONE`) -> `P1` Determinismus/Config-Split/Audio-120/Worker-Parität (`7e17dc4`, `DONE`) -> `P2` Bugfix-Welle A + Audio/Arena/Drohnen/Survival (`DONE`, `81735d7`) -> `P3` Bewegung/Kollision/Drohnen-Absturz/KI-Fix-Welle B (`DONE`, `81735d7`; `DEBT-POSS` in Stufe 3 aufgelöst) -> `P4` Spinnenbein-IK, Live-Fadenkreuz, `B1–B5`, `A6/A7`, Epilepsie-Cap, 18er 2-Reihen-Galerie, Audio-`129`, 3D-Mörsergranaten (`DONE`, `92383dd` + `b4391ac`) -> `v1.8` Zero-Loss-Spec-Konsolidierung (`3a313a5`, `DONE`) -> `Stufe 3` (P0/P1-Fixes, `DEBT-POSS`, Zero-Loss-Spec-Sync, `DONE`) -> `P5` (`NEXT`) TTK/Pacing, Uplink-CD, `TAB 0.20x`, `FREE_LOOK`, `G1–G8`, `HITZONE`, `battleScars`, `A5`/`A8`/`C1`/`C5`/`K4`/`K8` -> `P7` Bot-Upgrades (`J1/J3–J8` mit Caps) & 3-Säulen-Fokus + `H1/H3/H5` -> `[DEFERRED P6]` `F1–F7` Destructible Cover & XXL-Scaling -> `[DEFERRED P8]` WebRTC-Stern (`1+5`), `I1–I5` Editor, `D1–D4`, `K2/K3/K5/K6`, `H2/H4/H6`.
 - **Historische `v1.4` Meilenstein-Referenz (bewahrt für Vollständigkeit):**
 | Urspr. Phase | Fokus | Urspr. Kerninhalte |
 |---|---|---|

@@ -1,26 +1,26 @@
-# BUILD_STATUS.md — TACTICAL WARFARE (IST: `b4391ac` / `v1.8-spec-consolidation`)
+# BUILD_STATUS.md — TACTICAL WARFARE (IST: `v1.8-stage3` / Basis `3a313a5` + `b4391ac`)
 
-- **Code-Stand (`HEAD`)**: `b4391ac` (`v1.7-phase4` + AI-/Groundings-/Drohnen-/Scope-/HUD-Regressions-Fixes; `package.json`: `1.4.0`, **`54` JS-Dateien in `src/`**).
-- **Spec-Stand**: **`v1.8-spec-consolidation` (`DONE`, gepusht)** — **`14` verlustfreie Modul-Specs** in `docs/specs/` (inkl. `05A/05B`-Split, `BACKLOG_TRACEABILITY.md`, `ZERO_LOSS_SPEC_GOVERNANCE`), plus `ROADMAP_PROGRESS.md`, `CHANGELOG.md` & `BUILD_STATUS.md`.
-- **Nächster Schritt**: **Stufe 2** (isoliertes Pre-Phase-0-Source-ZIP vs. `b4391ac` Code-Audit im frischen Chat) -> danach **Stufe 3 / Phase 5**.
-- **Test-Suiten (`tests/` = **`25` Dateien**)**: **In Stufe 1 bewusst NICHT neu ausgeführt / nichts kompiliert** (User-Vorgabe). Letzter dokumentierter Stand vor `b4391ac` war `103/103 PASS, 0 fail` (`vite build: OK`); `b4391ac` ergänzte `tests/phase4RegressionFixes.test.js` als 25. Suite.
+- **Code-Stand (`HEAD` Basis)**: `3a313a5` (Docs) / `b4391ac` (Code) + **`v1.8-stage3` (`Stufe 3 DONE`, gepusht)** (`package.json`: `1.4.0`, **`54` JS-Dateien in `src/`**).
+- **Spec-Stand**: **`v1.8-stage3` (Zero-Loss-Spec-Sync abgeschlossen)** — **`14` verlustfreie Modul-Specs** in `docs/specs/` (inkl. `05A/05B`-Split, `BACKLOG_TRACEABILITY.md`, `ZERO_LOSS_SPEC_GOVERNANCE`), plus `ROADMAP_PROGRESS.md`, `CHANGELOG.md` & `BUILD_STATUS.md`.
+- **Nächster Schritt**: **Phase 5** (Pacing/TTK, `0.20x` Zeitlupe, `FREE_LOOK`, `H+1..4`-Formationen, `HITZONE_CONFIG`).
+- **Test-Suiten (`tests/` = **`26` Dateien**)**: **`124/124 PASS, 0 fail`** (`tests/stage3AuditFixes.test.js` als 26. Suite ergänzt; `vite build: OK` in Stufe-3-Verifikation geprüft).
 - **Audio-Registry (`src/config/uiAudioConfig.js`)**: **`129` offizielle Keys** (`114` Kern + `6` v1.5 + `9` Phase-4).
 - **Contract**: Alle Laufzeitmodule (inkl. `src/core/rng.js`) exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
 
-## Aktive Feature-Flags & ehrliche technische Schulden (`b4391ac`)
-| Bereich | Status im Code (`b4391ac`) | Geplante Bereinigung |
+## Aktive Feature-Flags & ehrliche technische Schulden (`v1.8-stage3`)
+| Bereich | Status im Code (`v1.8-stage3`) | Geplante Bereinigung |
 |---|---|---|
 | `HITZONE_CONFIG.enabled` | `false` (nicht in `weapons.js` aktiv) | Phase 5 (`E1–E3/E5`, ohne `E4`) |
 | `WEAPON_RANGE_CONFIG.applyToBots` | `false` | Phase 5 (Abgleich mit `RANGE_KEEPING_BASE`) |
 | `TEST_STARTING_SCRAP` & `workshopView.js` | **✅ Erledigt in Phase 1 (`7e17dc4`)** — hinter `testerMode`/`testerUnlockAll` & Bootcamp-Gate gekapselt | — |
 | `STARTER_UNLOCKED_UNITS` | **✅ Erledigt in Phase 1 (`7e17dc4`)** — 5 Starter inkl. `mortar` | — |
-| `AUDIO_REGISTRY` vs. `audioEngine.js` | **✅ Erledigt in P1 (`120`) + P4 (`129`)** — `129` offizielle Keys in `uiAudioConfig.js` | — |
-| `aiWorker.js` ↔ `botManager.js` | **✅ Erledigt in Phase 1 (`7e17dc4`)** — `chipEvaluatorCore.js` + `mapRevision` | — |
+| `AUDIO_REGISTRY` vs. `audioEngine.js` | **✅ Erledigt in P1 (`120`) + P4 (`129`)** — `129` offizielle Keys in `uiAudioConfig.js` (Header in Stufe 3 aktualisiert) | — |
+| `aiWorker.js` ↔ `botManager.js` | **✅ Erledigt in Phase 1 (`7e17dc4`)** — `chipEvaluatorCore.js` + `mapRevision` (+ Stufe-3-Worker-Parität für `uninitializedBots`) | — |
 | `main.js` Loop & `Math.random()` | **✅ Erledigt in Phase 1 (`7e17dc4`)** — `FIXED_DT=1/60` (`maxSubSteps=4`) + `src/core/rng.js` (`0` `Math.random()` in `src/gameplay/`) | — |
 | `balanceConfig.js` 5er-Split | **✅ Erledigt in Phase 1 (`7e17dc4`)** — 24-LOC-Barrel + 5 Sub-Configs | — |
-| **`possession.js` ↔ `botManager.js`** | **`[OPEN DEBT]`** — **`updateAutonomousBots(dt)` existiert noch in `src/gameplay/possession.js:879` (Aufruf `:1444`)!** | Stufe 3 / Phase 5 (final entflechten) |
-| `spotter_drone` / `unitGalleryModal` Dummy-HP | `spotter_drone` trägt seit `b4391ac` `POINT_DEFENSE_LASER`; `unitGalleryModal.js:33` zeigt `CARGO_DRONE` HP `180` statt `60` | Stufe-2-Code-Audit prüfen |
-| `juggernaut` `DEFAULT_CHIP_CONFIGS` | Prio 5 `A_OVERLOAD` (`<20%`) liegt vor Prio 2 `A_RETREAT` (`<18%`) | Stufe-2-Audit / Phase 5 prüfen |
+| `possession.js` ↔ `botManager.js` (`DEBT-POSS`) | **✅ Erledigt in Stufe 3** — `updateAutonomousBots()` entfernt (`possession.js` 1534->690 Zeilen); `botManager.js` alleiniger KI-/Locomotion-Owner | — |
+| `unitGalleryModal.js` (`CARGO_DRONE` HP & Audio) | **✅ Erledigt in Stufe 3** — `CARGO_DRONE_CONFIG.hp = 60`, `18` gegen `AUDIO_REGISTRY` validierte `soundKeys`, keine Alt-IDs | — |
+| `juggernaut` `DEFAULT_CHIP_CONFIGS` | **✅ Erledigt in Stufe 3** — P5 `A_OVERLOAD` (`<15%`, `<=6m`, `1.5s`-Laufzeit-Executor) -> P4 `A_RETREAT` (`<30%`) -> P3 `A_GROUND_SLAM` -> P2 `A_FIRE` -> P1 `A_MOVE` | — |
 | `src/net/*` WebRTC-Transport | **Noch nicht implementiert** (nur UI-Skelett + `CommandFrame`) | Phase 8 (`DEFERRED`) |
 | Große Dateien | `worldRenderer`, `unitBuilders`, `ui`, `chipEditor` | Optional später splitten |
 
@@ -33,9 +33,10 @@
 - **PointerLock-Pause-Fehltrigger:** Programmatisches Schließen immer via `playerController.releasePointerLockProgrammatically()`.
 - **50x50-Generator-Bounds:** `arenaGenerator.test.js` prüft `3..5` Blöcke & `10..15` `LOW_WALL` für `size=50` (Groß-Arenen erst ab `width >= 90`; Testmodus-Cap `200×200`).
 - **Zero-Loss-Regel (`SPEC_INDEX.md` §2.1):** Nie wieder IDs/Tabellen/Semantiken bei Spec-Updates weglassen!
-- **Alle User-Bugs `#1`–`#16`:** Vollständig zugeordnet in `docs/specs/BACKLOG_TRACEABILITY.md` (alle `#1`–`#16` `[IMPLEMENTED v1.7-P2..P4]`).
+- **Alle User-Bugs `#1`–`#16`:** Vollständig zugeordnet in `docs/specs/BACKLOG_TRACEABILITY.md` (alle `#1`–`#16` `[IMPLEMENTED v1.7-P2..P4]` / `Bug #4` & `#13` zusätzlich Stufe 3).
 
 ## Artefakte
-- **Spec-Backup-ZIP (Repo-Root):** `TACTICAL_WARFARE_SPECS_v1.8-zero-loss.zip` (enthält alle `14` Zero-Loss-Specs unter `docs/specs/` + `docs/ROADMAP_PROGRESS.md`, `docs/BUILD_STATUS.md`, `docs/CHANGELOG.md`).
-- **Letztes Build-ZIP (Repo-Root):** `TACTICAL_WARFARE_v1.7-phase4.zip` *(daneben älteres `TACTICAL_WARFARE_v1.6-mortar-ballistics.zip` im Repo-Root).*
+- **Aktuelles Projekt-ZIP (Repo-Root):** `TACTICAL_WARFARE_v1.8-stage3.zip` (vollständiges Projekt inkl. aktualisierter Zero-Loss-Specs).
+- **Aktuelles Spec-Backup-ZIP (Repo-Root):** `TACTICAL_WARFARE_SPECS_v1.8-stage3.zip` (enthält alle `14` Zero-Loss-Specs unter `docs/specs/` + `docs/ROADMAP_PROGRESS.md`, `docs/BUILD_STATUS.md`, `docs/CHANGELOG.md`).
+- **Vorherige Archive (Repo-Root):** `TACTICAL_WARFARE_SPECS_v1.8-zero-loss.zip`, `TACTICAL_WARFARE_v1.7-phase4.zip`, `TACTICAL_WARFARE_v1.6-mortar-ballistics.zip`.
 - **Specs & Dokumentation:** `docs/specs/` (**`14` Dateien**, Einstieg: `docs/specs/SPEC_INDEX.md`, Traceability: `docs/specs/BACKLOG_TRACEABILITY.md`), `docs/ROADMAP_PROGRESS.md`, `docs/CHANGELOG.md`.

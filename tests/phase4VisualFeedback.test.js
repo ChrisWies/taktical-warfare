@@ -122,7 +122,7 @@ test('Phase 4 (#16 & B1-B5): playerController enforces <=0.10s hit-flash, direct
     possessionController: { getActive: () => activeBot, onActiveBotDamaged: () => {} },
     worldRenderer: { setCameraTransform: () => {}, setRicochetPreview: () => {}, clearMortarPreview: () => {}, triggerScreenShake: () => {} },
     weaponsSystem: {
-      hasLineOfSight: () => true,
+      checkLineOfSight: () => true,
       resolveActiveWeaponDef: () => ({ def: { id: 'SMG', maxRange: 25, optimalRange: 18, magSize: 28 }, state: activeBot.weaponStates.SMG }),
       tickWeaponState: () => {},
     },

@@ -778,8 +778,8 @@ export function createChipEditor() {
         bot.chipStack = defaults.map((slot) => ({
           ...slot,
           conditions: Array.isArray(slot.conditions) ? [...slot.conditions] : [],
-          sensors: Array.isArray(slot.sensors) ? [...slot.sensors] : [],
           params: slot.params ? { ...slot.params } : {},
+          ...(slot.condParams ? { condParams: { ...slot.condParams } } : {}),
         }));
       }
     }

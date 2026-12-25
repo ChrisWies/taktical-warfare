@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { CHASSIS_IDS } from '../src/config/balanceConfig.js';
 import { buildUnitModel, computeBotMuzzleOrigin } from '../src/world/models/unitBuilders.js';
-import { createPossessionController } from '../src/gameplay/possession.js';
+import { createBotManager } from '../src/gameplay/botManager.js';
 import { createWorldRenderer } from '../src/world/worldRenderer.js';
 
 test('Every unit model has at least one muzzleAnchor matching computeBotMuzzleOrigin', () => {
@@ -65,7 +65,7 @@ test('worldRenderer.getBotMuzzleOrigin tracks turretYaw and computeBotMuzzleOrig
   assert.ok(Math.abs(mLeft.z - mRight.z) > 0.2, `Twin barrels should have distinct Z offset: ${mLeft.z} vs ${mRight.z}`);
 });
 
-test('AI firing in possession.js passes unit muzzle origin to weapons.fireWeapon instead of hardcoded y=1.4', () => {
+test('AI firing in botManager.js passes unit muzzle origin to weapons.fireWeapon instead of hardcoded y=1.4', () => {
   const firedOrigins = [];
   const mockWeapons = {
     fireWeapon: (shooter, origin, dir) => {
@@ -73,8 +73,8 @@ test('AI firing in possession.js passes unit muzzle origin to weapons.fireWeapon
       return { fired: true, hits: [] };
     },
   };
-  const possession = createPossessionController();
-  possession.init({ weaponsSystem: mockWeapons });
+  const bm = createBotManager();
+  bm.init({ weaponsSystem: mockWeapons });
 
   const tank = {
     id: 'ai_tank',
@@ -118,7 +118,7 @@ test('AI firing in possession.js passes unit muzzle origin to weapons.fireWeapon
 
   // Step multiple ticks so v1.6 turret aim-lock rotates siege_tank onto target before firing
   for (let i = 0; i < 20; i += 1) {
-    possession.update(0.016, { bots: [tank, mole, enemy] });
+    bm.update(0.016, { bots: [tank, mole, enemy] });
   }
 
   const tankShot = firedOrigins.find((s) => s.id === 'ai_tank');

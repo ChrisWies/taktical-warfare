@@ -1,5 +1,5 @@
 /**
- * TACTICAL WARFARE (v1.7-P1) — Graphics, Colorblind, Keybinds, Comms, Audio Registry (120 Keys) & Settings
+ * TACTICAL WARFARE (v1.7-P4) — Graphics, Colorblind, Keybinds, Comms, Audio Registry (129 Keys) & Settings
  * Sources: docs/specs/01C_SPEC_WORLD_META_UI_AUDIO.md
  * Re-exported via src/config/balanceConfig.js barrel for 100% backward compatibility.
  */
@@ -187,8 +187,8 @@ export const SQUAD_EMBLEM_CATALOG = Object.freeze({
 });
 
 // =============================================================================
-// 11. COMPLETE WEB AUDIO KEY REGISTRY — ALL 120 UNIQUE KEYS (01C_SPEC §6)
-// Sum: 114 core + 6 v1.5 keys (bot_explode, cmd_*) = 120
+// 11. COMPLETE WEB AUDIO KEY REGISTRY — ALL 129 UNIQUE KEYS (01C_SPEC §6)
+// Sum: 114 core + 6 v1.5 keys (bot_explode, cmd_*) + 9 Phase-4 keys = 129
 // =============================================================================
 
 function audioEntry(category, channel, wave, freqStart, freqEnd, duration, gain = 0.25, extra = {}) {

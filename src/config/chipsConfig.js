@@ -221,11 +221,27 @@ export const DEFAULT_CHIP_CONFIGS = Object.freeze({
     makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
   ]),
   juggernaut: Object.freeze([
-    makeDefaultChipEntry(5, 'A_OVERLOAD', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 20 } } }),
-    makeDefaultChipEntry(4, 'A_GROUND_SLAM', { conditions: ['C_UNDERGROUND_NEAR'] }),
-    makeDefaultChipEntry(3, 'A_FIRE', { sensors: ['S_THREAT'], conditions: ['C_HAS_LOS'] }),
-    makeDefaultChipEntry(2, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 18 } } }),
-    makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
+    makeDefaultChipEntry(5, 'A_OVERLOAD', {
+      conditions: ['C_HP_BELOW', 'C_ENEMY_NEAR'],
+      condParams: {
+        C_HP_BELOW: { thresholdPct: 15 },
+        C_ENEMY_NEAR: { rangeM: 6 },
+      },
+    }),
+    makeDefaultChipEntry(4, 'A_RETREAT', {
+      conditions: ['C_HP_BELOW'],
+      condParams: { C_HP_BELOW: { thresholdPct: 30 } },
+    }),
+    makeDefaultChipEntry(3, 'A_GROUND_SLAM', {
+      conditions: ['C_UNDERGROUND_NEAR'],
+    }),
+    makeDefaultChipEntry(2, 'A_FIRE', {
+      sensors: ['S_THREAT'],
+      conditions: ['C_HAS_LOS'],
+    }),
+    makeDefaultChipEntry(1, 'A_MOVE', {
+      sensors: ['S_OBJECTIVE'],
+    }),
   ]),
   heavy_mortar_walker: Object.freeze([
     makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 30 } } }),

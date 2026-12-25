@@ -1,6 +1,6 @@
 # SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
-# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
-# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 25 Test-Suiten
+# TACTICAL WARFARE v1.8-stage3 IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 26 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
@@ -30,7 +30,7 @@
 2. **Regel 2 — Splitten statt Kürzen:** Überschreitet eine Modul-Spec ~25–30 KB oder droht sie unübersichtlich zu werden, wird sie verlustfrei in Sub-Specs gesplittet (bewährtes Muster: `01 -> 01A/01B/01C`, `05 -> 05A/05B`), **niemals** verlustbehaftet zusammengefasst.
 3. **Regel 3 — Explizite Disposition:** Kein Element darf spurlos verschwinden. Gestrichene oder ersetzte Punkte bleiben **sichtbar** in der jeweiligen Modul-Spec und in `docs/specs/BACKLOG_TRACEABILITY.md` mit `[NON-GOAL]` oder `[SUPERSEDED by ...]` samt kurzer Begründung.
 4. **Regel 4 — Automatisches Zero-Loss-Audit:** Nach jedem größeren Spec-Update erfolgt ein skriptgestützter Abgleich aller Bezeichner (`TILE.*`, `S_*/A_*/C_*/F_*`, `MOD_*`, `T_*`, `*_CONFIG`), der `AUDIO_KEYS` (`129`), aller IndexedDB-Root-Keys (`31`), der 62 Icon-Motive und aller Traceability-IDs (`DELTA v1.5`, `A1–K8`, `R1–R16`, `Kritik #1–#20`, `Bugs #1–#16`). Ziel: **`0` unerklärte Verluste**.
-5. **Regel 5 — Ehrliche Status-Tags (Code-IST zuerst):** `[IMPLEMENTED]` darf **nur** gesetzt werden, wenn der Zustand im aktuellen Code wirklich existiert. Verbleibende Schulden oder Teil-Umsetzungen werden ehrlich als `[OPEN DEBT]` markiert (z. B. `possession.js:879 updateAutonomousBots()`).
+5. **Regel 5 — Ehrliche Status-Tags (Code-IST zuerst):** `[IMPLEMENTED]` darf **nur** gesetzt werden, wenn der Zustand im aktuellen Code wirklich existiert. Verbleibende Schulden oder Teil-Umsetzungen werden ehrlich als `[OPEN DEBT]` markiert (z. B. historisch `possession.js:879 updateAutonomousBots()`, in Stufe 3 aufgelöst).
 
 ## 3. TASK-TO-SPEC ROUTING-MATRIX (MAX. 1–2 SPECS PRO AUFGABE LADEN)
 | Aufgabentyp | Pflicht-Spec(s) | Primäre `src/` Dateien | Relevante `tests/` |
@@ -61,7 +61,7 @@
 | `01B_SPEC_CHIPS_AI_DATA.md` | `62` Chips (`15S/26A/15C/6F`, +`F1` `64`), `OVERCLOCK_SYNERGIES`, `DEFAULT_CHIP_CONFIGS` (17 Live-Sync `b4391ac`), Doktrinen/Cluster, `rangeOverride` | Daten B |
 | `01C_SPEC_WORLD_META_UI_AUDIO.md` | Ökonomie/Leitposten, Umwelt/Wetter/Events (voll), `12` Trophäen-Bedingungen, Ränge/Contracts/Net, Grafik/Colorblind, Keybinds (v1.6+P5), Prefabs, Voice-Packs, **`129` Audio-Keys** | Daten C |
 | `02_SPEC_ARENA_WORLD_RENDERER.md` | Three.js, `16x16` Chunks, Pools, Atlas, `C5`, komplette Tile-/Missions-Matrix (inkl. `TILE.WATER`), `F5/F6`, `D1–D4`, Hex/`200x200`-Cap, Spezial-Kameras | Welt/3D |
-| `03_SPEC_GAMEPLAY_POSSESSION.md` | Ego/Drohne (`3–50m`), `A5`/`A8`/`K3`, 6-Slot-Possession (`[OPEN DEBT]` Split), Anti-Autobattler, Befehle (`F` vs `H`), Anti-Stealth-Drohne, `TAB`, Bergung, Sapper, `K2`, Schießstand | Gameplay |
+| `03_SPEC_GAMEPLAY_POSSESSION.md` | Ego/Drohne (`3–50m`), `A5`/`A8`/`K3`, 6-Slot-Possession (`DEBT-POSS [IMPLEMENTED Stufe 3]`), Anti-Autobattler, Befehle (`F` vs `H`), Anti-Stealth-Drohne, `TAB`, Bergung, Sapper, `K2`, Schießstand | Gameplay |
 | `04_SPEC_CHIPS_AI_WORKER.md` | Chip-Evaluator, komplette 62-Chip-Semantik, `aiWorker` Message-Schema + `mapRevision`, Archetyp-Tile-Nutzung, `G9`, Cluster-Graph, Gegner-/Konter-KI, `AI_TAKEOVER_FALLBACK` | KI/Worker |
 | `05A_SPEC_UI_HUD_WORKSHOP_CODEX.md` | 3-Ebenen-Navigation, Pre-Battle-Prep, 18er 2-Reihen-Live-Galerie, HUD (`#16`/`B1–B5`), Hex-/Rundradar (`G7`), Werkstatt (9 Tabs), Chip-Editor, 5-Tab-Settings, Tooltips, Codex (6 Tabs) | UI A |
 | `05B_SPEC_EDITORS_REPLAY_DEVMODE.md` | Test-/Sektor-/Voll-Arena-/Campaign-Editoren (alle Makros/Tabs + `I1–I5`), `arenaTestPanel` (`Ctrl+E`), Film-Replay + `COOP_REPLAY_REVIEW`, `DevMode` (`F2`) | UI B / Tools |
@@ -71,8 +71,8 @@
 
 ### `docs/` (Multi-Chat-Gedächtnis)
 - `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8`), Commit-Hashes, Gemini-Modus, Startprompt (`Phase 5`), Zero-Loss-Gate.
-- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation`).
-- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`b4391ac`), ehrliche Schulden & Regressions-Guardrails.
+- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3`).
+- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.8-stage3`), ehrliche Schulden & Regressions-Guardrails.
 
 ## 5. STATUS-TAG-LEGENDE
 - **`[IMPLEMENTED v1.6]`** — Live im Code vor Phase 1 (verifizierter Bestand).
@@ -81,7 +81,8 @@
 - **`[IMPLEMENTED v1.7-P3]`** — In Phase 3 (`81735d7` konsolidiert) umgesetzt.
 - **`[IMPLEMENTED v1.7-P4]`** — In Phase 4 (`92383dd`) umgesetzt.
 - **`[IMPLEMENTED b4391ac]`** — Im Regressions-Fix-Commit `b4391ac` umgesetzt.
-- **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code `b4391ac` nachweislich noch offen (z. B. `possession.js:879 updateAutonomousBots()`).
+- **`[IMPLEMENTED Stufe 3]`** — In Stufe 3 (`v1.8-stage3`) umgesetzt.
+- **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code nachweislich noch offen (z. B. historisch `possession.js:879 updateAutonomousBots()`, in Stufe 3 aufgelöst).
 - **`[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).
 - **`[SUPERSEDED by ...]`** — Bewusst durch eine neuere Entscheidung/Regel ersetzt; Ursprung bleibt dokumentiert.

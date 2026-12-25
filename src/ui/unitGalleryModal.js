@@ -6,10 +6,11 @@
  * - Cleanly disposes all 3D resources on close()
  */
 import * as THREE from 'three';
-import { CHASSIS_STATS } from '../config/balanceConfig.js';
+import { AUDIO_REGISTRY, CARGO_DRONE_CONFIG, CHASSIS_STATS } from '../config/balanceConfig.js';
+import { getWeapon } from '../config/weaponsRegistry.js';
 import { buildUnitModel, updateUnitAnimation, disposeUnitGroup } from '../world/models/unitBuilders.js';
 
-const GALLERY_UNITS = [
+export const GALLERY_UNITS = [
   ...Object.keys(CHASSIS_STATS),
   'CARGO_DRONE',
 ];
@@ -21,7 +22,23 @@ const TEAM_CHOICES = [
   { id: 'NEUTRAL', label: 'Neutral', color: '#8b949e' },
 ];
 
-function getUnitMeta(unitId) {
+const GALLERY_SOUND_OVERRIDES = Object.freeze({
+  juggernaut: 'minigun',
+  ghost: 'sniper_rifle',
+  mortar: 'mortar',
+  heavy_mortar_walker: 'mortar',
+  aegis: 'aegis_deflect',
+  awacs_rover: 'radar_sweep',
+  mole_sapper: 'mole_dig_rumble',
+  spotter_drone: 'drone_hum',
+  interceptor_drone: 'interceptor_zap',
+  siege_tank: 'rocket_launcher',
+  light_apc: 'burst_rifle',
+  mine_dog: 'mine_beep',
+  leech: 'emp',
+});
+
+export function getUnitMeta(unitId) {
   if (unitId === 'CARGO_DRONE') {
     return {
       id: 'CARGO_DRONE',
@@ -29,22 +46,18 @@ function getUnitMeta(unitId) {
       unitClass: 'Air',
       role: 'Versorgung & Luftpost',
       weapon: 'Abwurf-Container',
-      soundKey: 'drone_hum',
-      hp: 180,
+      soundKey: 'cargo_drone_hum',
+      hp: CARGO_DRONE_CONFIG.hp,
       speed: 7.5,
     };
   }
   const st = CHASSIS_STATS[unitId] ?? CHASSIS_STATS.scout;
-  const w0 = st.defaultWeapons?.[0] ?? 'ASSAULT_RIFLE';
-  let soundKey = 'shot_rifle';
-  if (unitId === 'juggernaut') soundKey = 'shot_minigun';
-  else if (unitId === 'sniper' || unitId === 'rail_walker') soundKey = 'shot_sniper';
-  else if (unitId === 'heavy_mortar_walker' || unitId === 'artillery_spider') soundKey = 'shot_mortar';
-  else if (unitId === 'aegis') soundKey = 'shield_up';
-  else if (unitId === 'awacs_rover') soundKey = 'radar_ping';
-  else if (unitId === 'mole_sapper') soundKey = 'drill_active';
-  else if (unitId === 'recon_drone') soundKey = 'drone_hum';
-  else if (w0.includes('SHOTGUN') || w0.includes('CANNON')) soundKey = 'shot_cannon';
+  const w0 = st.defaultWeapons?.[0] ?? 'BURST_RIFLE';
+  const weaponAudio = getWeapon(w0)?.audioKey;
+  const overrideKey = GALLERY_SOUND_OVERRIDES[unitId];
+  let soundKey = overrideKey && AUDIO_REGISTRY[overrideKey]
+    ? overrideKey
+    : (weaponAudio && AUDIO_REGISTRY[weaponAudio] ? weaponAudio : 'burst_rifle');
   return {
     id: unitId,
     name: st.name ?? unitId,
@@ -126,7 +139,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
         try {
           model = buildUnitModel(uid, { teamId: 'TEAM_BLUE' });
           if (uid === 'CARGO_DRONE') model.position.y = -4.8;
-          else if (uid === 'recon_drone') model.position.y = -0.35;
+          else if (uid === 'spotter_drone' || uid === 'interceptor_drone') model.position.y = -3.2;
           model.rotation.y = 0.55;
           tScene.add(model);
           offRenderer.render(tScene, tCam);

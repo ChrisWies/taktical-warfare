@@ -37,6 +37,7 @@ import {
   findHomeSpawn,
   findRandomClearSpawn,
   isSpawnSpotClear,
+  spawnWaveBots,
 } from './gameplay/spawnUtils.js';
 import { weaponsSystem } from './gameplay/weapons.js';
 import { wreckSystem } from './gameplay/wreckSystem.js';
@@ -126,7 +127,7 @@ function createBotEntity({
     team,
     ownerSlot,
     x,
-    y: 0,
+    y: Number(stats.flightElevation) > 0 ? stats.flightElevation : 0,
     z,
     homePos: { x, z },
     yaw,
@@ -342,7 +343,27 @@ async function bootstrap() {
   weaponsSystem.init({ eventBus, worldRenderer, itemsSystem, arena: currentArena, rng: simRng, onTileChanged: handleTileChanged });
   wreckSystem.init({ eventBus });
   sapperSystem.init({ eventBus, arena: currentArena, onTileChanged: handleTileChanged });
-  botManager.init({ eventBus, arena: currentArena });
+  const crashingDrones = [];
+  function notifyIfActivePlayerDamaged(hitBot, dmg, attackerPos = null) {
+    if (!hitBot || !(dmg > 0)) return;
+    const localActive = possessionController.getActive(0);
+    if (localActive && hitBot.id === localActive.id) {
+      playerController.notifyDamaged(dmg, attackerPos);
+      return;
+    }
+    if (hitBot.ownerSlot !== undefined && hitBot.id === possessionController.getActive(hitBot.ownerSlot)?.id) {
+      possessionController.onActiveBotDamaged?.(hitBot.ownerSlot, dmg);
+    }
+  }
+  botManager.init({
+    eventBus,
+    arena: currentArena,
+    weaponsSystem,
+    worldRenderer,
+    possessionController,
+    rng: simRng,
+    onTileChanged: handleTileChanged,
+  });
   commandPost.init({ eventBus });
 
   let { bots, botMap, wrecks, domes, reachable: currentReachable } = spawnMatchEntities(currentArena);
@@ -417,7 +438,16 @@ async function bootstrap() {
     weaponsSystem.resetStats();
     wreckSystem.init({ eventBus });
     sapperSystem.init({ eventBus, arena: currentArena, onTileChanged: handleTileChanged });
-    botManager.init({ eventBus, arena: currentArena });
+    crashingDrones.length = 0;
+    botManager.init({
+      eventBus,
+      arena: currentArena,
+      weaponsSystem,
+      worldRenderer,
+      possessionController,
+      rng: simRng,
+      onTileChanged: handleTileChanged,
+    });
     commandPost.init({ eventBus });
     ({ bots, botMap, wrecks, domes, reachable: currentReachable } = spawnMatchEntities(currentArena, session));
     possessionController.resetSlots();
@@ -552,6 +582,7 @@ async function bootstrap() {
     modeManager.abortMatch();
     bots = [];
     botMap.clear();
+    crashingDrones.length = 0;
     worldRenderer.setSceneEntities({ bots: [], drops: [], wrecks: [], domes: [] });
     const meta = state.getSlice('meta');
     const roster = Array.isArray(meta?.squadState?.roster) ? meta.squadState.roster : [];
@@ -662,6 +693,7 @@ async function bootstrap() {
         removed += 1;
       }
     }
+    crashingDrones.length = 0;
     syncAfterSpawnChange();
     return removed;
   }
@@ -950,6 +982,53 @@ async function bootstrap() {
     syncCombatInputState();
   });
 
+  eventBus.on('MODE_WAVE_SPAWN', ({ mode, wave, enemies }) => {
+    const spawned = spawnWaveBots({
+      arena: currentArena,
+      reachable: currentReachable,
+      enemies,
+      bots,
+      botMap,
+      mode,
+      wave,
+      getRadius: (cid) => CHASSIS_STATS[cid]?.radius ?? 0.5,
+      createBot: ({ chassisId, index, pos, wave: w, hpScale }) => {
+        const stats = CHASSIS_STATS[chassisId] ?? CHASSIS_STATS.scout;
+        const bot = createBotEntity({
+          id: `red_w${w}_${chassisId}_${index}_${bots.length}`,
+          name: `W${w}-${stats.name} #${index + 1}`,
+          chassisId,
+          team: 'TEAM_RED',
+          ownerSlot: 2,
+          x: pos.x,
+          z: pos.z,
+          yaw: Math.PI,
+          chipStack: getDefaultChipStack(chassisId),
+        });
+        if (hpScale > 1) {
+          bot.maxHp = Math.round(bot.maxHp * hpScale);
+          bot.hp = bot.maxHp;
+        }
+        return bot;
+      },
+    });
+    if (spawned.length > 0) {
+      state.updateSlice('entities', (prev) => ({ ...prev, bots: botMap }), 'wave_spawn');
+      syncAfterSpawnChange();
+      worldRenderer.setSceneEntities({
+        bots,
+        drops: itemsSystem.getDrops(),
+        wrecks: wreckSystem.getWrecks(),
+        domes: itemsSystem.getActiveDomes(),
+        localBotId: possessionController.getActive(0)?.id ?? '',
+        localTeam: 'TEAM_BLUE',
+      });
+      eventBus.emit('audio:play', { key: 'column_spawn' });
+      uiManager.showRadioLine(`ALARM: Welle ${wave} (${spawned.length} Feinde) eingetroffen!`);
+      replayRecorder.recordEvent('WAVE_SPAWN', `Welle ${wave}: ${spawned.length} Feinde`, 'RED', { mode, wave });
+    }
+  });
+
   // Expose lightweight debug hook for automated smoke inspection
   if (typeof window !== 'undefined') {
     window.__TW_DEBUG__ = {
@@ -1061,13 +1140,13 @@ async function bootstrap() {
       }
     });
 
-    const crashingDrones = [];
     const handleBotDeath = (dead, killer) => {
       if (!dead || dead._deathHandled) return;
       dead._deathHandled = true;
       const cid = dead?.chassisId;
-      const isFlyingDrone = cid === 'spotter_drone' || cid === 'interceptor_drone' || cid === 'cargo_drone';
-      if (isFlyingDrone && (dead?.y ?? 0) > 0.4) {
+      const isFlyingDrone = cid === 'spotter_drone' || cid === 'interceptor_drone' || cid === 'cargo_drone' || cid === 'CARGO_DRONE';
+      const isCrashingDrone = isFlyingDrone && (dead?.y ?? 0) > 0.4;
+      if (isCrashingDrone) {
         dead.isCrashing = true;
         dead._explosionTriggered = true;
         dead.crashRot = { x: 0, y: dead.yaw ?? 0, z: 0 };
@@ -1087,10 +1166,11 @@ async function bootstrap() {
         });
       }
       possessionController.onBotDeath(dead, killer);
-      wreckSystem.createWreckFromBot(dead, { ammoRatio: dead?.ammoRatio ?? 0.5 });
+      if (!isCrashingDrone) {
+        wreckSystem.createWreckFromBot(dead, { ammoRatio: dead?.ammoRatio ?? 0.5 });
+      }
       replayRecorder.recordEvent('BOT_DOWN', `${dead?.name ?? 'Einheit'} ausgefallen`, 'RED', { unitId: dead?.id });
     };
-    possessionController.setOnBotDeath?.(handleBotDeath);
     playerController.setOnBotDeath?.(handleBotDeath);
 
     let lastTs = performance.now();
@@ -1147,7 +1227,13 @@ async function bootstrap() {
           }
           if (cd.y <= 0.18) {
             crashingDrones.splice(i, 1);
-            if (cd.bot) cd.bot.isCrashing = false;
+            if (cd.bot) {
+              cd.bot.x = cd.x;
+              cd.bot.y = 0;
+              cd.bot.z = cd.z;
+              cd.bot.isCrashing = false;
+              wreckSystem.createWreckFromBot(cd.bot, { ammoRatio: cd.bot?.ammoRatio ?? 0.5 });
+            }
             worldRenderer?.spawnBotExplosion?.({
               x: cd.x,
               y: 0.18,
@@ -1167,13 +1253,16 @@ async function bootstrap() {
               sinkAfterSec: 2.2,
             });
             eventBus.emit('audio:play', { key: 'breach_blast' });
+            const crashOrigin = { x: cd.x, y: 0.2, z: cd.z };
             for (const b of bots) {
               if (!b || b.hp <= 0) continue;
               const d = Math.hypot(b.x - cd.x, b.z - cd.z);
               if (d <= 2.5) {
-                weaponsSystem.applyDamageToBot(b, 55, cd.killer, { x: cd.x, y: 0.2, z: cd.z }, 'DRONE_CRASH', false, handleBotDeath);
+                const res = weaponsSystem.applyDamageToBot(b, 55, cd.killer, crashOrigin, 'DRONE_CRASH', false, handleBotDeath);
+                if (res?.damage > 0) notifyIfActivePlayerDamaged(b, res.damage, crashOrigin);
               } else if (d <= 5.5) {
-                weaponsSystem.applyDamageToBot(b, 18, cd.killer, { x: cd.x, y: 0.2, z: cd.z }, 'DRONE_CRASH', false, handleBotDeath);
+                const res = weaponsSystem.applyDamageToBot(b, 18, cd.killer, crashOrigin, 'DRONE_CRASH', false, handleBotDeath);
+                if (res?.damage > 0) notifyIfActivePlayerDamaged(b, res.damage, crashOrigin);
               }
             }
           }
@@ -1195,8 +1284,19 @@ async function bootstrap() {
           b.ammoRatio = computeBotAmmoRatio(b);
         }
 
-        botManager.update(stepDt, { arena: currentArena, bots, environmentSystem, itemsSystem, weaponsSystem });
-        possessionController.update(stepDt, { arena: currentArena, bots: botMap, botManager });
+        botManager.update(stepDt, {
+          arena: currentArena,
+          bots,
+          environmentSystem,
+          itemsSystem,
+          weaponsSystem,
+          worldRenderer,
+          possessionController,
+          onBotDeath: handleBotDeath,
+          onBotDamaged: notifyIfActivePlayerDamaged,
+          onTileChanged: handleTileChanged,
+        });
+        possessionController.update(stepDt, { arena: currentArena, bots: botMap });
         playerController.update(stepDt, { arena: currentArena, bots, domes, realDt: stepDt, onTileChanged: handleTileChanged });
         sapperSystem.update(stepDt, { arena: currentArena, bots, environmentSystem, onTileChanged: handleTileChanged });
         wreckSystem.update(stepDt, { arena: currentArena, bots, environmentSystem });
@@ -1205,6 +1305,9 @@ async function bootstrap() {
           bots,
           domes: itemsSystem.getActiveDomes(),
           onDeath: handleBotDeath,
+          onBotDamaged: (hitBot, dmg, attackerPos, shooter) => {
+            if (shooter?.id !== hitBot?.id) notifyIfActivePlayerDamaged(hitBot, dmg, attackerPos);
+          },
           onTileChanged: handleTileChanged,
         });
         itemsSystem.update(stepDt, {
@@ -1214,9 +1317,9 @@ async function bootstrap() {
           onTileChanged: handleTileChanged,
           onDamage: (bot, dmg, ownerId, pos, source) => {
             const owner = bots.find((b) => b.id === ownerId) ?? null;
-            weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, handleBotDeath);
-            if (bot.id === possessionController.getActive(0)?.id) {
-              playerController.notifyDamaged(dmg, owner ?? pos);
+            const res = weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, handleBotDeath);
+            if (res?.damage > 0) {
+              notifyIfActivePlayerDamaged(bot, res.damage, owner ?? pos);
             }
           },
         });

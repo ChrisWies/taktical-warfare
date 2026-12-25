@@ -1,5 +1,5 @@
 /**
- * TACTICAL WARFARE (v1.7-P1) — Web Audio Engine (120 Keys + Audio v2.1)
+ * TACTICAL WARFARE (v1.7-P4) — Web Audio Engine (129 Keys + Audio v2.1)
  * Source: docs/specs/00_SPEC_CORE_ARCHITECTURE.md §5, §12 & 01C_SPEC_WORLD_META_UI_AUDIO.md §6
  * Fallback chain: specific drop-in file -> category drop-in file -> procedural Web Audio synth.
  */

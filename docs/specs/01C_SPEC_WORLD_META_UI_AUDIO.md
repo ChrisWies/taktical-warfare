@@ -150,3 +150,23 @@
 - **Nachlade- & Bereit-Sounds (3, `category:'combat', channel:'sfx', loop:false`)**: `weapon_reload_start` | `weapon_reload_done` | `weapon_ready`.
 - **Summe**: `114 + 6 + 9 = 129` eindeutige offizielle Keys in `uiAudioConfig.js` (verifiziert gegen `HEAD b4391ac`).
 - **`ADAPTIVE_SYNTH_SCORE_STAGES`**: `STAGE_1_RECON` | `STAGE_2_CONTACT` | `STAGE_3_OVERDRIVE` (0 KB prozedural).
+
+### 6.4 `[IMPLEMENTED]` `AUDIO_KEY_ALIASES` in `src/audio/audioEngine.js:19-36` (16 Aliase)
+| Alias-Key | Ziel-Key in `AUDIO_REGISTRY` |
+|---|---|
+| `c4_detonate` | `breach_blast` |
+| `air_event_warning` | `flyover_jet` |
+| `ground_event_warning` | `earthquake_rumble` |
+| `supply_drop_land` | `crate_land_thud` |
+| `airstrike_boom` | `breach_blast` |
+| `emp_blast` | `emp` |
+| `thermal_vent_hiss` | `thermal_hiss` |
+| `emp_ground_surge` | `ground_surge` |
+| `sinkhole_collapse` | `earthquake_rumble` |
+| `radio_chirp` | `quick_chat_ping` |
+| `ammo_rack_boom` | `ammo_cookoff_boom` |
+| `core_recovered` | `pickup_item` |
+| `core_delivered` | `relay_capture` |
+| `mine_trigger` | `mine_beep` |
+| `cargo_drone_inbound` | `cargo_drone_flyby` |
+| `go_code_horn` | `overdrive_siren` |

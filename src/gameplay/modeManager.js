@@ -316,7 +316,7 @@ export function createModeManager() {
     const rng = seededRng(seed);
     const pools = {
       ANTI_TANK: ['siege_tank', 'light_apc', 'juggernaut', 'engi', 'mortar'],
-      SNIPER_FOG_RECON: ['ghost', 'spotter_drone', 'hunter', 'scout', 'ghost'],
+      SNIPER_FOG_RECON: ['ghost', 'spotter_drone', 'hunter', 'scout'],
       MINEFIELD_BREACH: ['mine_dog', 'juggernaut', 'mole_sapper', 'aegis', 'engi'],
       FORTRESS_SIEGE: ['juggernaut', 'heavy_mortar_walker', 'aegis', 'engi', 'hunter'],
       LOGISTICS_ENDURANCE: ['mule', 'engi', 'hunter', 'aegis', 'light_apc'],
@@ -551,7 +551,7 @@ export function createModeManager() {
     if (modeId === 'test_mode') {
       const size = Math.max(50, Math.min(200, Number(options.arenaSize ?? 200)));
       const unitsPerSide = Math.max(1, Math.min(100, Number(options.unitsPerSide ?? 15)));
-      const pool = ['scout', 'hunter', 'aegis', 'mortar', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker', 'ghost', 'engi', 'juggernaut', 'ghost'];
+      const pool = ['scout', 'hunter', 'aegis', 'mortar', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker', 'ghost', 'engi', 'juggernaut'];
       const playerChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[i % pool.length]);
       const enemyChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[(i + 2) % pool.length]);
       const arenaId = options.layout === 'semi' ? 'semi_default' : 'hex_fortress';
@@ -651,7 +651,15 @@ export function createModeManager() {
     }
     // PUSH
     activeSession.awaitingExtractDecision = false;
-    return advanceWave({ bypassExtractGate: true });
+    const nextSession = advanceWave({ bypassExtractGate: true });
+    if (nextSession && !nextSession.completed) {
+      ctxRef.eventBus?.emit?.('MODE_WAVE_SPAWN', {
+        mode: 'endless_survival',
+        wave: nextSession.wave,
+        enemies: [...(nextSession.enemyChassisList ?? [])],
+      });
+    }
+    return nextSession;
   }
 
   function init(ctx = {}) {

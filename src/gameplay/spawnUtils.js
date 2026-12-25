@@ -191,3 +191,48 @@ export function findHomeSpawn(arena, reachable, team, radius = 0.5, occupied = [
   return findClearSpawnNear(arena, reachable, tx, tz, radius, occupied, maxR)
     ?? findRandomClearSpawn(arena, reachable, radius, occupied, { zMinFrac: 0.0, zMaxFrac: 0.4 });
 }
+
+export function spawnWaveBots({
+  arena,
+  reachable = null,
+  enemies = [],
+  bots = [],
+  botMap = null,
+  mode = 'endless_survival',
+  wave = 1,
+  createBot,
+  getRadius = () => 0.5,
+  skipDuplicateHordeWave1 = true,
+} = {}) {
+  if (!arena || typeof createBot !== 'function' || !Array.isArray(enemies) || enemies.length === 0) {
+    return [];
+  }
+  if (skipDuplicateHordeWave1 && mode === 'horde_bastion' && wave === 1 && bots.some((b) => b && b.team === 'TEAM_RED' && b.hp > 0)) {
+    return [];
+  }
+  const mask = reachable ?? computeReachableMask(arena);
+  const hpScale = mode === 'endless_survival' ? Number((1 + Math.max(0, (wave - 1) * 0.12)).toFixed(2)) : 1.0;
+  const spawned = [];
+  for (let i = 0; i < enemies.length; i += 1) {
+    const chassisId = enemies[i];
+    const radius = getRadius(chassisId);
+    const pos = findHomeSpawn(arena, mask, 'TEAM_RED', radius, bots)
+      ?? findRandomClearSpawn(arena, mask, radius, bots, { zMinFrac: 0.0, zMaxFrac: 0.4 })
+      ?? findClearSpawnNear(
+        arena,
+        mask,
+        arena.extractionPoint?.x ?? (arena.width ?? 40) * 0.5,
+        arena.extractionPoint?.z ?? 5,
+        radius,
+        bots,
+        36,
+      );
+    if (!pos) continue;
+    const bot = createBot({ chassisId, index: i, pos, wave, mode, hpScale });
+    if (!bot) continue;
+    bots.push(bot);
+    botMap?.set?.(bot.id, bot);
+    spawned.push(bot);
+  }
+  return spawned;
+}

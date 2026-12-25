@@ -2,6 +2,31 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.8-stage3 — Stufe 3: P0/P1-Fixes, DEBT-POSS-Entflechtung & Zero-Loss-Spec-Sync] — 2026-12-25
+### Added
+- **`CORE_EVENTS.COMBAT_MISS` (`'combat:miss'`) & `CORE_EVENTS.PLAYER_HIT` (`'player:hit'`)** in `src/core/eventBus.js`.
+- **`spawnWaveBots()`** in `src/gameplay/spawnUtils.js` (deterministisches Wave-Spawning inkl. `hpScale = 1 + (wave-1)*0.12` für `endless_survival` und Duplikat-Guard für `horde_bastion` W1).
+- **`resolveWeaponEffectiveRanges()`** in `src/gameplay/chipEvaluatorCore.js` und exportiertes **`resolveMortarDeploy()`** in `src/gameplay/weapons.js`.
+- **`tests/stage3AuditFixes.test.js`** als 26. Test-Suite (10 Regressions-Tests für `A1`–`C10`).
+
+### Changed
+- **`DEBT-POSS` final entflochten**: `updateAutonomousBots()`, `stepAutonomousMove()` und Kollisions-/Turn-Helfer aus `src/gameplay/possession.js` (1534 -> 690 Zeilen) entfernt und vollständig in `src/gameplay/botManager.js` (alleiniger KI-/Locomotion-Owner; exportiert `VEHICLE_TURN_BEFORE_MOVE`, `TURN_FULL_SPEED_RAD = 22°`, `TURN_CREEP_MAX_RAD = 45°`, `TURN_CREEP_SPEED_SCALE = 0.35`, `getEffectiveRadius`, `setAiEnabled`) überführt. `possession.js` exportiert nun `hasPrio5Emergency` und `getActiveBotIds`.
+- **Zero-Loss-Spec-Sync** in `docs/specs/` (`00`, `01B`, `01C` §6.4 16 `AUDIO_KEY_ALIASES`, `02` §9 Winter-Eis-Overlay, `03` `SCOPED_WEAPON_CONFIG` / Bug #4 `22°/45°` mit `18° [SUPERSEDED]` / `HEAVY_MORTAR` `rangeMultiplier=1.9` / B2/B5 / Bug #13 / `DEBT-POSS`, `04` ehrlicher Action-Status & `smoothGridPath()`, `05A` Galerie/HUD-IDs/Minimap `#182838`/`WORKSHOP_BOOTCAMP_REQUIREMENTS`, `06` `MODE_WAVE_SPAWN`, `BACKLOG_TRACEABILITY.md` `STAGE-3-AUDIT`) sowie `BUILD_STATUS.md`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`.
+- **Hygiene & Tests**: `chipEditor.js` `ensureBotDefaults()` entfernt `sensors: []` und klont `condParams`; `modeManager.js` bereinigt doppeltes `'ghost'` in `SNIPER_FOG_RECON` & `test_mode`; Header-Kommentare in `playerController.js`, `audioEngine.js` & `uiAudioConfig.js` auf `129 Keys` aktualisiert; `tests/phase4VisualFeedback.test.js` (`checkLineOfSight`) & `tests/muzzleOrigins.test.js` (`createBotManager`) angepasst.
+
+### Fixed
+- **A1 `MODE_WAVE_SPAWN`-Listener** in `src/main.js` implementiert (`horde_bastion` W2–W5 & `endless_survival` W2+/PUSH).
+- **A2 B2/B5 Spieler-Trefferfeedback & Combat-Events**: `notifyIfActivePlayerDamaged()` in `src/main.js` verdrahtet KI-, Mörser-, Item- und Drohnen-Absturz-Treffer auf `playerController.notifyDamaged()` (`player:hit` + `<=0.10s` Flash + Shake + Richtung + `player_hit`); `weapons.js` emittiert `combat:miss` bei Ray- & Mörser-Fehlschüssen.
+- **A3 Bug-#13-Regression**: `abortHomeRecharge` (`lastHitAt ?? lastHitTime` / Feind `<=18m` LOS) bricht ausschließlich passives `bot.isRechargingAtHome` ab und blockiert weder manuelles `RETREAT` noch Prio-5-Notfallrückzug.
+- **A4 `heavy_mortar_walker` Deploy-Reichweite**: `resolveMortarDeploy()` nutzt `deploy.rangeMultiplier = 1.9` (`50->95m`, generisch `40->76m`) statt nichtexistentem `deploy?.rangeBonus`.
+- **A5 `juggernaut` Chips & `A_OVERLOAD`**: widerspruchsfreier Stack (P5 `A_OVERLOAD <15%/6m`, P4 `A_RETREAT <30%`, P3 `A_GROUND_SLAM`, P2 `A_FIRE`, P1 `A_MOVE`) + echte `1.5s`-Laufzeit-Ausführung (`overload_alarm`, `120 DMG`, `6m`, bricht `BREACH_WALL`/`LOW_WALL`/`GATE`, `sentToRepairBay = true`, `hp = 0`).
+- **B6 `unitGalleryModal.js`**: `CARGO_DRONE` HP aus `CARGO_DRONE_CONFIG.hp` (`60`), alle `18` `soundKeys` gegen `AUDIO_REGISTRY` validiert, veraltete Chassis-/Waffen-IDs & Thumbnail-Offset (`spotter_drone`/`interceptor_drone`) bereinigt.
+- **B7 `playerController.js`**: Live-Fadenkreuz nutzt `weapons.checkLineOfSight` (mit `{ grid: arena?.grid }`) und `hasSimpleVoxelLos` prüft `blocksLos` statt `blocksLOS`.
+- **B8 `crashingDrones`**: in `bootstrap()`-Scope gehoben, in `loadArenaById`/`abortBattle`/`clearTeamBots` geleert, `'CARGO_DRONE'` ergänzt und Wrack-Erzeugung an den Bodenaufprall `(cd.x, cd.z)` verlagert.
+- **`botManager.js` `activeBus`-Fix**: `init()` überschreibt einen per Konstruktor injizierten Event-Bus nicht mehr durch `defaultEventBus`; `scanTickIdx`-Parität für gestaffelte Zielscans bewahrt.
+
+---
+
 ## [v1.8-spec-consolidation — Zero-Loss Spec Consolidation & b4391ac Sync] — 2026-12-25
 *Nur `docs/` geändert + Backup-ZIP `TACTICAL_WARFARE_SPECS_v1.8-zero-loss.zip` — KEIN `src/`-/`tests/`-Edit, KEIN Build.*
 ### Added

@@ -1,9 +1,10 @@
 /**
- * TACTICAL WARFARE (v1.4-final) — First-Person 3D Player Controller (P1)
+ * TACTICAL WARFARE (v1.8-stage3) — First-Person 3D Player Controller (P1/P4)
  * Source: docs/specs/02_SPEC_ARENA_WORLD_RENDERER.md §5 & 03_SPEC_GAMEPLAY_POSSESSION.md §1, §3 & §4
  * PointerLock mouse-look, continuous 3D locomotion @ 60 FPS, radius-aware cylinder-grid collision
- * with substeps, Sprint/Crouch/Jump, 1/2/3 weapons, 4 Frag Grenade, F Uplink, J+1/J+2 flank,
- * T Top-Down snippet (16m), E 2.0s Pedestal channel, 0.52s Hit-Flash, Dev-Cheats (Ctrl+Alt+C/X).
+ * with substeps, Sprint/Crouch/Jump, 1/2/3 weapons, J Uplink (Legacy B), F+1..4 flank,
+ * K Drone-Cam (3–50m), T Top-Down snippet, E 2.0s Pedestal channel, <=0.10s Hit-Flash (B2/B5),
+ * Live-Crosshair (#16), Dev-Cheats (Ctrl+Alt+C/X).
  */
 
 import { CHASSIS_STATS, COMBAT_FEEDBACK_CONFIG, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.js';
@@ -872,7 +873,7 @@ export function createPlayerController({
       const gz = Math.floor(from.z + dz * t);
       if (gz < 0 || gz >= arena.height || gx < 0 || gx >= arena.width) return false;
       const tile = arena.grid[gz]?.[gx];
-      if (TILE_PROPERTIES[tile]?.blocksLOS) return false;
+      if (TILE_PROPERTIES[tile]?.blocksLos) return false;
     }
     return true;
   }
@@ -909,8 +910,8 @@ export function createPlayerController({
       const perp = Math.hypot(px, py, pz);
       const hitR = Math.max(0.65, baseR * 1.25);
       if (perp > hitR) continue;
-      const losOk = weapons?.hasLineOfSight
-        ? weapons.hasLineOfSight(eyeOrigin, { x: tx, y: clampedY, z: tz })
+      const losOk = weapons?.checkLineOfSight
+        ? weapons.checkLineOfSight(eyeOrigin, { x: tx, y: clampedY, z: tz }, { grid: arena?.grid })
         : hasSimpleVoxelLos(eyeOrigin, { x: tx, y: clampedY, z: tz });
       if (!losOk) continue;
       bestDist = proj;
@@ -1187,7 +1188,7 @@ export function createPlayerController({
 
     // Mortar: hold LMB to preview 3D parabola + distance-dependent scatter ring; release LMB to fire
     if (isMortarWpn && canFire) {
-      const maxR = activeWpn.maxRange ?? activeWpn.optimalRange ?? 35;
+      const maxR = weapons?.resolveMortarDeploy?.(bot, activeWpn)?.maxRange ?? activeWpn.maxRange ?? activeWpn.optimalRange ?? 35;
       const pitchT = Math.max(0, Math.min(1, (pitch + 0.55) / 1.1));
       const rangeMeters = Math.max(6.0, Math.min(maxR, 6.0 + pitchT * Math.max(6.0, maxR - 6.0) + mortarRangeOffset));
       if (frame?.fire) {
@@ -1208,8 +1209,8 @@ export function createPlayerController({
           isCrouching,
           rangeMeters,
           onDeath: (dead, killer) => (onBotDeathCb ? onBotDeathCb(dead, killer) : possession?.onBotDeath?.(dead, killer)),
-          onBotDamaged: (hitBot, dmg) => {
-            if (hitBot.id === bot.id) notifyDamaged(dmg, fireOrigin);
+          onBotDamaged: (hitBot, dmg, srcPos) => {
+            if (hitBot.id === bot.id) notifyDamaged(dmg, srcPos ?? fireOrigin);
             else {
               hitMarkerKind = 'hit';
               hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
@@ -1249,10 +1250,11 @@ export function createPlayerController({
           domes,
           isAds,
           isCrouching,
+          outOfRange: crosshairTarget.state === 'out_of_range',
           visualOrigin: topDownActive ? null : muzzleOrigin,
           onDeath: (dead, killer) => (onBotDeathCb ? onBotDeathCb(dead, killer) : possession?.onBotDeath?.(dead, killer)),
-          onBotDamaged: (hitBot, dmg) => {
-            if (hitBot.id === bot.id) notifyDamaged(dmg, fireOrigin);
+          onBotDamaged: (hitBot, dmg, srcPos) => {
+            if (hitBot.id === bot.id) notifyDamaged(dmg, srcPos ?? fireOrigin);
             else {
               hitMarkerKind = 'hit';
               hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
@@ -1305,15 +1307,26 @@ export function createPlayerController({
     // Epilepsy safety cap: hit flash strictly <= 0.10s (B2 / EPILEPSY_SAFETY_CONFIG)
     hitFlashTimer = Math.min(COMBAT_FEEDBACK_CONFIG.hitFlashDurationSec, 0.10);
     const bot = getActiveBot();
+    let directionAngleDeg = null;
     if (bot && attackerPos && Number.isFinite(attackerPos.x) && Number.isFinite(attackerPos.z)) {
       const worldAngle = Math.atan2(-(attackerPos.x - bot.x), -(attackerPos.z - bot.z));
       damageDirAngleRad = worldAngle - yaw;
+      directionAngleDeg = Number((((damageDirAngleRad * 180) / Math.PI) % 360).toFixed(1));
       damageDirTimer = COMBAT_FEEDBACK_CONFIG.directionIndicatorSec;
     }
     possession?.onActiveBotDamaged?.(localSlot, dmg);
     const shakeAmp = Math.min(COMBAT_FEEDBACK_CONFIG.screenShakeCap, 0.08 + dmg * 0.004);
     worldRenderer?.triggerScreenShake?.(shakeAmp, 0.14);
     activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'player_hit' });
+    activeBus?.emit(CORE_EVENTS.PLAYER_HIT, {
+      slot: localSlot,
+      botId: bot?.id ?? null,
+      damage: dmg,
+      attackerPos: attackerPos && Number.isFinite(attackerPos.x) && Number.isFinite(attackerPos.z)
+        ? { x: attackerPos.x, y: attackerPos.y ?? 0, z: attackerPos.z }
+        : null,
+      directionAngleDeg,
+    });
   }
 
   function exportState() {

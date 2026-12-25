@@ -45,10 +45,10 @@
 | ID | Quelle | Beschreibung | Status | Phase | Ziel-Spec(s) | Hinweise / Entscheidung |
 |---|---|---|---|---|---|---|
 | `B1` | `Neue_Ideen` | Hit-Marker (Rot=Treffer, Gelb=`>maxRange`, Blau=Schild, Gold=Krit, Weiß=verfehlt) | `[IMPLEMENTED v1.7-P4]` | P4 | `01A` §4, `03` §1.3, `05A` §2, `08` §5 | `COMBAT_FEEDBACK_CONFIG.hitMarkerColors` |
-| `B2` | `Neue_Ideen` | Spieler-Treffer (roter Rand-Flash `<=0.10s`, Screen-Shake, Richtungs-Indikator, HP-Puls) | `[IMPLEMENTED v1.7-P4]` | P4 | `03` §1.3, `05A` §2, `08` §5 | Auf `0.10s` statt `0.15s` gedeckelt (Epilepsie-Cap `R16`) |
+| `B2` | `Neue_Ideen` | Spieler-Treffer (roter Rand-Flash `<=0.10s`, Screen-Shake, Richtungs-Indikator, HP-Puls) | `[IMPLEMENTED v1.7-P4 / Stufe 3]` | P4 / Stufe 3 | `03` §1.3, `05A` §2, `08` §5 | Auf `0.10s` statt `0.15s` gedeckelt (Epilepsie-Cap `R16`); Stufe 3 verdrahtet KI-, Mörser-, Item- & Drohnen-Absturz-Treffer live auf `notifyDamaged` |
 | `B3` | `Neue_Ideen` | Hit-Flash am Bot, Schild-Deflect, Panzerungs-Funken | `[IMPLEMENTED v1.7-P4]` | P4 | `03` §1.3, `07` §3 | Team-Hexes beim Reset erhalten |
 | `B4` | `Neue_Ideen` | Low-HP-Rand (`<30%`), Low-Ammo-Hinweis (`<25%`), Schild-Aktiv-Glow | `[IMPLEMENTED v1.7-P4]` | P4 | `01A` §4, `03` §1.3, `08` §5 | `COMBAT_FEEDBACK_CONFIG` |
-| `B5` | `Neue_Ideen` | Nutzt `combat:hit` / `combat:miss` / `player:hit` Events + `weapon.maxRange` | `[IMPLEMENTED v1.7-P4]` | P4 | `00` §7, `03` §1.3 | Event-Namen in `00` §7 ergänzt |
+| `B5` | `Neue_Ideen` | Nutzt `combat:hit` / `combat:miss` / `player:hit` Events + `weapon.maxRange` | `[IMPLEMENTED v1.7-P4 / Stufe 3]` | P4 / Stufe 3 | `00` §7, `03` §1.3 | Stufe 3 ergänzt `CORE_EVENTS.COMBAT_MISS`/`PLAYER_HIT` & Live-Emission in `weapons.js` / `playerController.js` |
 
 ### Teil C — Renderer-Feinheiten
 | ID | Quelle | Beschreibung | Status | Phase | Ziel-Spec(s) | Hinweise / Entscheidung |
@@ -199,7 +199,7 @@
 | `Bug #1` | Testmodus Default-Arena sechseckig (`hex_fortress` / `hex`) | `[IMPLEMENTED v1.7-P2]` | P2 | `02` §8, `05A` §2, `06` §1 |
 | `Bug #2` | Sechseck-Radar-Maske + zentrierter `70m`-Viewport | `[IMPLEMENTED v1.7-P2]` | P2 | `05A` §3, `08` §5 |
 | `Bug #3` | LMB im Testmodus-Pausemodus springt instant in anvisierten eigenen Bot | `[IMPLEMENTED v1.7-P2]` | P2 | `03` §1.2, `05A` §2 |
-| `Bug #4` | Fahrzeuge drehen vor Fahrt (`|Δyaw| <= 18°`) | `[IMPLEMENTED v1.7-P3]` | P3 | `03` §1.3 |
+| `Bug #4` | Fahrzeuge drehen vor Fahrt (`TURN_FULL_SPEED_RAD = 22°` Voll, `TURN_CREEP_MAX_RAD = 45°` `0.35x` Kriechkurve, `>45°` Drehen auf der Stelle `0.0x` in `botManager.js`; frühere Doku `|Δyaw| <= 18°` = `[SUPERSEDED]`) | `[IMPLEMENTED v1.7-P3 / Stufe 3]` | P3 / Stufe 3 | `03` §1.3 |
 | `Bug #5` | Artikulierte Mehr-Gelenk-2-Bone-IK (`heavy_mortar_walker` 4, `leech` 6; `mortar` bleibt 2-beinig!) | `[IMPLEMENTED v1.7-P4]` | P4 | `07` §3, `SPEC_INDEX` §2 |
 | `Bug #6` | Boden-Decals plan waagerecht (`spawnDecal` 1-Objekt-Signatur, `nx=0,ny=1,nz=0`) | `[IMPLEMENTED v1.7-P2]` | P2 | `02` §7, `07` §5 |
 | `Bug #7` | Bot-Stau-Erkennung nach Separation (`netProgress < 0.15m / 0.5s`) -> Neu-BFS | `[IMPLEMENTED v1.7-P3]` | P3 | `04` §5 |
@@ -208,10 +208,11 @@
 | `Bug #10` | Ketten/Räder/Beine animieren nur bei echter Delta-Bewegung (`>0.08m/s`) | `[IMPLEMENTED v1.7-P3]` | P3 | `02` §5, `07` §3 |
 | `Bug #11` | Echter `CHASSIS_STATS`-Radius + 8-Punkt-Check + Ecken-Entkeilung | `[IMPLEMENTED v1.7-P3]` | P3 | `02` §5, `04` §5 |
 | `Bug #12` | Mörser-Distanzband `[minRange+2.0m, maxRange-3.0m]` | `[IMPLEMENTED v1.7-P3]` | P3 | `01B` §5, `04` §5 |
-| `Bug #13` | Home-Aufladen bricht bei Beschuss (`<=3.0s`) oder Feind (`<=18m` LOS) ab | `[IMPLEMENTED v1.7-P3]` | P3 | `03` §3 |
+| `Bug #13` | Home-Aufladen bricht bei Beschuss (`<=3.0s` via `lastHitAt ?? lastHitTime`) oder Feind (`<=18m` LOS) ab — Stufe-3-Fix: bricht **nur** passives `isRechargingAtHome` ab, lässt manuelles `RETREAT` & Prio-5-Notfallrückzug intakt | `[IMPLEMENTED v1.7-P3 / Stufe 3]` | P3 / Stufe 3 | `03` §3 |
 | `Bug #14` | Explosionen & Rauch skaliert nach Bot-Größe (`(radius/0.55)^1.35`) | `[IMPLEMENTED v1.7-P2]` | P2 | `01A` §7, `02` §7, `07` §5 |
 | `Bug #15` | `TILE.WALL`/Normalwände = Einschussloch; `TILE.CORE_WALL`/`reflectsBallistic` = `1x` Abpraller (`skipDecal:true`) | `[IMPLEMENTED v1.7-P2]` | P2 | `02` §6.1/§7, `03` §2 |
 | `Bug #16` | Live-Ziel-Fadenkreuz (Rot `<=1Hz` treffbar / Gelb-Orange `>maxRange` + Distanz) | `[IMPLEMENTED v1.7-P4]` | P4 | `03` §1.3, `05A` §2, `08` §5 |
-| `DEBT-POSS` | Entflechtung `possession.js:879 updateAutonomousBots()` ↔ `botManager.js` (Doppel-KI!) | **`[OPEN DEBT]`** *(in P3 als erledigt markiert, im Code `b4391ac` noch aktiv!)* | P5 / Stufe 3 | `00` §6, `03` §3, `04` §5, `BUILD_STATUS` |
+| `DEBT-POSS` | Entflechtung `possession.js:879 updateAutonomousBots()` ↔ `botManager.js` (Doppel-KI entfernt; `possession.js` 1534->690 Zeilen, `botManager.js` alleiniger KI-/Locomotion-Owner) | `[IMPLEMENTED Stufe 3]` | Stufe 3 | `00` §6, `03` §3, `04` §5, `BUILD_STATUS` |
 | `SYNC-b4391ac` | `spotter_drone` erhält `POINT_DEFENSE_LASER`; `DEFAULT_CHIP_CONFIGS` Fixes (`aegis`, `awacs_rover`, `juggernaut`, `siege_tank`); `9` Audio-Keys (`120->129`); `200x200`-Cap; `endless_survival` `4s`-Wave; `F11` Audio-Recovery & `stopFlowMusicVoices()` | `[IMPLEMENTED b4391ac]` | P2–P4 | `01A`, `01B`, `01C`, `05A`, `06`, `08` |
 | `OPT-BC20` | Option: Bootcamp auf `20–30` langsam ansteigende Level erweitern | `[PLANNED P7]` *(Option)* | P7 | `06` §2, `ROADMAP` |
+| `STAGE-3-AUDIT` | Stufe-3-Audit-Fixes: `MODE_WAVE_SPAWN`-Listener (`spawnWaveBots`), B2/B5 (`player:hit`/`combat:miss`/`notifyDamaged` für KI/Mörser/Item/Crash), Bug #13 Fix, `heavy_mortar_walker` `resolveMortarDeploy`/`rangeMultiplier=1.9`, `juggernaut` `A_OVERLOAD` (1.5s/120DMG/6m/Breach) + widerspruchsfreie P5..P1-Chips, `unitGalleryModal` (`CARGO_DRONE` 60 HP + 18 valide Audio-Keys), `playerController` `checkLineOfSight`/`blocksLos`, `crashingDrones` Reset/`CARGO_DRONE`/Wrack am Aufschlagpunkt, Hygiene (`chipEditor`/`modeManager`/Header `129 Keys`), `botManager.init` `activeBus`-Fix, `DEBT-POSS` abgeschlossen, `tests/stage3AuditFixes.test.js` (10/10) + Zero-Loss-Spec-Sync | `[IMPLEMENTED Stufe 3]` | Stufe 3 | `00`, `01B`, `01C`, `02`, `03`, `04`, `05A`, `06` |

@@ -113,13 +113,13 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 | `interceptor_drone` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(15m) -> A_FIRE` | `S_CROWD_COUNT + C_HAS_LOS -> A_FIRE` | `S_THREAT + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
 | `ghost` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(10m) -> A_RETREAT` | `S_OPTIMAL_RANGE + C_TARGET_MARKED -> A_FIRE` | `S_OPTIMAL_RANGE + C_HAS_LOS -> A_FIRE` | `S_COVER -> A_MOVE` |
 | `awacs_rover` | **`C_HP_BELOW(25%) -> A_RETREAT`** | **`S_RADAR -> F_MARK`** *(ohne `C_NO_ENEMY`!)* | **`S_THREAT + C_HAS_LOS -> A_FIRE`** | **`S_ALLY -> A_MOVE`** | `S_OBJECTIVE -> A_MOVE` |
-| `juggernaut` | `C_HP_BELOW(20%) -> A_OVERLOAD` | **`C_UNDERGROUND_NEAR -> A_GROUND_SLAM`** | **`S_THREAT + C_HAS_LOS -> A_FIRE`** | **`C_HP_BELOW(18%) -> A_RETREAT`** | `S_OBJECTIVE -> A_MOVE` |
+| `juggernaut` | **`C_HP_BELOW(15%) + C_ENEMY_NEAR(6m) -> A_OVERLOAD`** | **`C_HP_BELOW(30%) -> A_RETREAT`** | **`C_UNDERGROUND_NEAR -> A_GROUND_SLAM`** | **`S_THREAT + C_HAS_LOS -> A_FIRE`** | `S_OBJECTIVE -> A_MOVE` |
 | `heavy_mortar_walker` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(10m) -> A_RETREAT` | `C_TARGET_MARKED -> A_FIRE` | `S_OBJECTIVE + C_NO_LOS -> A_FIRE` | `S_OPTIMAL_RANGE -> A_MOVE` |
 | `light_apc` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_UNDER_FIRE -> A_SMOKE_COVER` | `S_ALLY + C_ALLY_DOWN -> A_TOW_ALLY` | `C_ENEMY_NEAR(18m) -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
 | `siege_tank` | `C_HP_BELOW(25%) -> A_RETREAT` | `C_UNDERGROUND_NEAR -> A_GROUND_SLAM` | **`S_ALLY + C_ALLY_DOWN -> A_TOW_ALLY`** *(`b4391ac`!)* | `S_OBJECTIVE + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
 | `mole_sapper` | `C_HP_BELOW(25%) -> A_SAPPER_DETONATE` | `C_HP_BELOW(40%) -> A_RETREAT` | `C_UNDERGROUND_NEAR -> A_BURROW_MINE` | `S_OBJECTIVE + C_NO_LOS -> A_BURROW` | `S_OBJECTIVE -> A_PLANT_C4` |
 
-*(Hinweis: Im `juggernaut` hat Prio 5 `C_HP_BELOW(20%) -> A_OVERLOAD` Vorrang vor Prio 2 `C_HP_BELOW(18%) -> A_RETREAT` — ggf. beim Stufe-2/P5-KI-Review prüfen.)*
+*(Stufe-3-Fix: `[SUPERSEDED]` v1.7-P4/b4391ac hatte Prio 5 `C_HP_BELOW(20%) -> A_OVERLOAD` vor Prio 2 `C_HP_BELOW(18%) -> A_RETREAT`, was `A_FIRE`/`A_RETREAT` dauerhaft verdeckte. Jetzt widerspruchsfrei: `A_OVERLOAD` erst bei `<15%` & Feind `<=6m` mit echter `1.5s`-Laufzeit-Ausführung in `botManager.js`, danach Prio 4 `A_RETREAT (<30%)`, Prio 3 `A_GROUND_SLAM`, Prio 2 `A_FIRE`, Prio 1 `A_MOVE`.)*
 
 ## 4. `AI_DOCTRINES`, `CLUSTER_TEMPLATES` & `TRAINING_POWER_MATCH_BAND` (`[IMPLEMENTED v1.6]`)
 - `TRAINING_POWER_MATCH_BAND=[0.92, 1.08]`.

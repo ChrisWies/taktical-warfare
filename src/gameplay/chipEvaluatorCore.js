@@ -289,6 +289,18 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
   };
 }
 
+export function resolveWeaponEffectiveRanges(unit, wDef) {
+  const baseOpt = wDef?.optimalRange ?? 16;
+  const baseMax = wDef?.maxRange ?? baseOpt;
+  const isDeployed = Boolean(unit?.deployed || unit?.stance === 'HALTEN');
+  if (isDeployed && (wDef?.maxRangeDeploy || wDef?.deploy?.rangeMultiplier)) {
+    const maxRange = wDef.maxRangeDeploy ?? baseMax * (wDef.deploy.rangeMultiplier ?? 1);
+    const optimalRange = wDef.deployOptimalRange ?? baseOpt * (wDef.deploy?.rangeMultiplier ?? 1);
+    return { isDeployed: true, optimalRange, maxRange };
+  }
+  return { isDeployed: false, optimalRange: baseOpt, maxRange: baseMax };
+}
+
 export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   const cmd = intent.actionCmd;
   const params = intent.params ?? {};
@@ -375,8 +387,7 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
 
   if (cmd === 'A_FIRE' && enemyPos) {
     const wDef = unit.activeWeaponId ? getWeapon(unit.activeWeaponId) : null;
-    const optimalRange = wDef?.optimalRange ?? 16;
-    const maxRange = wDef?.maxRange ?? optimalRange;
+    const { optimalRange, maxRange } = resolveWeaponEffectiveRanges(unit, wDef);
     if (sensorCtx.nearestEnemyDist > maxRange) {
       return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true };
     }
@@ -542,7 +553,7 @@ export function evaluateUnitFullIntent(
   intent.hasLos = Boolean(sensorCtx.hasLos);
 
   const activeWDef = unit.activeWeaponId ? getWeapon(unit.activeWeaponId) : null;
-  const weaponMaxRange = activeWDef?.maxRange ?? activeWDef?.optimalRange ?? Infinity;
+  const weaponMaxRange = activeWDef ? resolveWeaponEffectiveRanges(unit, activeWDef).maxRange : Infinity;
   if (intent.actionCmd === 'A_FIRE' && sensorCtx.nearestEnemyDist > weaponMaxRange) {
     intent.holdFire = true;
     intent.canFire = false;

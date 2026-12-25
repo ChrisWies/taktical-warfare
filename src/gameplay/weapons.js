@@ -87,11 +87,13 @@ export function intersectRaySphere(origin, dir, center, radius, maxDist = Infini
   };
 }
 
+const FLYING_DRONE_CHASSIS = new Set(['spotter_drone', 'interceptor_drone', 'cargo_drone', 'CARGO_DRONE']);
+
 export function intersectRayCylinder(origin, dir, bot, maxDist = Infinity) {
   const radius = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
   const cx = bot.x;
   const cz = bot.z;
-  const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone' || bot.chassisId === 'interceptor_drone';
+  const isDrone = FLYING_DRONE_CHASSIS.has(bot.chassisId);
   const baseY = isDrone ? Math.max(0, (bot.y ?? 4.0) - 0.5) : (bot.y ?? 0);
   const topY = isDrone ? (bot.y ?? 4.0) + 0.5 : baseY + BOT_HEIGHT;
   const ox = origin.x - cx;
@@ -175,8 +177,6 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
   function resetStats() {
     for (const k of Object.keys(stats)) stats[k] = 0;
   }
-
-  const FLYING_DRONE_CHASSIS = new Set(['spotter_drone', 'interceptor_drone', 'cargo_drone', 'CARGO_DRONE']);
 
   function getChassisAllowedWeapons(bot) {
     const cid = bot?.chassisId;
@@ -262,7 +262,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       stats.prefilterTested += 1;
       const dx = c.x - origin.x;
       const dz = c.z - origin.z;
-      const isDrone = c.chassisId === 'spotter_drone' || c.chassisId === 'cargo_drone' || c.chassisId === 'interceptor_drone';
+      const isDrone = FLYING_DRONE_CHASSIS.has(c.chassisId);
       const dy = (c.y ?? 0) + (isDrone ? 0 : 0.9) - origin.y;
       const radius = c.radius ?? CHASSIS_STATS[c.chassisId]?.radius ?? 0.5;
       const dist = Math.hypot(dx, dy, dz);
@@ -902,7 +902,14 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
           bounce >= 1,
           onDeath,
         );
-        if (dmgRes.damage > 0) onBotDamaged?.(eh.bot, dmgRes.damage);
+        if (dmgRes.damage > 0) {
+          onBotDamaged?.(
+            eh.bot,
+            dmgRes.damage,
+            shooter ? { x: shooter.x, y: (shooter.y ?? 0) + 1.4, z: shooter.z } : eh.point,
+            shooter,
+          );
+        }
         if (weaponDef.dot && eh.bot.hp > 0) {
           const rainDotMult = isRainingNow ? (weaponDef.weatherMod?.rain?.dot ?? 0) : 1;
           if (rainDotMult > 0) {
@@ -1198,6 +1205,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
     const hits = [];
     const bots = ctx.bots ?? proj.bots ?? [];
+    const attackerPos = shooter ? { x: shooter.x, y: (shooter.y ?? 0) + 1.4, z: shooter.z } : impact;
     for (const target of bots) {
       if (!target || target.hp <= 0) continue;
       const d = Math.hypot(target.x - impact.x, (target.y ?? 0) - impact.y, target.z - impact.z);
@@ -1212,10 +1220,24 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
           false,
           onDeath,
         );
-        if (dmgRes.damage > 0) onBotDamaged?.(target, dmgRes.damage);
+        if (dmgRes.damage > 0) {
+          proj.onBotDamaged?.(target, dmgRes.damage, attackerPos, shooter);
+          if (ctx.onBotDamaged && ctx.onBotDamaged !== proj.onBotDamaged) {
+            ctx.onBotDamaged(target, dmgRes.damage, attackerPos, shooter);
+          }
+        }
         stats.shotsHit += 1;
         hits.push({ type: 'bot', botId: target.id, splash: true, ...dmgRes });
       }
+    }
+
+    if (!hits.some((h) => h.type === 'bot')) {
+      activeBus?.emit(CORE_EVENTS.COMBAT_MISS, {
+        shooterId: shooter?.id ?? null,
+        weaponId: weaponDef.id,
+        point: impact,
+        splash: true,
+      });
     }
 
     if (proj.destroysLowWall && arena?.grid) {
@@ -1443,6 +1465,16 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       hits.push(...res);
     }
 
+    if (!hits.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
+      activeBus?.emit(CORE_EVENTS.COMBAT_MISS, {
+        shooterId: shooter.id,
+        weaponId: def.id,
+        origin,
+        dir,
+        outOfRange: Boolean(ctx.outOfRange),
+      });
+    }
+
     return { fired: true, weaponId: def.id, isFallback, hits };
   }
 
@@ -1584,6 +1616,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     castVoxelDDA,
     checkLineOfSight,
     computeRicochetPath,
+    resolveMortarDeploy,
     computeMortarArc,
     checkAegisDeflection,
     intersectRaySphere,
