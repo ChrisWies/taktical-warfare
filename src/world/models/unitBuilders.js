@@ -16,6 +16,7 @@ import {
   CHASSIS_STATS,
   COLORBLIND_PALETTES,
   ELEVATION_EXCEPTIONS,
+  EPILEPSY_SAFETY_CONFIG,
   GRAPHICS_PRESETS,
   PERF_CONFIG,
   UI_THEME_COLORS,
@@ -451,6 +452,52 @@ function addMuzzleAnchor(parent, rootGroup, x, y, z, name = 'muzzleAnchor') {
     rootGroup.userData.muzzleAnchors.push(anchor);
   }
   return anchor;
+}
+
+/**
+ * Adds a hollow recessed inner bore (A7) using an open-ended BackSide cylinder
+ * and a dark back cap so cannon/tank muzzles show genuine interior depth.
+ */
+function addHollowBarrelBore(parent, rootGroup, {
+  radius = 0.055,
+  depth = 0.42,
+  pos = [0, 0, -1.0],
+  radialSegments = 10,
+  name = 'tw_barrel_bore',
+} = {}) {
+  const boreMat = new THREE.MeshBasicMaterial({
+    color: 0x05070a,
+    side: THREE.BackSide,
+  });
+  const capMat = new THREE.MeshBasicMaterial({
+    color: 0x020305,
+  });
+  const boreGeo = new THREE.CylinderGeometry(radius, radius * 0.92, depth, radialSegments, 1, true);
+  boreGeo.rotateX(Math.PI / 2);
+  const capGeo = new THREE.CircleGeometry(radius * 0.92, radialSegments);
+
+  if (rootGroup?.userData?.ownedGeometries) {
+    rootGroup.userData.ownedGeometries.push(boreGeo, capGeo);
+  }
+  if (rootGroup?.userData?.ownedMaterials) {
+    rootGroup.userData.ownedMaterials.push(boreMat, capMat);
+  }
+
+  const group = new THREE.Group();
+  group.name = name;
+  group.position.set(pos[0], pos[1], pos[2] + depth * 0.5);
+
+  const innerWall = new THREE.Mesh(boreGeo, boreMat);
+  innerWall.name = `${name}_inner`;
+  innerWall.userData.isHollowBore = true;
+  group.add(innerWall);
+
+  const backCap = new THREE.Mesh(capGeo, capMat);
+  backCap.position.set(0, 0, depth * 0.5 - 0.005);
+  group.add(backCap);
+
+  parent.add(group);
+  return group;
 }
 
 /**
@@ -1354,27 +1401,40 @@ function buildLeechUnit(mats, showContours) {
   }
   addMuzzleAnchor(pivots.bodyPivot, root, 0, 0.08, -0.62, 'muzzle_leech');
 
-  // 6 articulated spider legs (inner segment up/outward + outer segment down to ground, tripod gait)
+  // 6 articulated spider legs (hip yaw + thigh + knee + shin, 2-bone IK alternating tripod gait)
+  const leechThighLen = 0.34;
+  const leechShinLen = 0.44;
   for (const side of [-1, 1]) {
     for (let i = 0; i < 3; i += 1) {
-      const zOff = -0.32 + i * 0.32;
+      const zOff = -0.30 + i * 0.30;
+      const baseYaw = side * (-Math.PI * 0.5) + (i - 1) * (side * -0.32);
       // Alternating tripod gait: (L0, R1, L2) vs (R0, L1, R2)
       const phaseOff = ((i + (side > 0 ? 1 : 0)) % 2 === 0) ? 0 : Math.PI;
-      const legPivot = createPivotGroup(`leechLeg_${side}_${i}`, side * 0.34, 0.32, zOff);
-      root.add(legPivot);
-      addJointBall(legPivot, 0.052, [0, 0, 0], root);
-      addPart(legPivot, createChamferedBoxGeometry(0.32, 0.075, 0.085, 0.012), mats.frameMat, root, {
-        pos: [side * 0.16, 0.06, 0], rot: [0, 0, side * 0.38], showContours,
+      const hipYawPivot = createPivotGroup(`leechHipYaw_${side}_${i}`, side * 0.34, 0.34, zOff);
+      hipYawPivot.rotation.y = baseYaw;
+      root.add(hipYawPivot);
+      addJointBall(hipYawPivot, 0.052, [0, 0, 0], root);
+
+      const legPivot = createPivotGroup(`leechLeg_${side}_${i}`, 0, 0, 0);
+      hipYawPivot.add(legPivot);
+      addPart(legPivot, createChamferedBoxGeometry(0.085, 0.075, leechThighLen, 0.012), mats.frameMat, root, {
+        pos: [0, 0, -leechThighLen * 0.5], showContours,
       });
-      const kneePivot = createPivotGroup(`leechKnee_${side}_${i}`, side * 0.30, 0.10, 0);
+
+      const kneePivot = createPivotGroup(`leechKnee_${side}_${i}`, 0, 0, -leechThighLen);
       legPivot.add(kneePivot);
       addJointBall(kneePivot, 0.045, [0, 0, 0], root);
-      addPart(kneePivot, new THREE.ConeGeometry(0.055, 0.42, 6), mats.armorMat, root, {
-        pos: [side * 0.02, -0.24, 0], rot: [Math.PI, 0, side * 0.16], outline: true, showContours,
+      addPart(kneePivot, new THREE.ConeGeometry(0.055, leechShinLen, 6), mats.armorMat, root, {
+        pos: [0, -leechShinLen * 0.5, 0], rot: [Math.PI, 0, 0], outline: true, showContours,
       });
+
       pivots.spiderLegPivots.push({
+        hipYawPivot,
         pivot: legPivot,
         kneePivot,
+        baseYaw,
+        thighLen: leechThighLen,
+        shinLen: leechShinLen,
         side,
         phaseOff,
         isSpiderLeg: true,
@@ -2147,36 +2207,58 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
   addPart(pivots.barrelPivot, new THREE.CylinderGeometry(0.20, 0.20, 0.14, 10), mats.frameMat, root, {
     pos: [0, 0, -1.54], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
   });
+  addHollowBarrelBore(pivots.barrelPivot, root, {
+    radius: 0.115,
+    depth: 0.45,
+    pos: [0, 0, -1.60],
+    radialSegments: 10,
+    name: 'tw_bore_heavy_mortar_walker',
+  });
   addMuzzleAnchor(pivots.barrelPivot, root, 0, 0, -1.61, 'muzzle_heavy_mortar_walker');
 
-  // 4 heavy spider anchor legs (mounted at 45° corners) with hip/knee armor & wide footpads
+  // 4 heavy articulated spider anchor legs (hip-yaw + thigh + knee + shin, staggered 4-beat 2-bone IK)
+  const walkerThighLen = 0.62;
+  const walkerShinLen = 0.88;
   const corners = [
-    [-1, -1, Math.PI * 0.25],
-    [1, -1, -Math.PI * 0.25],
-    [-1, 1, Math.PI * 0.75],
-    [1, 1, -Math.PI * 0.75],
+    [-1, -1, Math.PI * 0.25, 0],
+    [1, -1, -Math.PI * 0.25, Math.PI],
+    [-1, 1, Math.PI * 0.75, Math.PI * 0.5],
+    [1, 1, -Math.PI * 0.75, Math.PI * 1.5],
   ];
   for (let i = 0; i < corners.length; i += 1) {
-    const [sx, sz, angleY] = corners[i];
-    const legPivot = createPivotGroup(`walkerLeg_${i}`, sx * 0.62, 0.82, sz * 0.62);
-    legPivot.rotation.y = angleY;
-    root.add(legPivot);
-    addJointCylinder(legPivot, 0.11, 0.26, [0, 0, 0], root);
-    addPart(legPivot, createChamferedBoxGeometry(0.24, 0.22, 0.68, 0.025), mats.armorHighlightMat, root, {
-      pos: [0, 0.08, -0.30], rot: [0.32, 0, 0], outline: true, showContours,
+    const [sx, sz, angleY, phaseOff] = corners[i];
+    const hipYawPivot = createPivotGroup(`walkerHipYaw_${i}`, sx * 0.62, 0.82, sz * 0.62);
+    hipYawPivot.rotation.y = angleY;
+    root.add(hipYawPivot);
+    addJointCylinder(hipYawPivot, 0.11, 0.26, [0, 0, 0], root);
+
+    const legPivot = createPivotGroup(`walkerLeg_${i}`, 0, 0, 0);
+    hipYawPivot.add(legPivot);
+    addPart(legPivot, createChamferedBoxGeometry(0.24, 0.22, walkerThighLen + 0.06, 0.025), mats.armorHighlightMat, root, {
+      pos: [0, 0, -walkerThighLen * 0.5], outline: true, showContours,
     });
-    const kneePivot = createPivotGroup(`walkerKnee_${i}`, 0, 0.04, -0.58);
+
+    const kneePivot = createPivotGroup(`walkerKnee_${i}`, 0, 0, -walkerThighLen);
     legPivot.add(kneePivot);
     addJointCylinder(kneePivot, 0.095, 0.24, [0, 0, 0], root);
-    addPart(kneePivot, createChamferedBoxGeometry(0.21, 0.90, 0.23, 0.025), mats.armorMat, root, {
-      pos: [0, -0.40, -0.04], rot: [-0.20, 0, 0], outline: true, showContours,
+    addPart(kneePivot, createChamferedBoxGeometry(0.21, walkerShinLen, 0.23, 0.025), mats.armorMat, root, {
+      pos: [0, -walkerShinLen * 0.5, 0], outline: true, showContours,
     });
     // Heavy anchor spade foot + front toe claw
     addPart(kneePivot, createChamferedBoxGeometry(0.34, 0.14, 0.40, 0.02), mats.frameMat, root, {
-      pos: [0, -0.84, -0.14], outline: true, showContours,
+      pos: [0, -walkerShinLen, -0.10], outline: true, showContours,
     });
-    const phaseOff = (i === 0 || i === 3) ? 0 : Math.PI;
-    pivots.spiderLegPivots.push({ pivot: legPivot, kneePivot, side: sx, phaseOff, isWalkerAnchor: true });
+    pivots.spiderLegPivots.push({
+      hipYawPivot,
+      pivot: legPivot,
+      kneePivot,
+      baseYaw: angleY,
+      thighLen: walkerThighLen,
+      shinLen: walkerShinLen,
+      side: sx,
+      phaseOff,
+      isWalkerAnchor: true,
+    });
   }
 
   return root;
@@ -2254,6 +2336,13 @@ function buildLightApcUnit(mats, showContours) {
   });
   addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.10, 0.10, 0.14, 0.012), mats.frameMat, root, {
     pos: [0, 0, -1.32], contour: false,
+  });
+  addHollowBarrelBore(pivots.barrelPivot, root, {
+    radius: 0.036,
+    depth: 0.38,
+    pos: [0, 0, -1.39],
+    radialSegments: 8,
+    name: 'tw_bore_light_apc',
   });
   addMuzzleAnchor(pivots.barrelPivot, root, 0, 0, -1.39, 'muzzle_light_apc');
 
@@ -2394,6 +2483,13 @@ function buildSiegeTankUnit(mats, showContours) {
     });
     addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.20, 0.18, 0.28, 0.02), mats.weaponMat, root, {
       pos: [side * 0.14, 0, -2.08], outline: true, showContours,
+    });
+    addHollowBarrelBore(pivots.barrelPivot, root, {
+      radius: 0.060,
+      depth: 0.48,
+      pos: [side * 0.14, 0, -2.22],
+      radialSegments: 10,
+      name: `tw_bore_siege_tank_${side > 0 ? 'R' : 'L'}`,
     });
     addMuzzleAnchor(pivots.barrelPivot, root, side * 0.14, 0, -2.22, `muzzle_siege_tank_${side > 0 ? 'R' : 'L'}`);
   }
@@ -2698,21 +2794,29 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     for (const leg of pivots.spiderLegPivots) {
       const phi = anim.walkPhase + leg.phaseOff;
       if (leg.isWalkerAnchor) {
-        if (isDeployed || (movingFactor === 0 && !isTurning)) {
-          leg.pivot.rotation.x = -0.34;
-          if (leg.kneePivot) leg.kneePivot.rotation.x = 0.28;
-        } else {
-          const lift = Math.max(0, Math.cos(phi)) * 0.26 * activeGaitFactor;
-          leg.pivot.rotation.x = -0.34 + Math.sin(phi) * 0.28 * activeGaitFactor + lift * 0.4;
-          if (leg.kneePivot) leg.kneePivot.rotation.x = 0.28 - lift * 0.7;
+        const totalL = (leg.thighLen ?? 0.62) + (leg.shinLen ?? 0.88);
+        const isStatic = isDeployed || (movingFactor === 0 && !isTurning);
+        const stanceH = isDeployed ? 0.52 : 0.82;
+        const footZ = -0.68 - (isStatic ? 0 : Math.sin(phi) * 0.24 * activeGaitFactor);
+        const lift = isStatic ? 0 : Math.max(0, Math.cos(phi)) * (0.20 * totalL) * activeGaitFactor;
+        const footY = -stanceH + lift;
+        const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen ?? 0.62, leg.shinLen ?? 0.88, footZ, footY, 1);
+        leg.pivot.rotation.x = thighRotX;
+        if (leg.kneePivot) leg.kneePivot.rotation.x = kneeRotX;
+        if (leg.hipYawPivot && typeof leg.baseYaw === 'number') {
+          leg.hipYawPivot.rotation.y = leg.baseYaw + (isStatic ? 0 : Math.sin(phi) * 0.14 * activeGaitFactor);
         }
       } else if (leg.isSpiderLeg) {
-        // 6-legged alternating tripod gait: swing in X, lift in Z during recovery
-        const lift = Math.max(0, Math.cos(phi)) * 0.34 * movingFactor;
-        leg.pivot.rotation.x = Math.sin(phi) * 0.38 * movingFactor;
-        leg.pivot.rotation.z = leg.side * lift;
-        if (leg.kneePivot) {
-          leg.kneePivot.rotation.z = -leg.side * lift * 0.85;
+        // 6-legged alternating tripod gait with hip-yaw + 2-bone IK
+        const totalL = (leg.thighLen ?? 0.34) + (leg.shinLen ?? 0.44);
+        const footZ = -0.44 - Math.sin(phi) * 0.08 * movingFactor;
+        const lift = Math.max(0, Math.cos(phi)) * (0.26 * totalL) * movingFactor;
+        const footY = -0.34 + lift;
+        const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen ?? 0.34, leg.shinLen ?? 0.44, footZ, footY, 1);
+        leg.pivot.rotation.x = thighRotX;
+        if (leg.kneePivot) leg.kneePivot.rotation.x = kneeRotX;
+        if (leg.hipYawPivot && typeof leg.baseYaw === 'number') {
+          leg.hipYawPivot.rotation.y = leg.baseYaw + Math.sin(phi) * 0.28 * movingFactor;
         }
       } else if (leg.thighLen && leg.kneePivot) {
         // Mine Dog: 4-legged diagonal cross-gait with 2-Bone IK (front knees forward, rear knees backward)
@@ -2849,7 +2953,7 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   // Mine dog dorsal mine cylinders (visible count == remainingMines) + blinking LEDs
   if (pivots.mineCylinders.length > 0) {
     const rem = typeof unitState.remainingMines === 'number' ? unitState.remainingMines : 3;
-    const blinkOn = Math.floor(anim.time * 4) % 2 === 0;
+    const blinkOn = Math.floor(anim.time * (EPILEPSY_SAFETY_CONFIG.maxLedBlinkHz * 2)) % 2 === 0;
     for (let i = 0; i < pivots.mineCylinders.length; i += 1) {
       const m = pivots.mineCylinders[i];
       m.visible = i < rem;

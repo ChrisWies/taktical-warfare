@@ -1,9 +1,9 @@
-# BUILD_STATUS.md — TACTICAL WARFARE (IST: `v1.7-phase3` — Phase 3 DONE)
+# BUILD_STATUS.md — TACTICAL WARFARE (IST: `v1.7-phase4` — Phase 0–4 DONE)
 
-- **Code-Stand**: `v1.7-phase3` (`package.json`: `1.4.0` — `54` JS-Dateien in `src/`).
-- **Spec-Stand**: **Phase 0–3 abgeschlossen** (`c8cf593`, `934b726`, `a2cfa6c`, Phase 3) — `12` konsolidierte Modul-Specs in `docs/specs/`, plus `ROADMAP_PROGRESS.md` & `CHANGELOG.md`.
-- **Nächste Phase**: **Phase 4** (`Spinnenbein-IK, Live-Fadenkreuz, Kampf-Feedback, Schrift/Galerie/Audio-Keys & Mörser-Granaten`, empfohlen: Standard / Flash) — siehe `docs/ROADMAP_PROGRESS.md`.
-- **Test-Suiten (`tests/` = 23 Dateien)**: **`99/99 PASS, 0 fail`** (`node --test`), **`0` `Math.random()` in `src/gameplay/`**.
+- **Code-Stand**: `v1.7-phase4` (`package.json`: `1.4.0` — `54` JS-Dateien in `src/`, konsolidiert aus `TACTICAL_WARFARE_v1.7-phase3.zip` + Phase 4 + Juggernaut-/AWACS-/Aegis-KI-Fix).
+- **Spec-Stand**: **Phase 0–4 abgeschlossen** — `12` konsolidierte Modul-Specs in `docs/specs/`, plus `ROADMAP_PROGRESS.md` & `CHANGELOG.md`.
+- **Nächste Phase**: **Phase 5** (`Pacing, TTK, Steuerung, Trefferzonen, KI-Polish & Formationen`, empfohlen: Standard / Flash) — siehe `docs/ROADMAP_PROGRESS.md`.
+- **Test-Suiten (`tests/` = 24 Dateien)**: **`103/103 PASS, 0 fail`** (`node --test`), `vite build`: **OK**.
 - **Contract**: Alle Laufzeitmodule (inkl. `src/core/rng.js`) exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
 
 ## Aktive Feature-Flags & technische Schulden (Ehrlichkeits-Check)

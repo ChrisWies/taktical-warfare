@@ -40,9 +40,9 @@
   - Scrollbare Stats-Konsole & `F2` DevMode.
   - Radar-Winkel-Fix: `atan2(-Math.cos(rawYaw), -Math.sin(rawYaw))` + Drohnen-Symbol & Kegel.
 - **`[PLANNED P2]` #2 Hex-Radar & Zentrierung**: Bei Hex-Arenen sechseckige Radar-Maske + Rahmen statt rund; Spieler/Drohne immer mittig (scrollender Viewport mit sichtbaren Arenagrenzen).
-- **`[PLANNED P4]` #16 Live-Ziel-Fadenkreuz & `B1–B5` Tokens**:
-  - Crosshair-Klassen: `.is-target-in-range` (rot, Puls `<=1 Hz`), `.is-target-out-of-range` (gelb/orange `#FFC400` + kompakte Meter-Anzeige).
-  - Hit-Marker (`Rot=Hit`, `Gelb=>maxRange`, `Blau=Schild`, `Gold=Krit`, `Weiß=Miss`), Schaden-Vignette (`<=0.10s`!), Richtungs-Indikator, Low-HP-Rand (`<30%`), Low-Ammo-Hinweis (`<25%`).
+- **`[IMPLEMENTED P4]` #16 Live-Ziel-Fadenkreuz & `B1–B5` Tokens**:
+  - Crosshair-Klassen: `.is-target-in-range` (rot, Puls `<=1 Hz`), `.is-target-out-of-range` (gelb/orange `#FFC400` + `#tw-crosshair-range` Meter-Anzeige).
+  - Hit-Marker (`Rot=Hit`, `Gelb=>maxRange`, `Blau=Schild`, `Gold=Krit`, `Weiß=Miss`), Schaden-Vignette (`<=0.10s`!), Richtungs-Indikator (`#tw-damage-dir`), Low-HP-Rand (`#tw-low-hp-border`, `<30%`), Low-Ammo-Hinweis (`.is-low-ammo`, `<25%`).
 - **`[PLANNED P5]` Kontext-Radial-/Ping-Wheel** (Kritik #11).
 - **`[PLANNED P7]` Bot-Upgrade-UI (`J6`)**: Werkstatt-/Editor-Panel mit Attribut-Stufen `Lv 1–5`, Live-Vorschau, Cap-Anzeige & Respec-Button.
 

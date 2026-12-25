@@ -241,6 +241,33 @@ export function createCombatHud() {
       els.envEditBanner = banner;
     }
 
+    // 2b. Phase 4 live crosshair range label (#16), damage direction arc & low-HP border (B1-B5)
+    if (!q('tw-crosshair-range')) {
+      const rangeTag = document.createElement('div');
+      rangeTag.id = 'tw-crosshair-range';
+      rangeTag.className = 'tw-crosshair-range';
+      rangeTag.hidden = true;
+      rootEl.appendChild(rangeTag);
+      els.crosshairRange = rangeTag;
+    }
+    if (!q('tw-damage-dir')) {
+      const dirEl = document.createElement('div');
+      dirEl.id = 'tw-damage-dir';
+      dirEl.className = 'tw-damage-dir';
+      dirEl.hidden = true;
+      dirEl.innerHTML = '<div class="tw-damage-dir-arc"></div>';
+      rootEl.appendChild(dirEl);
+      els.damageDir = dirEl;
+    }
+    if (!q('tw-low-hp-border')) {
+      const lowHpEl = document.createElement('div');
+      lowHpEl.id = 'tw-low-hp-border';
+      lowHpEl.className = 'tw-low-hp-border';
+      lowHpEl.hidden = true;
+      rootEl.appendChild(lowHpEl);
+      els.lowHpBorder = lowHpEl;
+    }
+
     // 3. Test-mode exclusive left & right collapsible Environment Control Sidebars
     if (!q('tw-env-left')) {
       const left = document.createElement('aside');
@@ -587,9 +614,40 @@ export function createCombatHud() {
       const bloom = isDrone ? 10 : Math.round((activeBot?.spreadBloom ?? 0) * 180 + 6);
       els.crosshair.style.setProperty('--spread', `${bloom}px`);
       els.crosshair.classList.toggle('is-drone', isDrone);
+      const tgtState = !isDrone ? (feedback.crosshairTarget?.state ?? 'none') : 'none';
+      els.crosshair.classList.toggle('is-target-in-range', tgtState === 'in_range');
+      els.crosshair.classList.toggle('is-target-out-of-range', tgtState === 'out_of_range');
+    }
+    if (els.crosshairRange) {
+      const tgt = !isDrone && !isScoped ? feedback.crosshairTarget : null;
+      if (tgt && tgt.state === 'out_of_range') {
+        els.crosshairRange.hidden = false;
+        els.crosshairRange.textContent = `AUSSER REICHWEITE · ${Math.round(tgt.distanceM ?? 0)}m`;
+      } else {
+        els.crosshairRange.hidden = true;
+      }
     }
     if (els.hitMarker) {
+      const hmKind = feedback.hitMarkerKind ?? 'hit';
       els.hitMarker.style.opacity = !isDrone && feedback.hitMarkerActive ? '1' : '0';
+      els.hitMarker.classList.toggle('is-hit', hmKind === 'hit');
+      els.hitMarker.classList.toggle('is-out-of-range', hmKind === 'out_of_range');
+      els.hitMarker.classList.toggle('is-shield', hmKind === 'shield');
+      els.hitMarker.classList.toggle('is-crit', hmKind === 'crit');
+      els.hitMarker.classList.toggle('is-miss', hmKind === 'miss');
+    }
+    if (els.damageDir) {
+      const dirRatio = Number(feedback.damageDirRatio ?? 0);
+      if (!isDrone && dirRatio > 0.02) {
+        els.damageDir.hidden = false;
+        els.damageDir.style.opacity = dirRatio.toFixed(2);
+        els.damageDir.style.transform = `translate(-50%, -50%) rotate(${Number(feedback.damageDirAngleDeg ?? 0).toFixed(1)}deg)`;
+      } else {
+        els.damageDir.hidden = true;
+      }
+    }
+    if (els.lowHpBorder) {
+      els.lowHpBorder.hidden = isDrone || !feedback.lowHp;
     }
 
     if (els.pointerHint) {
@@ -720,6 +778,9 @@ export function createCombatHud() {
       if (els.weaponFallback) {
         els.weaponFallback.hidden = !activeBot?.usingEmergencyPistol;
       }
+      const isLowAmmo = Boolean(feedback.lowAmmo) && !activeBot?.usingEmergencyPistol;
+      els.weaponAmmo?.classList.toggle('is-low-ammo', isLowAmmo);
+      els.ammoBar?.classList.toggle('is-low-ammo', isLowAmmo);
     }
 
     // Contextual Pedestal Hint (< 2.5m)

@@ -44,8 +44,8 @@ test('SOT catalog counts match 01_SPEC_BALANCE_DATA.md exactly', () => {
   assert.equal(COMMANDER_RANKS_TABLE.length, 10);
   assert.equal(TROPHY_CABINET_MILESTONES.length, 12);
   assert.equal(Object.keys(COLORBLIND_PALETTES).length, 4);
-  assert.equal(AUDIO_KEYS.length, 120);
-  assert.equal(new Set(AUDIO_KEYS).size, 120);
+  assert.equal(AUDIO_KEYS.length, 129);
+  assert.equal(new Set(AUDIO_KEYS).size, 129);
   for (const k of ['bot_explode', 'cmd_wait', 'cmd_follow', 'cmd_guard', 'cmd_flank', 'cmd_retreat']) {
     assert.ok(AUDIO_REGISTRY[k], `Missing unified v1.5 audio key ${k}`);
     assert.ok(AUDIO_REGISTRY[k].channel && AUDIO_REGISTRY[k].synth, `Invalid entry for ${k}`);
@@ -108,7 +108,7 @@ test('Power-Score formula and brackets calculate accurately', () => {
   assert.equal(getPowerBracket(3000), 'HEAVY');
 });
 
-test('Audio engine covers 120 synth fallbacks, leading silence trim, MG cap=4, and threat decay', () => {
+test('Audio engine covers 129 synth fallbacks, leading silence trim, MG cap=4, and threat decay', () => {
   const engine = createAudioEngine();
   engine.init();
 

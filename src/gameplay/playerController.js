@@ -6,7 +6,7 @@
  * T Top-Down snippet (16m), E 2.0s Pedestal channel, 0.52s Hit-Flash, Dev-Cheats (Ctrl+Alt+C/X).
  */
 
-import { CHASSIS_STATS, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.js';
+import { CHASSIS_STATS, COMBAT_FEEDBACK_CONFIG, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.js';
 import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { keybindManager as defaultKeybindManager } from '../core/keybindManager.js';
@@ -143,6 +143,10 @@ export function createPlayerController({
   // Timers & feedback
   let hitFlashTimer = 0;
   let hitMarkerTimer = 0;
+  let hitMarkerKind = 'hit';
+  let damageDirTimer = 0;
+  let damageDirAngleRad = 0;
+  let crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
   let interactTimer = 0;
   let footstepTimer = 0;
   let interactTarget = null;
@@ -821,10 +825,80 @@ export function createPlayerController({
     }, arena);
     hitFlashTimer = 0;
     hitMarkerTimer = 0;
+    hitMarkerKind = 'hit';
+    damageDirTimer = 0;
+    damageDirAngleRad = 0;
+    crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
     interactTimer = 0;
     pedestalCompleted = false;
     if (ctx.bindDomListeners !== false) bindListeners();
     return api;
+  }
+
+  function hasSimpleVoxelLos(from, to) {
+    if (!arena?.grid) return true;
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.2) return true;
+    const steps = Math.max(2, Math.ceil(dist * 2));
+    for (let i = 1; i < steps; i += 1) {
+      const t = i / steps;
+      const gx = Math.floor(from.x + dx * t);
+      const gz = Math.floor(from.z + dz * t);
+      if (gz < 0 || gz >= arena.height || gx < 0 || gx >= arena.width) return false;
+      const tile = arena.grid[gz]?.[gx];
+      if (TILE_PROPERTIES[tile]?.blocksLOS) return false;
+    }
+    return true;
+  }
+
+  function computeCrosshairTarget(activeBot, eyeOrigin, aimDir, activeWpn, allBots) {
+    if (!activeBot || !activeWpn || !allBots?.length) {
+      return { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
+    }
+    const maxRangeM = activeWpn.maxRange ?? activeWpn.optimalRange ?? activeWpn.range ?? 40;
+    const scanLimit = Math.max(maxRangeM + 40, 80);
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < allBots.length; i += 1) {
+      const t = allBots[i];
+      if (!t || t.hp <= 0 || t.id === activeBot.id || t.team === activeBot.team) continue;
+      if (t.cloaked) continue;
+      const tx = t.x;
+      const tz = t.z;
+      const baseR = t.radius ?? CHASSIS_STATS[t.chassisId]?.radius ?? 0.5;
+      const bodyH = t.isDrone ? 0.65 : Math.max(1.55, baseR * 2.2);
+      const yMin = (t.y ?? 0) + (t.isDrone ? -0.35 : 0.1);
+      const yMax = (t.y ?? 0) + bodyH;
+      const tCenterY = (yMin + yMax) * 0.5;
+      const vx = tx - eyeOrigin.x;
+      const vy = tCenterY - eyeOrigin.y;
+      const vz = tz - eyeOrigin.z;
+      const proj = vx * aimDir.x + vy * aimDir.y + vz * aimDir.z;
+      if (proj <= 0.4 || proj > scanLimit || proj >= bestDist) continue;
+      const rayY = eyeOrigin.y + aimDir.y * proj;
+      const clampedY = Math.max(yMin, Math.min(yMax, rayY));
+      const px = (eyeOrigin.x + aimDir.x * proj) - tx;
+      const py = rayY - clampedY;
+      const pz = (eyeOrigin.z + aimDir.z * proj) - tz;
+      const perp = Math.hypot(px, py, pz);
+      const hitR = Math.max(0.65, baseR * 1.25);
+      if (perp > hitR) continue;
+      const losOk = weapons?.hasLineOfSight
+        ? weapons.hasLineOfSight(eyeOrigin, { x: tx, y: clampedY, z: tz })
+        : hasSimpleVoxelLos(eyeOrigin, { x: tx, y: clampedY, z: tz });
+      if (!losOk) continue;
+      bestDist = proj;
+      best = t;
+    }
+    if (!best) return { state: 'none', distanceM: 0, maxRangeM, targetId: null };
+    return {
+      state: bestDist <= maxRangeM ? 'in_range' : 'out_of_range',
+      distanceM: Number(bestDist.toFixed(1)),
+      maxRangeM,
+      targetId: best.id,
+    };
   }
 
   function update(dt = 0, ctx = {}) {
@@ -837,6 +911,7 @@ export function createPlayerController({
 
     if (hitFlashTimer > 0) hitFlashTimer = Math.max(0, hitFlashTimer - dt);
     if (hitMarkerTimer > 0) hitMarkerTimer = Math.max(0, hitMarkerTimer - dt);
+    if (damageDirTimer > 0) damageDirTimer = Math.max(0, damageDirTimer - dt);
     if (testWeaponToastTimer > 0) {
       testWeaponToastTimer = Math.max(0, testWeaponToastTimer - dt);
       if (testWeaponToastTimer === 0) testWeaponToast = '';
@@ -846,6 +921,7 @@ export function createPlayerController({
     const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed);
 
     if (droneMode) {
+      crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
       worldRenderer?.setRicochetPreview?.([]);
       worldRenderer?.clearMortarPreview?.();
       mortarCharging = false;
@@ -1073,6 +1149,8 @@ export function createPlayerController({
       worldRenderer?.getBotMuzzleOrigin?.(bot, { advance }) ?? computeBotMuzzleOrigin(bot)
     );
 
+    crosshairTarget = computeCrosshairTarget(bot, eyeOrigin, aimDir, activeWpn, allBots);
+
     // Mortar: hold LMB to preview 3D parabola + distance-dependent scatter ring; release LMB to fire
     if (isMortarWpn && canFire) {
       const maxR = activeWpn.maxRange ?? activeWpn.optimalRange ?? 35;
@@ -1097,14 +1175,29 @@ export function createPlayerController({
           rangeMeters,
           onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
           onBotDamaged: (hitBot, dmg) => {
-            if (hitBot.id === bot.id) notifyDamaged(dmg);
-            else hitMarkerTimer = 0.14;
+            if (hitBot.id === bot.id) notifyDamaged(dmg, fireOrigin);
+            else {
+              hitMarkerKind = 'hit';
+              hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+            }
           },
           onTileChanged: ctx.onTileChanged,
         });
         mortarRangeOffset = 0;
-        if (res.fired && res.hits?.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
-          hitMarkerTimer = 0.16;
+        if (res.fired) {
+          const botHit = res.hits?.find((h) => h.type === 'bot' || h.type === 'aegis_deflect');
+          if (botHit) {
+            hitMarkerKind = botHit.type === 'aegis_deflect' || botHit.shieldAbsorbed
+              ? 'shield'
+              : botHit.crit ? 'crit' : 'hit';
+            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+          } else if (crosshairTarget.state === 'out_of_range') {
+            hitMarkerKind = 'out_of_range';
+            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+          } else {
+            hitMarkerKind = 'miss';
+            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec * 0.65;
+          }
         }
       }
     } else {
@@ -1125,8 +1218,11 @@ export function createPlayerController({
           visualOrigin: topDownActive ? null : muzzleOrigin,
           onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
           onBotDamaged: (hitBot, dmg) => {
-            if (hitBot.id === bot.id) notifyDamaged(dmg);
-            else hitMarkerTimer = 0.14;
+            if (hitBot.id === bot.id) notifyDamaged(dmg, fireOrigin);
+            else {
+              hitMarkerKind = 'hit';
+              hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+            }
           },
           onTileChanged: ctx.onTileChanged,
         });
@@ -1135,8 +1231,18 @@ export function createPlayerController({
           if (wDef?.id === 'RAILGUN' || wDef?.id === 'SHOTGUN') {
             worldRenderer?.triggerScreenShake?.(wDef.id === 'RAILGUN' ? 0.12 : 0.08, 0.1);
           }
-          if (res.hits?.some((h) => h.type === 'bot' || h.type === 'aegis_deflect')) {
-            hitMarkerTimer = 0.16;
+          const botHit = res.hits?.find((h) => h.type === 'bot' || h.type === 'aegis_deflect');
+          if (botHit) {
+            hitMarkerKind = botHit.type === 'aegis_deflect' || botHit.shieldAbsorbed
+              ? 'shield'
+              : botHit.crit ? 'crit' : 'hit';
+            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+          } else if (crosshairTarget.state === 'out_of_range') {
+            hitMarkerKind = 'out_of_range';
+            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+          } else {
+            hitMarkerKind = 'miss';
+            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec * 0.65;
           }
         }
       }
@@ -1160,11 +1266,19 @@ export function createPlayerController({
     }
   }
 
-  function notifyDamaged(dmg = 1) {
+  function notifyDamaged(dmg = 1, attackerPos = null) {
     if (dmg <= 0) return;
-    hitFlashTimer = 0.52;
+    // Epilepsy safety cap: hit flash strictly <= 0.10s (B2 / EPILEPSY_SAFETY_CONFIG)
+    hitFlashTimer = Math.min(COMBAT_FEEDBACK_CONFIG.hitFlashDurationSec, 0.10);
+    const bot = getActiveBot();
+    if (bot && attackerPos && Number.isFinite(attackerPos.x) && Number.isFinite(attackerPos.z)) {
+      const worldAngle = Math.atan2(-(attackerPos.x - bot.x), -(attackerPos.z - bot.z));
+      damageDirAngleRad = worldAngle - yaw;
+      damageDirTimer = COMBAT_FEEDBACK_CONFIG.directionIndicatorSec;
+    }
     possession?.onActiveBotDamaged?.(localSlot, dmg);
-    worldRenderer?.triggerScreenShake?.(0.14, 0.16);
+    const shakeAmp = Math.min(COMBAT_FEEDBACK_CONFIG.screenShakeCap, 0.08 + dmg * 0.004);
+    worldRenderer?.triggerScreenShake?.(shakeAmp, 0.14);
     activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'player_hit' });
   }
 
@@ -1279,22 +1393,36 @@ export function createPlayerController({
     isPointerLocked: () => pointerLocked,
     isTopDownActive: () => topDownActive,
     getCheats: () => ({ ...cheats }),
-    getHudFeedback: () => ({
-      hitFlashRatio: Math.min(1, hitFlashTimer / 0.52),
-      hitMarkerActive: hitMarkerTimer > 0,
-      interactProgress: Math.min(1, interactTimer / 2.0),
-      interacting: interactTarget !== null,
-      pedestalCompleted,
-      pointerLocked,
-      topDownActive,
-      droneMode,
-      droneFrozen,
-      sniperScoped: sniperScopeActive,
-      testWeaponToast: testWeaponToastTimer > 0 ? testWeaponToast : '',
-      testAllWeapons: isTestAllWeaponsEnabled(),
-      droneAltitude: Number(dronePos.y.toFixed(1)),
-      droneMaxAltitude: DRONE_MAX_Y,
-    }),
+    getHudFeedback: () => {
+      const bot = getActiveBot();
+      const hpRatio = bot && bot.maxHp > 0 ? bot.hp / bot.maxHp : 1;
+      const wDef = bot?.activeWeaponId ? getWeapon(bot.activeWeaponId) : null;
+      const wState = bot?.weaponStates?.[bot?.activeWeaponId];
+      const hasFiniteMag = Boolean(wDef && !wDef.infiniteAmmo && Number.isFinite(wDef.magSize) && wDef.magSize > 0);
+      const ammoRatio = hasFiniteMag ? ((wState?.mag ?? wDef.magSize) / wDef.magSize) : 1;
+      return {
+        hitFlashRatio: Math.min(1, hitFlashTimer / Math.max(0.01, COMBAT_FEEDBACK_CONFIG.hitFlashDurationSec)),
+        hitMarkerActive: hitMarkerTimer > 0,
+        hitMarkerKind,
+        damageDirRatio: Math.min(1, damageDirTimer / Math.max(0.01, COMBAT_FEEDBACK_CONFIG.directionIndicatorSec)),
+        damageDirAngleDeg: Number(((damageDirAngleRad * 180) / Math.PI).toFixed(1)),
+        crosshairTarget: { ...crosshairTarget },
+        lowHp: Boolean(bot && !droneMode && bot.hp > 0 && hpRatio < COMBAT_FEEDBACK_CONFIG.lowHpThreshold),
+        lowAmmo: Boolean(bot && !droneMode && hasFiniteMag && ammoRatio < COMBAT_FEEDBACK_CONFIG.lowAmmoThreshold),
+        interactProgress: Math.min(1, interactTimer / 2.0),
+        interacting: interactTarget !== null,
+        pedestalCompleted,
+        pointerLocked,
+        topDownActive,
+        droneMode,
+        droneFrozen,
+        sniperScoped: sniperScopeActive,
+        testWeaponToast: testWeaponToastTimer > 0 ? testWeaponToast : '',
+        testAllWeapons: isTestAllWeaponsEnabled(),
+        droneAltitude: Number(dronePos.y.toFixed(1)),
+        droneMaxAltitude: DRONE_MAX_Y,
+      };
+    },
   };
   return api;
 }

@@ -209,7 +209,7 @@ test('fixedStep.js enforces FIXED_DT=1/60, caps at maxSubSteps=4, accumulates 14
   assert.equal(acc.getState().accumulator, 0);
 });
 
-test('balanceConfig.js 5-way split matches barrel exports, starter units include mortar, and audio unifies to 120 keys', () => {
+test('balanceConfig.js 5-way split matches barrel exports, starter units include mortar, and audio unifies to 129 keys', () => {
   const modules = [unitsConfig, chipsConfig, worldEnvConfig, metaConfig, uiAudioConfig];
   for (const mod of modules) {
     for (const [k, v] of Object.entries(mod)) {
@@ -224,11 +224,11 @@ test('balanceConfig.js 5-way split matches barrel exports, starter units include
     );
   }
   assert.equal(unitsConfig.STARTER_UNLOCKED_UNITS.length, 5);
-  assert.equal(uiAudioConfig.AUDIO_KEYS.length, 120);
+  assert.equal(uiAudioConfig.AUDIO_KEYS.length, 129);
 
   const engine = createAudioEngine();
   engine.init();
-  assert.equal(engine.getKeyCount(), 120);
+  assert.equal(engine.getKeyCount(), 129);
   engine.dispose();
 
   const audioEngineSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'audio', 'audioEngine.js'), 'utf8');

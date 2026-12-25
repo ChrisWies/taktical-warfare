@@ -10,8 +10,10 @@ import * as THREE from 'three';
 import {
   CHASSIS_STATS,
   COLORBLIND_PALETTES,
+  EPILEPSY_SAFETY_CONFIG,
   GRAPHICS_PRESETS,
   MORTAR_BALLISTICS_CONFIG,
+  MUZZLE_FLASH_CONFIG,
   PERF_CONFIG,
   USER_SETTINGS_DEFAULTS,
   WRECK_DECAY_CONFIG,
@@ -1155,8 +1157,15 @@ export function createWorldRenderer({
     }
   }
 
-  function spawnMuzzleFlash(pos, dirOrYaw = 0, color = '#ffaa22', duration = 0.05, scale = 1.0) {
+  function spawnMuzzleFlash(
+    pos,
+    dirOrYaw = 0,
+    color = '#ffaa22',
+    duration = MUZZLE_FLASH_CONFIG.defaultDurationSec,
+    scale = 1.0,
+  ) {
     if (!pos) return;
+    const clampedDuration = Math.max(0.01, Math.min(duration, MUZZLE_FLASH_CONFIG.epilepsyCapSec));
     let dx = 0;
     let dy = 0;
     let dz = -1;
@@ -1180,8 +1189,8 @@ export function createWorldRenderer({
       dy,
       dz,
       color,
-      ttl: duration,
-      maxTtl: Math.max(0.01, duration),
+      ttl: clampedDuration,
+      maxTtl: clampedDuration,
       scale,
     });
   }
@@ -1872,7 +1881,7 @@ export function createWorldRenderer({
     }
     for (const lp of lampPositions) {
       if (bIdx >= MAX_BEACON_INSTANCES) break;
-      const flicker = 0.78 + Math.sin(timeAccum * 13.0 + lp.x * 2.1) * 0.12;
+      const flicker = 0.78 + Math.sin(timeAccum * EPILEPSY_SAFETY_CONFIG.maxLampFlickerRadPerSec + lp.x * 2.1) * 0.12;
       _pos.set(lp.x, lp.y, lp.z);
       _quat.identity();
       _scale.set(0.6 * flicker, 0.08, 0.22);
@@ -1885,14 +1894,34 @@ export function createWorldRenderer({
     for (let i = 0; i < activeMortarProjectilesRef.length && bIdx < MAX_BEACON_INSTANCES; i += 1) {
       const mp = activeMortarProjectilesRef[i];
       if (!mp || !(mp.visibleArc ?? mp.weaponDef?.visibleArc)) continue;
+      const curVx = (mp.vx ?? 0) + (mp.windVx ?? 0);
+      const curVy = (mp.vy ?? 0) - (mp.gravity ?? MORTAR_BALLISTICS_CONFIG.gravity) * (mp.elapsed ?? 0);
+      const curVz = (mp.vz ?? 0) + (mp.windVz ?? 0);
       _pos.set(mp.x, mp.y, mp.z);
-      _quat.identity();
-      _scale.set(0.26, 0.26, 0.26);
+      _dir.set(curVx, curVy, curVz);
+      if (_dir.lengthSq() > 1e-6) {
+        _dir.normalize();
+      } else {
+        _dir.set(0, 1, 0);
+      }
+      _quat.setFromUnitVectors(_zAxis, _dir);
+      _rollQuat.setFromAxisAngle(_dir, (mp.elapsed ?? 0) * 14.0);
+      _quat.premultiply(_rollQuat);
+      _scale.set(0.24, 0.24, 0.62);
       _m4.compose(_pos, _quat, _scale);
       glowPool.beacons.setMatrixAt(bIdx, _m4);
       _color.set(mp.color ?? '#FF9100');
       glowPool.beacons.setColorAt(bIdx, _color);
       bIdx += 1;
+      // Compact trailing smoke puff along mortar shell path
+      if (((mp.elapsed ?? 0) * 60) % 2 < 1) {
+        spawnSmoke(
+          mp.x - _dir.x * 0.3,
+          mp.y - _dir.y * 0.3,
+          mp.z - _dir.z * 0.3,
+          { count: 1, ttl: 0.42, scale: 0.22, growScale: 0.48, color: '#6b7280', spread: 0.08 },
+        );
+      }
     }
     glowPool.beacons.count = bIdx;
     glowPool.beacons.instanceMatrix.needsUpdate = true;
@@ -2239,7 +2268,7 @@ export function createWorldRenderer({
         const remaining = Math.max(0, (mp.flightTime ?? 0) - (mp.elapsed ?? 0));
         const warnSec = mp.impactWarnSec ?? mp.weaponDef?.impactWarnSec ?? MORTAR_BALLISTICS_CONFIG.impactWarnSec;
         const inWarn = remaining <= warnSec;
-        const pulse = inWarn ? (0.78 + Math.sin(timeAccum * 18) * 0.22) : 1.0;
+        const pulse = inWarn ? (0.78 + Math.sin(timeAccum * EPILEPSY_SAFETY_CONFIG.maxLampFlickerRadPerSec) * 0.22) : 1.0;
         const r = Math.max(0.5, mp.splashRadius ?? 3.0) * pulse;
         _pos.set(mp.impactPos.x, (mp.impactPos.y ?? 0) + 0.07, mp.impactPos.z);
         _quat.identity();

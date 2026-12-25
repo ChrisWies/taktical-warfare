@@ -1170,7 +1170,7 @@ async function bootstrap() {
             const owner = bots.find((b) => b.id === ownerId) ?? null;
             weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, handleBotDeath);
             if (bot.id === possessionController.getActive(0)?.id) {
-              playerController.notifyDamaged(dmg);
+              playerController.notifyDamaged(dmg, owner ?? pos);
             }
           },
         });

@@ -47,9 +47,9 @@
 - **Unabhängige Turm-Rotation & Aim-Lock (`706b7c9`)**: `turretPivot.rotation.y = turretYaw - yaw` auf `awacs_rover`, `heavy_mortar_walker`, `light_apc`, `siege_tank` (Drehraten `1.35..2.2 rad/s`).
 - **Räder / Drohnen / Waffen**: `leftWheelPivots`/`rightWheelPivots`/`wheelPivots`; `rotorPivots` (`±24 rad/s`), Hover-Bob (`±0.12m`); `CARGO_DRONE` Fallschirm + `windVec`-Tilt; `AWACS` Radar (`2.4 rad/s`) + Sweep-Ring; `recoilOffset` Decay; `minigunBarrelPivot` (`28 rad/s`); `mole_sapper` `drillPivot` (`22/8 rad/s`, `y=-1.2m`); `engi` `welderTipPivot.glow`; `aegis` `110°`-Schild; `ghost` Tarnung (`opacity=0.25`, `invertedHulls` aus); `<30% HP` Stutter + Funken.
 - **`[PLANNED P3]` #10 Animation nur bei echter Bewegung**: Ketten, Räder & Beine animieren nur bei realer `actualSpeed = Δdist/dt > 0.08 m/s` bzw. realer `actualTurnVel = Δyaw/dt` (kein Laufen auf der Stelle gegen Wände/Bots!).
-- **`[PLANNED P4]` #5 Artikulierte Spinnenbeine (Beinanzahl UNVERÄNDERT!)**:
+- **`[IMPLEMENTED P4]` #5 Artikulierte Spinnenbeine (Beinanzahl UNVERÄNDERT!)**:
   - `mortar` bleibt **2-beinig** (explizite User-Entscheidung!).
-  - **`heavy_mortar_walker` (4 Beine)** & **`leech` (6 Beine)**: Upgrade auf echte Mehr-Gelenk-2-Bone-IK (Hüft-Yaw + Oberschenkel + Knie) mit gestaffeltem Einzelbein-Gangzyklus (4-Takt bzw. 6-Bein-Alternierend).
+  - **`heavy_mortar_walker` (4 Beine)** & **`leech` (6 Beine)**: Upgrade auf echte Mehr-Gelenk-2-Bone-IK (`hipYawPivot` + Oberschenkel + Knie + Schienbein) mit gestaffeltem Einzelbein-Gangzyklus (4-Takt bzw. 6-Bein-Alternierend).
 
 ## 4. MASTER 3D UNIT BLUEPRINT MATRIX (`17` CHASSIS + `CARGO_DRONE`, `[IMPLEMENTED v1.6]`)
 | ID | Klasse | Maße (`r`/Hover) | Primäre Baugruppen | Pivots / Spezial-VFX |

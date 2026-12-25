@@ -743,7 +743,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     if (isFallback || !state || def?.infiniteAmmo || !Number.isFinite(def.magSize) || reloadSec <= 0) return false;
     if (state.reloadTimer > 0 || state.mag >= def.magSize || state.reserve <= 0) return false;
     state.reloadTimer = reloadSec;
-    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_switch' });
+    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_reload_start' });
     return true;
   }
 
@@ -1435,6 +1435,9 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
             const take = Math.min(need, st.reserve);
             st.mag += take;
             st.reserve -= take;
+          }
+          if (bot.isPlayerControlled) {
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_reload_done' });
           }
         }
       }

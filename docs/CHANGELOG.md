@@ -2,6 +2,27 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.7-phase4 — Konsolidiert (Phase 0–4) + Juggernaut/Radar-KI-Fix] — 2026-12-25
+### Added
+- **#5 Artikulierte Mehr-Gelenk-2-Bone-IK**: `heavy_mortar_walker` (4 Beine, 4-Takt-Gang) & `leech` (6 Beine, Tripod-Gang) mit `hipYawPivot`, `thighLen`, `kneePivot` & `shinLen` über `solve2BoneIK` (`mortar` bleibt **2-beinig**).
+- **A7 Hohles Panzerrohr (`BackSide`)**: `addHollowBarrelBore` für `siege_tank` (2x), `light_apc` (1x), `heavy_mortar_walker` (1x).
+- **A6 & Epilepsie-Schutz**: `EPILEPSY_SAFETY_CONFIG`, `MUZZLE_FLASH_CONFIG` (`default 0.06s`, `max 0.08s`, `cap 0.10s`) und `COMBAT_FEEDBACK_CONFIG` in `src/config/uiAudioConfig.js` (via `balanceConfig.js` re-exportiert).
+- **#16 Live-Ziel-Fadenkreuz & `B1–B5` Kampf-Feedback**: Vertikale Zylinder-Hitbox + LOS in `playerController.js`, `.is-target-in-range` (rot `<=1Hz`), `.is-target-out-of-range` (gelb/orange + `#tw-crosshair-range`), Hit-Marker-Farben (`hit`/`out_of_range`/`shield`/`crit`/`miss`), Richtungs-Indikator (`#tw-damage-dir`), Low-HP (`<30%`), Low-Ammo (`<25%`).
+- **9 neue Audio-Keys (`120 -> 129`)**: `menu_main`, `menu_workshop`, `menu_chip_editor`, `menu_gallery`, `menu_codex`, `menu_settings`, `weapon_reload_start`, `weapon_reload_done`, `weapon_ready`.
+- `tests/phase4VisualFeedback.test.js` (4/4 PASS).
+
+### Changed
+- **Live-Galerie (`unitGalleryModal.js`)**: Kompaktes 2-Reihen-Grid (`repeat(9, minmax(0, 1fr))`) ohne Scrollen, ohne Podest, Drohnen sauber zentriert ohne Lichtkegel.
+- **Typografie (`theme.css`)**: Fette, technisch/futuristische Großbuchstaben-Labels (`font-weight: 700`, `letter-spacing: 0.06em`, `text-transform: uppercase`).
+- **Mörser-Granaten (`worldRenderer.js`)**: Drehende 3D-Granaten entlang des Geschwindigkeitsvektors mit kompakter Rauchspur; Warnring-Puls auf `<= 1 Hz` gedeckelt.
+- **Epilepsie-Caps**: Hit-Flash `<= 0.10s`, Deckenlampen `<= 1 Hz` (`4.0 rad/s`), `mine_dog`-LEDs `<= 1 Hz`.
+
+### Fixed
+- **Juggernaut- & Radar-Bot-KI (`chipsConfig.js`)**: `juggernaut` zieht sich nicht mehr ab `40% HP` in die Home-Zone zurück (neu: `18%`), und Prio 3 `A_FIRE` nutzt `S_THREAT` statt `S_COVER`. `awacs_rover` (Radar-Bot) flieht nicht mehr bei jedem Gegner in `12m` und markiert Gegner jetzt aktiv per `F_MARK` (`S_RADAR`, ohne invertiertes `C_NO_ENEMY`). `aegis` `A_FIRE` ebenfalls von `S_COVER` auf `S_THREAT` korrigiert.
+- **Konsolidierung Phase 1–3**: `TACTICAL_WARFARE_v1.7-phase3.zip` vollständig wiederhergestellt und auf `origin/main` konsolidiert (`81735d7` + Phase 4).
+
+---
+
 ## [1.7.0-p3 — Phase 3: Bewegung, Kollision, Drohnen-Absturz & KI-Fix-Welle B] — 2026-12-25
 ### Fixed
 - **#4 Fahrzeuge drehen erst vor Fahrt**: `siege_tank`, `light_apc`, `awacs_rover`, `heavy_mortar_walker` drehen in `src/gameplay/possession.js` zuerst auf `moveYaw` und fahren erst ab `|Δyaw| <= 18°` vorwärts.

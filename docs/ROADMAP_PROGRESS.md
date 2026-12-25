@@ -21,8 +21,8 @@ Bevor eine Phase von `NEXT` auf `DONE` gestellt wird:
 | **Phase 1** | Determinismus (`rng.js`, `FIXED_DT=1/60`), `balanceConfig.js` 5er-Split, Audio-`120`, Worker-Parität + `mapRevision`, `testerMode`-Gate | **`DONE`** | **Pro / High Reasoning** | `00`, `01C`, `04` | `7e17dc4` |
 | **Phase 2** | Bugfix-Welle A: Hex Testmodus (#1), Hex-Radar zentriert (#2), Pause-Klick Jump (#3), Boden-Decals (#6), Rauch-Decay (#9), Explosions-Skalierung (#14), `TILE.WALL`-Decal vs. `CORE_WALL`-Ricochet (#15) + Audio-Einzelmelodie/F11, `200×200`-Cap, Re-Entry, `interceptor_drone`-Flughöhe, `endless_survival`-Wellen | **`DONE`** | Standard / Flash | `02`, `05` | *(dieser Commit)* |
 | **Phase 3** | Bewegung & KI-Fix-Welle B: Fahrzeuge drehen erst (#4), Bot-Stau (#7), Drohnen-Absturz + AoE (#8), Bewegung nur bei echtem Delta (#10), echter Kollisionsradius (#11), Mörser-Distanzband (#12), Home-Aufladen bricht bei Beschuss ab (#13), `possession.js` ↔ `botManager.js` Entflechtung + Standard-Chips in Prioritätsfeldern, Panzer/Mörser meiden Häuser | **`DONE`** | **Pro / High Reasoning** | `03`, `04` | *(dieser Commit)* |
-| **Phase 4** | Bestehende Spinnenbein-IK (#5: `heavy_mortar_walker`, `leech` — `mortar` bleibt 2-beinig!), Live-Ziel-Fadenkreuz (#16), Kampf-Feedback (`B1–B5`), `A6` `MUZZLE_FLASH_CONFIG`, `A7` hohles Panzerrohr, Epilepsie-Cap (`<=0.10s` / `<=1Hz`) + Schrift fett/futuristisch/Caps, Live-Galerie 17 Kacheln ohne Podest/Drohne zentriert/Detailinfos, Menü- & Nachlade-Audio-Keys, Mörser-Granaten mit Rauchspur | **`NEXT`** | Standard / Flash | `07`, `08` | — |
-| **Phase 5** | Pacing/TTK (+40–60% HP), Uplink-CD (6–8s), `TAB` **`0.20x` Zeitlupe**, `FREE_LOOK` (`AltLeft`), Kontext-Radial/Ping, `G8` Go-Code vs. Persistenz, `HITZONE_CONFIG` aktivieren (ohne `E4`), `battleScars`, `RANGE_KEEPING_BASE` + `K4` + Formationen (`F+1..4` Halbrund/Kreis, Toggle, Formations-Radar-Kreis) | `PENDING` | Standard / Flash | `01A`, `03` | — |
+| **Phase 4** | Bestehende Spinnenbein-IK (#5: `heavy_mortar_walker`, `leech` — `mortar` bleibt 2-beinig!), Live-Ziel-Fadenkreuz (#16), Kampf-Feedback (`B1–B5`), `A6` `MUZZLE_FLASH_CONFIG`, `A7` hohles Panzerrohr, Epilepsie-Cap (`<=0.10s` / `<=1Hz`) + Schrift fett/futuristisch/Caps, Live-Galerie 17 Kacheln ohne Podest/Drohne zentriert/Detailinfos, Menü- & Nachlade-Audio-Keys, Mörser-Granaten mit Rauchspur | **`DONE`** | Standard / Flash | `07`, `08` | *(dieser Commit)* |
+| **Phase 5** | Pacing/TTK (+40–60% HP), Uplink-CD (6–8s), `TAB` **`0.20x` Zeitlupe**, `FREE_LOOK` (`AltLeft`), Kontext-Radial/Ping, `G8` Go-Code vs. Persistenz, `HITZONE_CONFIG` aktivieren (ohne `E4`), `battleScars`, `RANGE_KEEPING_BASE` + `K4` + Formationen (`F+1..4` Halbrund/Kreis, Toggle, Formations-Radar-Kreis) | **`NEXT`** | Standard / Flash | `01A`, `03` | — |
 | **Phase 7** *(aktiv nach P5!)* | Bot-Upgrades (`J1/J3–J8`, ohne `J2`, harte Caps: Speed `+15%`, HP `+25%`, Armor `-35%`, PS `+200`/Bot), Werkstatt-UI, Save-Migration (`botUpgrades`), 3-Säulen-Release-Fokus + Missionen `H1/H3/H5` + Option Bootcamp `20–30` ansteigende Level | `PENDING` | Standard / Flash | `01A`, `06` | — |
 | **Phase 6** | Zerstörbare Deckung (`F1–F7`, ohne `F8`), atomare `arenaGridMutation`, `4x4m` Spatial Hash Grid, A*-Heuristik, `replayRecorder` `Float32Array`-Ringbuffer | **`DEFERRED`** | Pro / High Reasoning | `02`, `04` | — |
 | **Phase 8** | WebRTC-Stern-Multiplayer (`1+5`, binäre Deltas, STUN/TURN, Client-Side Prediction, `H6` Koop-Boss), Editor-Baukasten (`I1–I5`), Kampffeld-Atmosphäre (`D1–D4`, `K2/K3/K5`) | **`DEFERRED`** | Pro / High (Net) · Flash (Editor/Deko) | `00`, `05`, `06` | — |
@@ -79,15 +79,15 @@ Bevor eine Phase von `NEXT` auf `DONE` gestellt wird:
 - [x] **Zusatz** `DEFAULT_CHIP_CONFIGS` standardmäßig sichtbar in die Bot-Prioritätsfelder im Chip-Editor übernehmen
 - [x] **Zusatz** Panzer, kleiner Tank & Mörser meiden Häuser/Innenräume (erhöhte BFS-Kosten -> fahren drumherum)
 
-### Phase 4 — Spinnenbein-IK, Live-Fadenkreuz & Kampf-Feedback (`NEXT` · Standard / Flash)
-- [ ] **#5** Artikulierte Mehr-Gelenk-2-Bone-IK für **bestehende** Spinnen-/Walker-Chassis (`heavy_mortar_walker` 4 Beine, `leech` 6 Beine); **`mortar` bleibt 2-beinig!**
-- [ ] **#16** Live-Ziel-Fadenkreuz: Rot (pulsierend `<=1Hz`) bei Gegner in LOS & `<= maxRange`; Gelb/Orange (`AUSSER REICHWEITE` + Distanz) bei `> maxRange`
-- [ ] `B1–B5` Kampf-Feedback (Hit-Marker-Farben, Spieler-Treffer-Flash `<=0.10s`, Shake, Richtungs-Indikator, Low-HP `<30%`, Low-Ammo `<25%`)
-- [ ] `A6` `MUZZLE_FLASH_CONFIG` (`<=0.08s`, Epilepsie-Cap `<=0.10s`), `A7` hohles Panzerrohr-Innenprofil (`BackSide`), Lampen-Flackern `<=1Hz`
-- [ ] **Zusatz** Schrift überall fett, technisch/futuristisch & Großbuchstaben wo sinnvoll (`theme.css`)
-- [ ] **Zusatz** Live-Galerie: `17` Kacheln in 2 Reihen ohne Scrollen, ohne Podest, Bots & Drohnen sauber zentriert (nicht auf Lichtkegel), vollständige Detailinfos links unten
-- [ ] **Zusatz** Sound-Keys pro Haupt-Untermenü (Untertabs behalten Hauptmelodie) + Nachlade-/Waffe-voll-geladen-Sound-Keys
-- [ ] **Zusatz** Mörser-Granaten als sichtbare, drehende 3D-Granaten mit kleiner Rauchspur statt Strichen
+### Phase 4 — Spinnenbein-IK, Live-Fadenkreuz & Kampf-Feedback (`DONE` · Standard / Flash)
+- [x] **#5** Artikulierte Mehr-Gelenk-2-Bone-IK für **bestehende** Spinnen-/Walker-Chassis (`heavy_mortar_walker` 4 Beine, `leech` 6 Beine); **`mortar` bleibt 2-beinig!**
+- [x] **#16** Live-Ziel-Fadenkreuz: Rot (pulsierend `<=1Hz`) bei Gegner in LOS & `<= maxRange`; Gelb/Orange (`AUSSER REICHWEITE` + Distanz) bei `> maxRange`
+- [x] `B1–B5` Kampf-Feedback (Hit-Marker-Farben, Spieler-Treffer-Flash `<=0.10s`, Shake, Richtungs-Indikator, Low-HP `<30%`, Low-Ammo `<25%`)
+- [x] `A6` `MUZZLE_FLASH_CONFIG` (`<=0.08s`, Epilepsie-Cap `<=0.10s`), `A7` hohles Panzerrohr-Innenprofil (`BackSide`), Lampen-Flackern `<=1Hz`
+- [x] **Zusatz** Schrift überall fett, technisch/futuristisch & Großbuchstaben wo sinnvoll (`theme.css`)
+- [x] **Zusatz** Live-Galerie: `17` Kacheln in 2 Reihen ohne Scrollen, ohne Podest, Bots & Drohnen sauber zentriert (nicht auf Lichtkegel), vollständige Detailinfos links unten
+- [x] **Zusatz** Sound-Keys pro Haupt-Untermenü (Untertabs behalten Hauptmelodie) + Nachlade-/Waffe-voll-geladen-Sound-Keys
+- [x] **Zusatz** Mörser-Granaten als sichtbare, drehende 3D-Granaten mit kleiner Rauchspur statt Strichen
 
 ### Phase 5 — Pacing, TTK, Steuerung, Trefferzonen & KI-Polish (`PENDING` · Standard / Flash)
 - [ ] TTK-Uplift (`+40–60%` Basis-HP + Deckungsschutz) & `UPLINK_COOLDOWN_SEC=6..8s` (ohne `EMERGENCY_EJECT` & `test_mode`)

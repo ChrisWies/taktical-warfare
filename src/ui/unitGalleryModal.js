@@ -171,7 +171,9 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     const teamOpt = selectedTeam === 'NEUTRAL' ? 'NEUTRAL' : selectedTeam;
     currentUnitGroup = buildUnitModel(selectedUnitId, { teamId: teamOpt });
     if (selectedUnitId === 'CARGO_DRONE') {
-      currentUnitGroup.position.y = -4.4;
+      currentUnitGroup.position.y = -4.2;
+    } else if (selectedUnitId === 'spotter_drone' || selectedUnitId === 'interceptor_drone') {
+      currentUnitGroup.position.y = -3.4;
     }
     scene.add(currentUnitGroup);
 
@@ -187,20 +189,8 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     muzzleMesh.visible = false;
     fxGroup.add(muzzleMesh);
 
-    // Unit-specific effects
-    if (selectedUnitId === 'recon_drone' || selectedUnitId === 'CARGO_DRONE') {
-      const cGeo = new THREE.ConeGeometry(1.15, 2.3, 20, 1, true);
-      const cMat = new THREE.MeshBasicMaterial({
-        color: 0x00d8ff,
-        transparent: true,
-        opacity: 0.22,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      sensorConeMesh = new THREE.Mesh(cGeo, cMat);
-      sensorConeMesh.position.set(0, selectedUnitId === 'CARGO_DRONE' ? 0.55 : 0.9, 0);
-      fxGroup.add(sensorConeMesh);
-    }
+    // Unit-specific effects (drones centered cleanly without light cone)
+    sensorConeMesh = null;
 
     if (selectedUnitId === 'awacs_rover') {
       const rGeo = new THREE.RingGeometry(0.55, 0.72, 36);
@@ -281,6 +271,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       scene.add(key);
 
       pedestalGroup = new THREE.Group();
+      pedestalGroup.visible = false;
       const baseGeo = new THREE.CylinderGeometry(1.7, 1.9, 0.22, 32);
       const baseMat = new THREE.MeshStandardMaterial({ color: 0x1c2430, metalness: 0.6, roughness: 0.4 });
       const baseMesh = new THREE.Mesh(baseGeo, baseMat);
@@ -389,15 +380,15 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
           <button type="button" class="tw-btn" id="tw-gallery-close">✕ Schließen [ESC]</button>
         </div>
 
-        <div id="tw-gallery-strip" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;">
+        <div id="tw-gallery-strip" style="display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;padding-bottom:4px;">
           ${GALLERY_UNITS.map((uid) => {
             const m = getUnitMeta(uid);
             const img = thumbCache.get(uid) || '';
             return `
-              <button type="button" class="tw-card is-clickable" data-gallery-unit="${uid}" style="min-width:128px;max-width:128px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;flex-shrink:0;">
-                ${img ? `<img src="${img}" alt="${m.name}" style="width:112px;height:78px;object-fit:contain;background:rgba(10,14,22,0.8);border-radius:4px;" />` : `<div style="width:112px;height:78px;display:flex;align-items:center;justify-content:center;background:#0d1117;font-size:10px;">3D</div>`}
-                <strong style="font-size:11px;color:#e6edf3;">${m.name}</strong>
-                <span class="tw-badge" style="font-size:9px;">${m.unitClass}</span>
+              <button type="button" class="tw-card is-clickable" data-gallery-unit="${uid}" style="min-width:0;width:100%;padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;">
+                ${img ? `<img src="${img}" alt="${m.name}" style="width:100%;height:50px;object-fit:contain;background:rgba(10,14,22,0.8);border-radius:3px;" />` : `<div style="width:100%;height:50px;display:flex;align-items:center;justify-content:center;background:#0d1117;font-size:10px;">3D</div>`}
+                <strong style="font-size:9px;color:#e6edf3;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;">${m.name}</strong>
+                <span class="tw-badge" style="font-size:8px;padding:1px 4px;">${m.unitClass}</span>
               </button>
             `;
           }).join('')}

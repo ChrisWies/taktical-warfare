@@ -788,6 +788,101 @@ body {
   background: rgba(0, 216, 255, 0.95);
 }
 
+/* Phase 4 (#16): Live target crosshair states — epilepsy-safe <= 1 Hz pulse */
+@keyframes twPulse1Hz {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.48; }
+}
+
+.tw-crosshair.is-target-in-range i {
+  background: #ff3b5c;
+  animation: twPulse1Hz 1.0s ease-in-out infinite;
+}
+
+.tw-crosshair.is-target-in-range::before {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  left: -3px;
+  top: -3px;
+  border-radius: 50%;
+  background: #ff3b5c;
+  animation: twPulse1Hz 1.0s ease-in-out infinite;
+}
+
+.tw-crosshair.is-target-out-of-range i {
+  background: #ffc400;
+}
+
+.tw-crosshair-range {
+  position: fixed;
+  top: calc(50% + 24px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(13, 17, 23, 0.88);
+  border: 1px solid rgba(255, 196, 0, 0.72);
+  color: #ffc400;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  z-index: 23;
+}
+
+/* Phase 4 (B1): Hit-marker semantic colors */
+.tw-hit-marker.is-hit { border-color: #ff3b5c; }
+.tw-hit-marker.is-out-of-range { border-color: #ffc400; }
+.tw-hit-marker.is-shield { border-color: #00d8ff; }
+.tw-hit-marker.is-crit { border-color: #ffd600; }
+.tw-hit-marker.is-miss { border-color: #ffffff; }
+
+/* Phase 4 (B4): Directional damage indicator arc */
+.tw-damage-dir {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 120px;
+  height: 120px;
+  pointer-events: none;
+  z-index: 21;
+}
+
+.tw-damage-dir-arc {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 34px;
+  height: 10px;
+  transform: translateX(-50%);
+  border-top: 4px solid #ff3b5c;
+  border-radius: 50% 50% 0 0;
+  filter: drop-shadow(0 0 6px rgba(255, 59, 92, 0.65));
+}
+
+/* Phase 4 (B5): Low-HP edge warning (<30%) & Low-Ammo (<25%), <= 1 Hz */
+.tw-low-hp-border {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  box-shadow: inset 0 0 46px rgba(255, 23, 68, 0.42);
+  border: 2px solid rgba(255, 23, 68, 0.45);
+  animation: twPulse1Hz 1.2s ease-in-out infinite;
+}
+
+.is-low-ammo {
+  color: #ffc400 !important;
+  animation: twPulse1Hz 1.2s ease-in-out infinite;
+}
+
+#tw-ammo-bar.is-low-ammo #tw-ammo-fill {
+  background: #ffc400 !important;
+}
+
 .tw-start-hero.is-photo-mode {
   opacity: 0.08;
 }
@@ -2551,6 +2646,39 @@ body {
     width: 100%;
     max-height: none;
   }
+}
+
+/* Phase 4: Bold futuristic/technical UI typography & uppercase tactical labels */
+h1, h2, h3, h4,
+.tw-btn,
+.tw-btn-primary,
+.tw-badge,
+.tw-tab,
+.tw-tab-btn,
+.tw-panel-title,
+.tw-start-logo,
+.tw-start-sub,
+.tw-hud-bl,
+.tw-hud-br,
+.tw-crosshair-range,
+.tw-center-banner {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tw-btn,
+.tw-btn-primary,
+.tw-badge,
+.tw-tab,
+.tw-tab-btn {
+  font-family: var(--font-mono);
+}
+
+#tw-hud-root strong,
+#tw-hud-root span,
+#tw-hud-root button {
+  font-weight: 700;
 }
 
 

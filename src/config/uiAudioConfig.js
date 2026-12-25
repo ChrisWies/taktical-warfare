@@ -372,6 +372,17 @@ export const AUDIO_REGISTRY = Object.freeze({
   cmd_guard: audioEntry('comms', 'voiceSynth', 'square', 420, 620, 0.16, 0.18, { filterFreq: 1400 }),
   cmd_flank: audioEntry('comms', 'voiceSynth', 'sawtooth', 620, 920, 0.15, 0.18, { filterFreq: 1800 }),
   cmd_retreat: audioEntry('comms', 'voiceSynth', 'triangle', 680, 340, 0.18, 0.2),
+
+  // Phase 4: Main-submenu themes (subtabs keep parent melody) & reload/weapon-ready keys (9 -> 129 total)
+  menu_main: audioEntry('music', 'music', 'sine', 110, 146.83, 1.6, 0.14),
+  menu_workshop: audioEntry('music', 'music', 'triangle', 130.81, 164.81, 1.4, 0.13),
+  menu_chip_editor: audioEntry('music', 'music', 'sine', 146.83, 220, 1.4, 0.12),
+  menu_gallery: audioEntry('music', 'music', 'triangle', 123.47, 185, 1.5, 0.12),
+  menu_codex: audioEntry('music', 'music', 'sine', 98, 130.81, 1.5, 0.11),
+  menu_settings: audioEntry('music', 'music', 'sine', 103.83, 155.56, 1.4, 0.11),
+  weapon_reload_start: audioEntry('combat', 'sfx', 'square', 360, 210, 0.08, 0.18, { filterFreq: 1200 }),
+  weapon_reload_done: audioEntry('combat', 'sfx', 'triangle', 480, 720, 0.09, 0.2),
+  weapon_ready: audioEntry('combat', 'sfx', 'sine', 640, 880, 0.07, 0.18),
 });
 
 export const AUDIO_KEYS = Object.freeze(Object.keys(AUDIO_REGISTRY));
@@ -468,5 +479,47 @@ export const USER_SETTINGS_DEFAULTS = Object.freeze({
     enabled: false,
     endpointUrl: '',
     lastSyncAt: 0,
+  }),
+});
+
+export const EPILEPSY_SAFETY_CONFIG = Object.freeze({
+  maxFlashSec: 0.10,
+  maxPulseHz: 1.0,
+  maxLampFlickerRadPerSec: 4.0,
+  maxLedBlinkHz: 1.0,
+});
+
+export const MUZZLE_FLASH_CONFIG = Object.freeze({
+  defaultDurationSec: 0.06,
+  maxDurationSec: 0.08,
+  epilepsyCapSec: 0.10,
+  scaleByWeaponClass: Object.freeze({
+    default: 1.0,
+    pistol: 0.75,
+    smg: 0.85,
+    rifle: 1.0,
+    shotgun: 1.25,
+    sniper: 1.15,
+    railgun: 1.35,
+    cannon: 1.65,
+    mortar: 1.55,
+    minigun: 1.1,
+  }),
+});
+
+export const COMBAT_FEEDBACK_CONFIG = Object.freeze({
+  hitFlashDurationSec: 0.10,
+  hitMarkerDurationSec: 0.18,
+  lowHpThreshold: 0.30,
+  lowAmmoThreshold: 0.25,
+  directionIndicatorSec: 0.85,
+  maxCrosshairPulseHz: 1.0,
+  screenShakeCap: 0.22,
+  hitMarkerColors: Object.freeze({
+    hit: '#ff3b5c',
+    out_of_range: '#ffc400',
+    shield: '#00d8ff',
+    crit: '#ffd600',
+    miss: '#ffffff',
   }),
 });
