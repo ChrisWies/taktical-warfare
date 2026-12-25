@@ -1,37 +1,35 @@
-# BUILD_STATUS.md — TACTICAL WARFARE (v1.4-final)
+# BUILD_STATUS.md — TACTICAL WARFARE (IST: `v1.6-mortar-ballistics` + Phase 0 Specs)
 
-- **Stand**: Phase **P4 + Grafik/Drohnen/Testmodus-Update** abgeschlossen (aufbauend auf P0–P4).
-- **Build & Tests**: `vite build` (v6.4.6) **PASS**; `node --test` **87/87 PASS** (`~2.3s`).
-- **Browser-Smoke**: **0 Console Errors / 0 Page Errors** (Headless Chrome + WebGL2/SwiftShader), Ebene 1 (`5` Haupt-Buttons + Testmodus + scrollbare `TACTICAL_CONTRACTS`), Ebene 2 (`10` Modus-Kacheln + 3-Spalten-Pre-Battle-Prep + Drohnen-Startoption), Werkstatt + 3-Spalten-Chip-Editor (`62` Chips), 5-Tab-Settings (`5` Tabs), 6-Tab-Codex (`6` Tabs), 4 Editoren (`Test`/`Sektor`/`Arena`/`Campaign`), Ebene 3 Combat HUD + Leitstand/Drohne (`C` / `Space` Freeze) + `[T]` Top-Down + `TAB`-Visier + `[Strg+E]` Test-Panel OK.
+- **Code-Stand**: Commit `d18567e` (`v1.6-mortar-ballistics`, `package.json`: `1.4.0` — `46` JS-Dateien in `src/`, **~39.245 LOC**).
+- **Spec-Stand**: **Phase 0 abgeschlossen** — `12` konsolidierte Modul-Specs in `docs/specs/` (`SPEC_INDEX.md`, `00`, `01A`, `01B`, `01C`, `02`–`08`), plus `ROADMAP_PROGRESS.md` & `CHANGELOG.md`.
+- **Nächste Phase**: **Phase 1** (`Determinismus, Config-Split, Audio-120 & Worker-Parität`, empfohlen: Pro / High) — siehe `docs/ROADMAP_PROGRESS.md`.
+- **Test-Suiten (`tests/` = 22 Dateien)**: In einer frischen Umgebung ohne `node_modules/` erst `npm install` ausführen, damit die 13 `three`-abhängigen Suiten laufen (ohne `node_modules/`: 35/48 Subtests PASS, 13 `ERR_MODULE_NOT_FOUND: three`).
 - **Contract**: Alle Laufzeitmodule exportieren `init(ctx?)`, `update(dt, ctx?)`, `exportState()`, `importState(s)`, `dispose()`.
 
-| Bereich | Datei(en) | Inhalt / Exportierte APIs |
+## Aktive Feature-Flags & bekannte `v1.6`-Schulden (Ehrlichkeits-Check)
+| Bereich | Status im Code (`d18567e`) | Geplante Bereinigung |
 |---|---|---|
-| P0 Gerüst | `package.json`, `vite.config.js`, `Install.bat`, `start.bat`, `public/{sounds,icons,models}/` | Vite + ES Modules + Three.js (`^0.188.0`), Drop-In Manifest, portables Node LTS |
-| P0 SOT | `src/config/{weaponsRegistry.js,balanceConfig.js}` | **17** Units, **20** Waffen, **62** Chips, **6** Mods, **10** Ränge, **12** Trophäen, **4** Colorblind-Paletten, **114** Audio-Keys |
-| P0 Core/Input | `src/core/{eventBus,state,keybindManager,assetLoader}.js`, `src/gameplay/inputRouter.js` | Pub/Sub Bus, 6-Slice Store, Keybind-Presets, Drop-In Loader, 18-Feld-`CommandFrame` (`OFFLINE`/`HOST`/`CLIENT`/`WEGO`) |
-| P0 Save/Audio | `src/storage/{saveManager,backupVault}.js`, `src/audio/{adaptiveSynthScore,audioEngine}.js`, `src/tools/devMode.js` | IndexedDB `1.4-final`, `.twarfare.bak`, 114 Synth-Fallbacks + 3-Stufen-Score, `F2`-DevMode (`4 Hz`) |
-| P1 Welt | `src/world/{textureAtlas,arenaRegistry,mazeGenerator,worldRenderer}.js`, `src/world/models/unitBuilders.js` | `4x4` Atlas, neutrale Armor-Textur + prozedurale Einschusslöcher, Dunkelblau (`TEAM_BLUE`) vs. Stahlblau + rote Weste (`TEAM_RED`), `Bunker-Hof 40x40` (4-Tile-Türen), `semi`/Hex-Generator (`<=400x400`, Sackgassen-frei) |
-| P1 Waffen/Items | `src/gameplay/{weapons,items}.js` | `Voxel-DDA` + Prefilter, `3x Ricochet`, `DOME_SHIELD`-Deploy & Kugelschnitt, `CARGO_DRONE`, `RECON_SWEEP`, `MINES`, `BREACH_WALL`/`JAMMER`-Destruktion |
-| P1 Kampf/HUD | `src/gameplay/{possession,playerController,spawnUtils}.js`, `src/ui/combatHud.js`, `index.html`, `src/main.js` | 6-Slot-`PossessionController` (`resetSlots`, `setSpectatorMode`), FPS + Commander-Drohne (`C`, LMB-Flug, max `10m`, `Space` Freeze) + `[T]` Top-Down, BFS/Radius-Spawning (`spawnUtils`) |
-| P2 Chip-KI & Worker | `src/gameplay/{botManager,aiWorker}.js` | 62-Chip-Evaluator (`Prio 5->1`, `Prio 4.5` Override, `0.6s` Hysterese), Web Worker ab `30` Einheiten + Sync-Fallback, hierarchische `2D-BFS` |
-| P2 Sapper & Wracks | `src/gameplay/{sapperSystem,wreckSystem}.js` | `MOLE_SAPPER`, 3-Phasen-Wracks, `CORE_RECOVERY` & `TOW_CABLE` |
-| P2 Umwelt & Visier | `src/world/environmentSystem.js`, `src/gameplay/commandPost.js` | 24h-Clock, 4 Jahreszeiten, Extremwetter, `TAB`-Taktik-Visier, `SMART_PING`, `TACTICAL_CEASEFIRE` |
-| P3/P4 UI & Tools | `src/ui/{theme.css,ui.js,minimap.js,chipEditor.js,workshopView.js,settingsModal.js,fieldManualModal.js}`, `src/tools/{editor,arenaTestPanel}.js` | Dark-Slate-UI, scrollbare Quests (eingelöste ausgeblendet), universeller Modal-PointerUnlock + `Escape`-Kette, `[Strg+E]` Arena-Test-Panel inkl. Massenschlacht (`5v5`–`100v100`) |
+| `HITZONE_CONFIG.enabled` | `false` (nicht in `weapons.js` aktiv) | Phase 5 (`E1–E3/E5`, ohne `E4`) |
+| `WEAPON_RANGE_CONFIG.applyToBots` | `false` | Phase 5 (Abgleich mit `RANGE_KEEPING_BASE`) |
+| `TEST_STARTING_SCRAP` | `9999` (`// TODO: TEST_OVERRIDE`) + offener Shop in `workshopView.js` | Phase 1 (hinter `testerMode` kapseln) |
+| `STARTER_UNLOCKED_UNITS` | `['scout','hunter','aegis','mule']` (4) vs. `STARTER_BOTS` (5 inkl. `mortar`) | Phase 1 (angleichen) |
+| `AUDIO_REGISTRY` vs. `audioEngine.js` | `114` Registry + `6` v1.5 Keys (`PAKET_B_AUDIO_ENTRIES`) | Phase 1 (`120` Keys vereinen + Test updaten) |
+| `aiWorker.js` ↔ `botManager.js` | Worker-Pfad überspringt `resolveActionGoal`/Lead/Env-Reflex/Overclock/`holdFire`; kein `mapRevision` | Phase 1 (`chipEvaluatorCore.js` + `mapRevision`) |
+| `main.js` Loop & `Math.random()` | Variabler `rAF`-`dt` statt `FIXED_DT=1/60`; `Math.random()` in `src/gameplay/` | Phase 1 (`rng.js` + Akkumulator) |
+| `possession.js` ↔ `botManager.js` | Doppelte KI (`updateAutonomousBots` noch in `possession.js`) | Phase 3 (entflechten) |
+| `src/net/*` WebRTC-Transport | **Noch nicht implementiert** (nur UI-Skelett + `CommandFrame`) | Phase 8 (`DEFERRED`) |
+| `balanceConfig.js` / Große Dateien | `balanceConfig` `2144`, `worldRenderer` `3196`, `unitBuilders` `3071`, `ui` `2795`, `chipEditor` `2614` LOC | `balanceConfig` 5er-Split in Phase 1 |
 
-## Test-Suiten (`tests/` — 87 PASS)
-- **P0–P4 & Grafik/Fixes:** `configIntegrity` (6), `inputRouter` (5), `keybinds` (4), `saveMigration` (5), `voxelDdaWeapons` (5), `arenaGenerator` (3), `possessionController` (4), `chipsAiWorker` (3), `sapperWreckGadgets` (3), `environmentSystem` (2), `commandPost` (2), `uiEditors` (4), `unitBuilders` (5), `propBuilders` (4), `chipEditorBattleplan` (4), `prompt6And7` (4), `p4ModesCareer` (6), `arenaFramingAndBotAi` (4), `visualRadarAudioFixes` (4), `testModeAndArenaPanel` (3), `tacticalBatchFixes` (8).
+## Verifizierte Regressions-Guardrails & offene Bug-Fix-Items
+- **Fehlende Imports in `main.js`:** Nach größeren Edits immer Node-Import-Smoke + `vite build` fahren (`b081585`).
+- **`DEFEATED`-Lockout nach Match-Ende:** `loadArenaById` muss `possessionController.resetSlots()` rufen; Test-Respawn von `TEAM_BLUE` braucht `clearDefeated(0)`.
+- **Spawns in/hinter Wänden oder Hex-Void:** Immer `spawnUtils` (`computeReachableMask` + `isSpawnSpotClear` mit vollem `CHASSIS_STATS[id].radius`).
+- **Schwarze Block-Decals / senkrechte Boden-Decals:** `solidPool.decals` braucht `bulletHoleTexture` (`alphaTest > 0`) & `#ffffff` Tint; Bug **#6** (`spawnDecal` 3-Arg-Aufruf in `worldRenderer.js:2294,2306`) wird in **Phase 2** gefixt.
+- **Hit-Flash-Farbrückfall:** `updateUnitAnimation` muss `mats.vestHex` / `mats.highlightHex` / `mats.visorHex` wiederherstellen.
+- **PointerLock-Pause-Fehltrigger:** Programmatisches Schließen immer via `playerController.releasePointerLockProgrammatically()`.
+- **50x50-Generator-Bounds:** `arenaGenerator.test.js` prüft `3..5` Blöcke & `10..15` `LOW_WALL` für `size=50` (Groß-Arenen erst ab `width >= 90`).
+- **Offene User-Bugs `#1`–`#16`:** Vollständig zugeordnet in `docs/ROADMAP_PROGRESS.md` (Phase 2: `#1,#2,#3,#6,#9,#14,#15` · Phase 3: `#4,#7,#8,#10,#11,#12,#13` · Phase 4: `#5,#16`).
 
-## Fehler- & Regressions-Log (Guardrails für künftige Änderungen)
-- **Fehlende Imports in `main.js`:** Nach größeren Edits immer Node-Import-Smoke (`await import('./src/main.js')`) + `vite build` ausführen (`b081585`).
-- **`DEFEATED`-Lockout nach Match-Ende:** `loadArenaById` muss `possessionController.resetSlots()` aufrufen; Test-Respawn von `TEAM_BLUE` muss `clearDefeated(0)` rufen.
-- **Spawns in/hinter Wänden oder Hex-Void:** Niemals rohe Grid-Koordinaten spawnen — immer `spawnUtils` (`computeReachableMask` + `isSpawnSpotClear` mit `CHASSIS_STATS[id].radius`) verwenden.
-- **Schwarze Block-Decals:** `solidPool.decals` braucht `bulletHoleTexture` (`alphaTest > 0`) und `#ffffff` Instanzfarbe (nicht `#1a1a1a`).
-- **Hit-Flash-Farbrückfall:** `updateUnitAnimation` muss `mats.vestHex` / `mats.highlightHex` / `mats.visorHex` wiederherstellen, nie hardcoded `ARMOR_HIGHLIGHT_HEX`.
-- **PointerLock-Pause-Fehltrigger:** Programmatisches Schließen des PointerLocks (Modals, TAB, Test-Panel, Reboot, Victory/Defeat) muss zwingend über `playerController.releasePointerLockProgrammatically()` laufen, damit Option 5.B (`onUserPointerUnlock`) nicht fälschlich feuert.
-- **50x50-Generator-Bounds:** `arenaGenerator.test.js` prüft für `size=50` exakt `3..5` Blöcke und `10..15` `LOW_WALL`; Groß-Arenen-Skalierung erst ab `width >= 90`.
-
-## Artefakt
-- **Spiel-ZIP (ohne `docs/`):** `TACTICAL_WARFARE_v1.4-final.zip` (Repo-Root auf `main`, alle Laufzeit-Quellen, Tests & Startdateien).
-- **Specs:** `docs/specs/` auf GitHub (inkl. `DIFF_SPEC_TEAMFARBEN_DROHNE_MASSENSCHLACHT_FIXES.md`).
-
+## Artefakte
+- **Letztes Build-ZIP (Repo-Root):** `TACTICAL_WARFARE_v1.6-mortar-ballistics.zip` (`d18567e`).
+- **Specs & Dokumentation:** `docs/specs/` (12 Dateien, Einstieg: `docs/specs/SPEC_INDEX.md`), `docs/ROADMAP_PROGRESS.md`, `docs/CHANGELOG.md`.

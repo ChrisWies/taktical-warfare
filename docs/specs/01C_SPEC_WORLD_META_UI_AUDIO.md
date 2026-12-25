@@ -1,0 +1,114 @@
+# 01C_SPEC_WORLD_META_UI_AUDIO.md — ÖKONOMIE, UMWELT, PROGRESSION, KEYBINDS & AUDIO (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1/P2/P5] · [DEFERRED P8]
+# OWNS_FILES: src/config/balanceConfig.js [PLANNED P1: src/config/worldEnvConfig.js, src/config/metaProgressionConfig.js, src/config/uiAudioConfig.js], src/audio/audioEngine.js
+# EXPORTS_SOT: SCRAP_INCOME, SCRAP_COSTS, COMMAND_POST_CONFIG, FIELD_TACTICS_CONFIG, SECTOR_BUDGET_CONFIG, SECTOR_UNLOCKS, NEUTRAL_OBJECTS_CONFIG, TIME_OF_DAY_CONFIG, TIME_FLOW_PRESETS, SEASONS_CONFIG, EXTREME_WEATHER_CONFIG, AIR_EVENTS_CONFIG, GROUND_EVENTS_CONFIG, VETERAN_RANKS_CONFIG, COMMANDER_RANKS_TABLE, TROPHY_CABINET_MILESTONES, CONTRACT_GENERATOR_TEMPLATES, MISSION_RANK_THRESHOLDS, MATCH_TIMER_PRESETS, NET_CONFIG, ENDLESS_SURVIVAL_CONFIG, TRAINING_FOCUS_TEMPLATES, GRAPHICS_PRESETS, UI_THEME_COLORS, MINIMAP_SHAPES, COLORBLIND_PALETTES, KEYBIND_CONTEXTS, RESERVED_GLOBAL_KEYS, DEFAULT_KEYBINDS_TABLE, KEYBIND_PRESETS, QUICK_CHAT_CATALOG, VOICE_PACKS_PRESETS, SQUAD_EMBLEM_CATALOG, EDITOR_PREFABS_CATALOG, USER_SETTINGS_DEFAULTS, AUDIO_DEFAULTS, AUDIO_REGISTRY, AUDIO_KEYS, ADAPTIVE_SYNTH_SCORE_STAGES
+# INVARIANTS: 114 AUDIO_REGISTRY Keys + 6 v1.5 Keys in audioEngine.js -> [PLANNED P1] 120 offizielle AUDIO_REGISTRY Keys | DEFAULT_KEYBINDS_TABLE v1.6 (J=Possession, F+1..4=Flanke) | 4 Colorblind-Paletten
+# TESTS: tests/configIntegrity.test.js, tests/keybinds.test.js, tests/environmentSystem.test.js, tests/p4ModesCareer.test.js
+
+## 1. SCRAP ECONOMY, COMMAND POST, FIELD TACTICS & SECTORS (`[IMPLEMENTED v1.6]`)
+- **`SCRAP_INCOME`**: Bootcamp `10x +50 = 500` | `solo_std`/`squad_vs_squad`: `+60` Sieg / `+25` Niederlage | `solo_large`/`mass_warfare`: `+120` / `+50` | Liga: `+80`/Runde + `+200` Meister | Kills: `+5` Bot / `+25` Panzer,Juggernaut,`ROGUE_TANK` / `+2` Assist | `FORWARD_RELAY` `+10` | `A_RESUPPLY_ALLY`/`A_HEAL` `+5` (max `3x`/Match) | `CHALLENGES` `+100..250` | `ACE_BOUNTY`: `+15` (2★) / `+30` (3★) | `2v2v2` Dominanz-Bonus `+25%` Scrap vs Führenden | `Testarena`/`Training`: `0` (max `+10` Tages-Übungsbonus).
+- **`SCRAP_COSTS`**: Repair-Bay Sofort: `0` (1 Match Pause) / `15` (Infanterie/Drohne) / `35` (Juggernaut/Panzer) | Sektor-Tech: T1 `100` / T2 `180` / T3 `250` | `INTEL_BRIEFING_COST=15`.
+- **`COMMAND_POST_CONFIG`**: Relay HP `600` (`900` Upgrade/2v2/Bastion, `1200` in 2v1); `commandEnergy` Max `100` (`130` Upgrade), Regen `8/s` (`10/s` Team 2v2/2v2v2, `16/s` mit `FORWARD_RELAY`, `+10%` Solar Trickle, `+30%` `FINAL_PUSH_OVERDRIVE`); Costs: `Go-Code=15`, `Waypoint/Corridor=20`, `Stance=10`, `Ghost-Ping=25` (`6.0s`), `Live-Chip-Override=30` (`12.0s`, Prio `4.5`), `Cargo-Drone=45`, `Recon-Sweep=60`, `Tactical-Drop-Pod=80`; Relay `<50% HP`/EMP -> `1.5s` Latenz; `goCodeTimeoutSec=8.0` *(Einmal-Trigger-Impuls, Direktbefehle persistent — `[PLANNED P5]` G8-Klärung)*.
+- **`FIELD_TACTICS_CONFIG`**: `WRECK_SALVAGE` `3.0s` (`1.5s` Magnet) -> `+50% Ammo & +25% HP` (`6m`) ODER `+15 Scrap` (`+25` Magnet); `IFF_JAMMING` `4.0s` (`Relais <25%` oder `EMP_PYLON`/`EMP_BOMBING` `10m`); `VIRUS_INJECTION` `3.5s` (`Scout`/`Engi` an feindl. Turret/Pylon) vs neutral `AUTO_TURRET` `2.0s`; `NEUTRAL_HARDPOINT` `4.0s`; `Leech`-Sabotage `8.0s`; `FORWARD_RELAY` `3.0s` (Uplink `1.0s`, unbegrenzter Drohnen-Funk).
+- **`SECTOR_BUDGET_CONFIG` & `SECTOR_UNLOCKS`**: Budget `25` (`60x60`) / `60` (`100x100`), max `40%` Fallen; Niemandsland `12–16m`; min `2` Pfade (min `1` `>=3m`). Kosten: Start `LOW_WALL(1)`, `HIGH_WALL(3)`, `MINE_PROX(2)` | T1 `BUSH(1)`, `MINE_GLUE(2)`, `ALARM(2)` | T2 `EMBRASURE(2)`, `MINE_ACID(3)`, `TIMING_LASER(3)` | T3 `SWITCH+GATE(4)`, `CHARGE_PAD(3)`, `Wetterfeste Minen-Mod` (`20%->10%` Blindgänger).
+- **`NEUTRAL_OBJECTS_CONFIG`**: `AUTO_TURRET` (`180 HP`, `BURST`/`MG`, 360°) | `ROGUE_TANK` (unhackbarer `Light-APC`/`Siege-Tank`, Bonus-Scrap) | `EMP_PYLON` (`20s` CD, `10m` EMP) | `TILE.JAMMER` (`120 HP`, `10m` Drohnen-Block, max `2`/Sektor).
+
+## 2. ENVIRONMENT, WEATHER, AIR EVENTS & GROUND EVENTS (`[IMPLEMENTED v1.6]`)
+- **`TIME_OF_DAY_CONFIG`**: `05:00–07:30` Morgen (`DAWN_MIST -20%` bis `08:00`, kühles Licht) | `07:30–17:30` Tag (`100%` Sicht, `+10%` `SOLAR_TRICKLE`) | `17:30–20:00` Abendstunde (`-15%` gegen Sonne) | `20:00–05:00` Nacht (`-40%` Sicht; Scheinwerfer `25m` Sicht / `60m` sichtbar, Schleichfahrt `10m`).
+- **`TIME_FLOW_PRESETS`**: `STATIC=0x` | `REALTIME=1x` | `TACTICAL_CYCLE=60x` (`1 Min=1h`) | `EXPEDITION_CYCLE=96x` (`15 Min=24h`) | `TIMELAPSE_MATCH_CLOCK` (bis `06:00`).
+- **`SEASONS_CONFIG`**: `SUMMER` (trocken, Staub, `100%` Traktion) | `AUTUMN` (rostrot `BUSH`, Laub, mehr Regen) | `WINTER` (Schnee, `25%` `TILE.ICE`, Schneefall) | `INDUSTRIAL` (`ARENA_THEMES.ARMY_BLUE` Alias, Standard).
+- **`EXTREME_WEATHER_CONFIG`**:
+  - `RAIN_LIGHT` (`15s` Warnung): Sicht `-15%`, `FLAMETHROWER -20%`.
+  - `RAIN_HEAVY`: Boden -> `MUD` (`0.65x` Speed), Säure neutralisiert (`2s`), Minen-Blindgänger `20%` (`10%` Mod, `ROLLING_MINE` immun) alle `10s`, Schilde `-20%` Dauer, EMP-Kettenblitz (`1.5s`, `3m`, max 2).
+  - `DENSE_FOG` (`fogDensity 0..1`): Sicht `15–30m` (`Spotter-Drone -20%` weniger Malus). *proTip:* `AWACS-Rover` & `S_SOUND` schalten ihn faktisch aus.
+  - `SANDSTORM` (`intensity 0..1`): Sicht `12–18m`, orange-gelber Sturm, `Spotter-Drone -15%` Speed. *proTip:* `Ghost` braucht `F_MARK`; Nahkämpfer dominieren.
+  - `BLIZZARD` (`WINTER`): Sicht `18m`, `ICE`-Ausbreitung, `-15%` Feuerrate. *proTip:* `FLAMETHROWER` oder `CHARGE_PAD` brechen Vereisung.
+  - `ION_STORM`: Funk-Kosten `+25%`, `S_RADAR -30%`, Energieschilde `+15%` schneller. *proTip:* Spart teure Overrides und spielt schildlastig.
+- **`AIR_EVENTS_CONFIG` (3-Schritt-Warnung: `T-6.0s` Sound/Schneise, `T-2.0s` Zielkreis, `T=0s`)**: `SUPPLY_DROP` | `AIRSTRIKE_RUN` (`4–6` Bomben, `50 DMG`, zerstört `LOW_WALL`/`BUSH`) | `EMP_BOMBING` (`15m`, `5.0s` Disable, 0 DMG) | `FLARE_DROP` (`25m`, `15.0s`) | `ROGUE_REINFORCEMENT` (`NEUTRAL_HOSTILE` in Flanke).
+- **`GROUND_EVENTS_CONFIG` (`T-4.0s` Warnung)**: `EARTHQUAKE` (`3.0s`, zerstört `30%` beschaed. `LOW_WALL`, `1–2` `BREACH_WALL`, löst `MINE_PROX`) | `THERMAL_VENT` (`2–4` Geysire, `r=6m`, `15.0s`, Kern `3m=5 DMG/s`, Ring=`SMOKE`) | `GROUND_SURGE` (EMP-Ring `0->45m` in `4.0s`, `AUTO_TURRET` `4.0s` aus) | `SINKHOLE_MUD` (`r=12m` `TILE.MUD`, `0.55x` Speed, `25.0s`).
+
+## 3. PROGRESSION, RANKS, TROPHIES, CONTRACTS & NET (`[IMPLEMENTED v1.6]`)
+- **`VETERAN_RANKS_CONFIG`**: Rang 0 (`0–2` Kills, Rekrut) | Rang 1 (`3–7`, Veteran, 1★, `+5%` Reload, Kampfspuren) | Rang 2 (`8–14`, Elite, 2★, `+10%` Präzision, Gold-Visier, Kopfgeld `+15`) | Rang 3 (`15+`, Ace, 3★, `+1` Bonus-Chip `[ACE-RESERVE-SLOT]`, Streifen, Kopfgeld `+30`). `CORE_RECOVERY`: `60s` Timer, Rettung bewahrt `50%` Kills/Sterne.
+- **`COMMANDER_RANKS_TABLE` (10)**: XP: Sieg `+120`, Teilnahme `+50`, Ziel `+60`, Kern `+35`, Auftrag `+80..250`, Survival-Welle `+15`. `1:ROOKIE(0)` | `2:CORPORAL(250, +1 Squad-Preset)` | `3:SERGEANT(750, Silber-Badge)` | `4:LIEUTENANT(1500, Wappen-Symbole)` | `5:CAPTAIN(3000, Gold-Badge+Licht)` | `6:MAJOR(5500, +1 Loadout-Slot)` | `7:COLONEL(9000, OBSIDIAN_COMMAND)` | `8:BRIGADIER(14000, Holo-Podest)` | `9:FLEET_ADMIRAL(20000, Gold-Platin-Rahmen)` | `10:SUPREME_COMMANDER(30000, APEX_COMMANDER-Holo)`.
+- **`TROPHY_CABINET_MILESTONES` (12)**: `1:T_FIRST_ACE` | `2:T_SURVIVAL_25` | `3:T_MOLE_HUNTER` | `4:T_HEX_CHAMPION` | `5:T_BASTION_GUARD` | `6:T_CORE_SAVIOR` | `7:T_NIGHT_GHOST` | `8:T_CHAIN_REACTION` | `9:T_ARCHITECT` | `10:T_MASTER_CODER` | `11:T_CAMPAIGN_HERO` | `12:T_SUPREME`.
+- **`CONTRACT_GENERATOR_TEMPLATES`**: `3` Daily (`24h`) + `2` Weekly (`7d`, `+350..500 Scrap` + Skin-Chance) + `1x` freier Daily-Reroll. Tiers: T1 `<1150` (`+60..80`), T2 `1150–1450` (`+120..160`), T3 `>1450` (`+200..250` + Skin).
+- **`MISSION_RANK_THRESHOLDS`**: `S` (Optimalzeit, `0` Verluste, Sekundärziel) | `A` (`<=1.3x`, `<=1` Verlust) | `B` (`<=1.7x`) | `C` (Abgeschlossen).
+- **`MATCH_TIMER_PRESETS`**: `10 | 15 | 30 | 45 | 60 Min | ENDLOS`; `FINAL_PUSH_OVERDRIVE` letzte `90s`; `TACTICAL_CEASEFIRE`: `2` Pausen/Allianz (`3:00` max), `12:00` Match-Cap, `5s` Resume-Countdown.
+- **`NET_CONFIG`**: `maxClients=5` (Stern `1` Host + max `5` Clients); `inputHzRange=[20,30]`; `interpolationMs=50`; `maxSpectators=2`; `webrtcAudioBitrateKbps=24`; `wegoPlanSec=45`; `wegoSimSec=30`; `wegoMaxBytesPerRound=5120`; `leaderboardMergeMaxBytes=3072`; `netModes=['OFFLINE','HOST','CLIENT','WEGO']`. **`[DEFERRED P8]`**: `iceServers` (STUN + optional TURN-Fallback), `binaryDeltaEnabled`, `reconcileThresholdM=0.3`.
+- **`ENDLESS_SURVIVAL_CONFIG`**: `extractOrPushWaveInterval=5`; `mutatorWaveInterval=5`; Mutatoren `['Nachtschicht','Boden-Instabilität','Panzer-Kolonne','EMP-Gewitter']`; `tacticalDropPodEnergy=80`.
+- **`TRAINING_FOCUS_TEMPLATES` (6)**: `ANTI_TANK` | `SNIPER_FOG_RECON` | `MINEFIELD_BREACH` | `FORTRESS_SIEGE` | `LOGISTICS_ENDURANCE` | `BALANCED_SKIRMISH`.
+
+## 4. GRAPHICS, COLORBLIND, UI-THEME & SETTINGS DEFAULTS (`[IMPLEMENTED v1.6]`)
+### 4.1 `GRAPHICS_PRESETS` (Default: `standard`)
+| Preset | Material | Textur | Shadows | Bloom | Anisotropy | PixelRatio | Cull | Wetter-Pool |
+|---|---|---|---|---|---|---|---|---|
+| `performance` (Alias `low`) | `MeshLambertMaterial` | `128px` | aus | aus | 1x | `<=1.0` | `60m` | `reduced` |
+| `standard` *(iGPU Default)* | `MeshLambertMaterial` | `128px` | **aus** | aus | 1x | `<=1.5` | `70m` | `one_draw_call` |
+| `high` | `MeshStandardMaterial` PBR | `256px` | `pooled_dynamic` | aus | 4x | `<=1.5` | `75m` | `full` |
+| `ultra` | `MeshStandardMaterial` PBR | `512px` | `PCFSoftShadowMap` | `true` | 8x | `<=2.0` | `95m` | `full` |
+
+### 4.2 `UI_THEME_COLORS`, `MINIMAP_SHAPES` & `COLORBLIND_PALETTES`
+- `UI_THEME_COLORS`: `bg=#0D1117` | `panel=#161B22` | `border=#30363D` | `mark=#FFD600` | `neutral=#FF9100`.
+- `MINIMAP_SHAPES`: `ALLY=circle` | `ENEMY_1=triangle` | `ENEMY_2=diamond`.
+| Palette | `TEAM_BLUE` | `TEAM_RED` | `TEAM_GOLD` | `DOME_ALLY` / `DOME_ENEMY` |
+|---|---|---|---|---|
+| `STANDARD` | `#2979FF` | `#FF3D00` | `#FFD600` | `#00E5FF` / `#FF5252` |
+| `DEUTERANOPIA` | `#0072B2` | `#E69F00` | `#CC79A7` | `#56B4E9` / `#D55E00` |
+| `PROTANOPIA` | `#0072B2` | `#F0E442` | `#56B4E9` | `#009E73` / `#E69F00` |
+| `TRITANOPIA` | `#009E73` | `#D55E00` | `#CC79A7` | `#56B4E9` / `#FF3D00` |
+
+- `USER_SETTINGS_DEFAULTS`: `graphics:{preset:'standard',particleDensity:1.0,shadows:false,bloom:false,cullDist:70,fpsCounter:true,colorblind:'STANDARD',hudScale:1.0,screenShake:1.0}` | `audio:{master,sfx,music,voiceSynth,adaptiveScore,muted,voiceMode:'TEXT_SCHNELLFUNK',micDeviceId:'',micGain:1.0,noiseSuppression:true}` | `controls:{mouseSens:1.0,invertY:false,droneScrollSpeed:1.0,touchpadMode:false,keybindPreset:'DEFAULT',keybinds:{}}` | `gameplay:{defaultEnvReflex:'AUTO_TACTICAL',emergencyEject:true,killcamEnabled:true,defaultVoicePack:'MILITAERISCH_KUEHL',testerMode:false,tooltipDelayMs:300,showProTips:true}` | `cloud:{enabled:false,endpointUrl:'',lastSyncAt:0}`.
+
+## 5. `DEFAULT_KEYBINDS_TABLE` (LIVE `v1.6`!), QUICK-CHAT, VOICE & PREFABS
+- `KEYBIND_CONTEXTS`: `GLOBAL | EGO | DRONE | TAB_VISOR | REBOOT | SPECTATOR | EDITOR`.
+- `RESERVED_GLOBAL_KEYS`: `Escape | Tab | F1 | Shift+F1 | F2`.
+| Aktion | Default (`v1.6` verbindlich) | Legacy (`LEGACY_CMD`) | Kontext |
+|---|---|---|---|
+| Move / Sprint / Crouch / Jump | `KeyW/S/A/D` / `ShiftLeft` / `ControlLeft` / `Space` | gleich | `EGO` |
+| Fire / ADS(+Laser-Designator) | `MouseLeft` / `MouseRight` | gleich | `EGO` |
+| Reload / Interact | `KeyR` / `KeyE` | `Shift+KeyR` / `KeyF` | `EGO` |
+| **`POSSESSION_UPLINK`** | **`KeyJ`** *(v1.6 Fix!)* | `KeyB` | `EGO`, `DRONE` |
+| `CMD_WAIT` / `CMD_FOLLOW` / `CMD_COVER_ME` | `KeyQ` / `KeyX` / `KeyH` | `KeyQ` / `KeyE` / `KeyR` | `EGO`, `DRONE` |
+| **`CMD_FLANK_*`** (L/R/BL/BR) | **`KeyF+Digit1..4`** *(v1.6 Fix!)* | `KeyF+Digit1..4` | `EGO`, `DRONE` |
+| `CMD_RETREAT` | `KeyG` | `KeyG` | `EGO`, `DRONE` |
+| `TACTICAL_VISOR` / `GO_CODE_A..C` | `Tab` / `Digit1..3` | gleich | `GLOBAL` / `TAB_VISOR, DRONE` |
+| `REBOOT_SLOT_1..6` / `WEAPON_SLOT_1..3` | `Digit1..6` / `Digit1..3` | gleich | `REBOOT` / `EGO` |
+| `QUICK_CHAT` / `TOP_DOWN_SNIPPET` / `DRONE_CAMERA` | `KeyV` / `KeyT` / `KeyK` | gleich | `GLOBAL` / `EGO` / `GLOBAL` |
+| `SMART_PING` / `VOICE_PTT` / `TACTICAL_CEASEFIRE` / `MUTE_AUDIO` | `MouseMiddle`/`KeyY` / `KeyC` / `KeyP` / `KeyN` | gleich | `GLOBAL` |
+| `CONTEXT_HELP` / `FIELD_MANUAL` / `DEV_MODE` / `PAUSE_MENU` | `F1` / `Shift+F1` / `F2` / `Escape` | gleich | `GLOBAL` |
+| Testmodus-Shortcuts (im Handler `main.js`/`playerController.js`) | `F4` Env-Edit · `F5` Alle Waffen · `Ctrl+E` Test-Panel · `B`/Mittelklick Waffenrad | — | `test_mode` |
+| **`FREE_LOOK` (`[PLANNED P5]`, G4)** | **`AltLeft`** (trennt `cameraYaw`/`bodyYaw`) | — | `EGO` |
+
+- `QUICK_CHAT_CATALOG` (12): `[1] Angriff auf mein Ziel!` | `[2] Sammelpunkt bei GO_A!` | `[3] Flanke decken / Rückzug!` | `[4] Halte Position / Verteidigen!` | `[5] Brauche Luftpost / Munition hier!` | `[6] Reparatur / Techniker benötigt!` | `[7] Bitte Bereich mit Flare ausleuchten!` | `[8] Ziel markiert — Artillerie-Feuer!` | `[9] Tunnelbohrer-Alarm (Untergrund)!` | `[10] Panzer / Ace-Veteran gesichtet!` | `[11] Verstanden / Bin unterwegs!` | `[12] Bitte Waffenstillstand (Kurze Pause)!`
+- `VOICE_PACKS_PRESETS`: `MILITAERISCH_KUEHL` | `PATZIG_SOELDNER` | `SYNTH_ANALYTISCH`.
+- `SQUAD_EMBLEM_CATALOG`: `12` Formen x `8` Symbole (`Blitz`, `Totenkopf`, `Zahnrad`, `Schild`, `Maulwurf`, `Adler`, `Stern`, `Fadenkreuz`) + `primaryColor` + `accentColor`.
+- `EDITOR_PREFABS_CATALOG`: `BUNKER_BASTION (12x12)` | `RELAY_COMPLEX (16x16)` | `BRIDGEHEAD_CHOKE (14x10)` | `COVER_CLUSTER (8x8)`.
+
+## 6. COMPLETE WEB AUDIO KEY REGISTRY (`114` REGISTRY + `6` v1.5 = `120` KEYS)
+*Alle mit Synth-Fallback; `public/sounds/<key>.(mp3|ogg|wav)` überschreibt.*
+### 6.1 `[IMPLEMENTED v1.6]` Offizielle `AUDIO_REGISTRY` (114 Keys)
+- **Waffen (17)**: `club`; `pistol`; `smg`; `burst_rifle`; `mg` (cap `4`); `laser`; `railgun`; `shotgun`; `mortar`; `emp`; `sniper_rifle`; `flamethrower`; `rocket_launcher`; `minigun`; `ricochet`; `weapon_switch`; `empty_click`.
+- **Welt (4)**: `crate_break`; `window_break`; `switch_activate`; `door_open`.
+- **Bewegung (8)**: `step_player`; `step_scout`; `step_hunter`; `step_aegis`; `step_leech`; `step_dog`; `drone_hum`; `tank_engine`.
+- **Bots & Kolonnen (6)**: `bot_alert`; `bot_hit`; `bot_destroy`; `column_spawn`; `aegis_deflect`; `leech_attach`.
+- **Pickups & Nachschub (5)**: `pickup_item`; `pickup_medkit`; `pickup_ammo`; `pickup_shield`; `mine_beep`.
+- **Possession, Flow & Musik (14)**: `possession_uplink`; `possession_switch`; `possession_reboot`; `command_ack`; `resupply`; `level_start`; `victory`; `player_hit`; `shield_hit`; `player_death`; `defeat_death`; `menu_music`; `ambient_music`; `combat_music`.
+- **Add-on 2 (1)**: `overload_alarm`.
+- **Add-on 3-v2 (9)**: `ghost_ping`; `breach_blast`; `jammer_hum`; `radar_sweep`; `interceptor_zap`; `relay_capture`; `flyover_jet`; `cargo_drone_hum`; `flare_hiss`.
+- **Add-on 5 (2)**: `dome_deploy`; `dome_break`.
+- **Add-on 6-v3 (3)**: `net_connect`; `net_invite`; `wego_lock`.
+- **Add-on 7 (4)**: `chip_stamp`; `wreck_salvage`; `iff_static`; `vip_rescued`.
+- **Add-on 8-v2 (9)**: `earthquake_rumble`; `sandstorm_howl`; `thermal_hiss`; `ground_surge`; `flood_fill_snap`; `flare_ignite`; `cargo_drone_flyby`; `crate_land_thud`; `decoy_trap_buzz`.
+- **Add-on 9-v3 (13)**: `eject_whoosh`; `turret_hack_chirp`; `mole_dig_rumble`; `c4_beep_fast`; `thumper_pulse`; `depth_charge_boom`; `ground_slam_thud`; `mag_pulse_snap`; `ceasefire_horn`; `quick_chat_ping`; `overdrive_siren`; `ammo_cookoff_boom`; `smart_ping_chirp`.
+- **Add-on 10-v2 (4)**: `contract_complete_fanfare`; `replay_laser_ping`; `mvp_spotlight_hum`; `black_market_deal`.
+- **Add-on 11 (4)**: `recon_jet_flyby`; `tow_cable_latch`; `minimap_sketch_tick`; `coach_tip_chime`.
+- **Add-on 12 (3)**: `rank_up_fanfare`; `intel_decrypt_beep`; `shutter_snap`.
+- **Add-on 13 (2)**: `leaderboard_rank_up`; `rival_alert_ping`.
+- **Add-on 14 (3)**: `all_chat_open_chime`; `director_cam_whoosh`; `dispatch_card_stamp`.
+- **Add-on 15 (2)**: `ui_setting_tick`; `backup_complete_chime`.
+- **Add-on 17 (1)**: `codex_page_flip`.
+
+### 6.2 `[IMPLEMENTED in audioEngine.js -> PLANNED P1 unify into AUDIO_REGISTRY = 120 Keys]` v1.5 Keys (6)
+- `bot_explode` (`combat/sfx`) | `cmd_wait` (`comms/voiceSynth`) | `cmd_follow` (`comms/voiceSynth`) | `cmd_guard` (`comms/voiceSynth`) | `cmd_flank` (`comms/voiceSynth`) | `cmd_retreat` (`comms/voiceSynth`).
+- *Hinweis Phase 1:* Bei Übernahme in `AUDIO_REGISTRY` (`balanceConfig.js` / `uiAudioConfig.js`) `PAKET_B_AUDIO_ENTRIES` in `audioEngine.js` entfernen und `tests/configIntegrity.test.js:46` von `114` auf `120` aktualisieren!
+- **`ADAPTIVE_SYNTH_SCORE_STAGES`**: `STAGE_1_RECON` | `STAGE_2_CONTACT` | `STAGE_3_OVERDRIVE` (0 KB prozedural).
