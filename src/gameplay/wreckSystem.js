@@ -5,6 +5,7 @@
 
 import { CHASSIS_STATS, WRECK_DECAY_CONFIG } from '../config/balanceConfig.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { simRandom } from '../core/rng.js';
 import { TILE } from '../world/arenaRegistry.js';
 
 const HEAVY_CHASSIS = new Set(['juggernaut', 'heavy_mortar_walker', 'light_apc', 'siege_tank', 'awacs_rover']);
@@ -24,7 +25,7 @@ export function createWreckSystem({ bus = defaultEventBus } = {}) {
     return HEAVY_CHASSIS.has(bot?.chassisId) || ch?.unitClass === 'Vehicle' || ch?.unitClass === 'Heavy';
   }
 
-  function createWreckFromBot(bot, { ammoRatio = 0, rng = Math.random } = {}) {
+  function createWreckFromBot(bot, { ammoRatio = 0, rng = simRandom } = {}) {
     if (!bot) return null;
     const heavy = isHeavyUnit(bot);
     const willCookOff =

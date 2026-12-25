@@ -13,6 +13,7 @@ function dist2D(ax, az, bx, bz) {
 export function createSapperSystem({ bus = defaultEventBus } = {}) {
   let activeBus = bus;
   let arena = null;
+  let defaultOnTileChanged = null;
   let burrowTrails = []; // { id, botId, x, z, remainingSec }
   let plantedC4s = []; // { id, ownerBotId, ownerTeam, targetId, x, z, timerSec, defuseProgress, beingDefusedBy }
   let activeThumpers = []; // { id, team, x, z, radius, remainingSec }
@@ -221,7 +222,7 @@ export function createSapperSystem({ bus = defaultEventBus } = {}) {
     return lowProfile ? baseRadius * 0.5 : baseRadius;
   }
 
-  function detonateC4(c4, bots = [], envSystem = null) {
+  function detonateC4(c4, bots = [], envSystem = null, onTileChanged = null) {
     c4.detonated = true;
     for (const bot of bots) {
       if (bot.hp > 0 && !bot.godMode) {
@@ -237,6 +238,7 @@ export function createSapperSystem({ bus = defaultEventBus } = {}) {
     if (arena?.grid) {
       const gx = Math.floor(c4.x);
       const gz = Math.floor(c4.z);
+      const tileCb = onTileChanged ?? defaultOnTileChanged;
       for (let dz = -1; dz <= 1; dz += 1) {
         for (let dx = -1; dx <= 1; dx += 1) {
           const tx = gx + dx;
@@ -244,6 +246,7 @@ export function createSapperSystem({ bus = defaultEventBus } = {}) {
           const t = arena.grid[tz]?.[tx];
           if (t === TILE.BREACH_WALL || t === TILE.LOW_WALL) {
             arena.grid[tz][tx] = TILE.FLOOR;
+            tileCb?.(tx, tz, TILE.FLOOR);
           }
         }
       }
@@ -255,6 +258,7 @@ export function createSapperSystem({ bus = defaultEventBus } = {}) {
   function init(ctx = {}) {
     activeBus = ctx.bus ?? ctx.eventBus ?? defaultEventBus;
     arena = ctx.arena ?? null;
+    defaultOnTileChanged = ctx.onTileChanged ?? null;
     burrowTrails = [];
     plantedC4s = [];
     activeThumpers = [];
@@ -264,6 +268,7 @@ export function createSapperSystem({ bus = defaultEventBus } = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const bots = ctx.bots ?? [];
     const envSystem = ctx.environmentSystem ?? null;
+    const onTileChanged = ctx.onTileChanged ?? defaultOnTileChanged;
 
     for (const bot of bots) {
       if ((bot.burrowCooldown ?? 0) > 0) bot.burrowCooldown = Math.max(0, bot.burrowCooldown - dt);
@@ -302,7 +307,7 @@ export function createSapperSystem({ bus = defaultEventBus } = {}) {
       }
       c4.timerSec -= dt;
       if (c4.timerSec <= 0) {
-        detonateC4(c4, bots, envSystem);
+        detonateC4(c4, bots, envSystem, onTileChanged);
         plantedC4s.splice(i, 1);
       }
     }

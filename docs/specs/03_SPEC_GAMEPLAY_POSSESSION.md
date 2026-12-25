@@ -20,8 +20,8 @@
 - **`[PLANNED P2]` #3 Testmodus Pause-Klick -> Jump**: LMB im Testmodus-Pausemodus bei anvisiertem eigenem `inspectedBot` hebt Pause sofort auf, verlässt Drohnen-Modus und führt `switchTo(bot.id, 0, { instant: true })` aus.
 
 ### 1.3 `[PLANNED P3..P5]` Steuerung & Pacing-Erweiterungen
-- **`[PLANNED P3]` #4 Fahrzeuge drehen vor Fahrt**: `siege_tank`, `light_apc`, `awacs_rover`, `heavy_mortar_walker` drehen erst auf `moveYaw` (Ketten gegenläufig); Vorwärtsfahrt erst ab **`|Δyaw| <= 18°`** (nimmt übertriebene Hektik raus).
-- **`[PLANNED P3]` #8 Drohnen-Absturz + Boden-AoE**: Abgeschossene Drohne (`spotter_drone`, `interceptor_drone`, `cargo_drone`) stürzt mit Schwerkraft (`14 m/s²`), Taumel-Rotation & Rauchfahne ab -> Bodenaufprall-Explosion + AoE (**`2.5m` Kern hoher Schaden**, **`5.5m` leichter Streifschaden**).
+- **`[IMPLEMENTED v1.7-P3]` #4 Fahrzeuge drehen vor Fahrt**: `siege_tank`, `light_apc`, `awacs_rover`, `heavy_mortar_walker` drehen erst auf `moveYaw` (Ketten gegenläufig); Vorwärtsfahrt erst ab **`|Δyaw| <= 18°`** (nimmt übertriebene Hektik raus).
+- **`[IMPLEMENTED v1.7-P3]` #8 Drohnen-Absturz + Boden-AoE**: Abgeschossene Drohne (`spotter_drone`, `interceptor_drone`, `cargo_drone`) stürzt mit Schwerkraft (`14 m/s²`), Taumel-Rotation & Rauchfahne ab -> Bodenaufprall-Explosion + AoE (**`2.5m` Kern hoher Schaden**, **`5.5m` leichter Streifschaden**).
 - **`[PLANNED P4]` #16 Live-Ziel-Fadenkreuz & `B1–B5`**: Leichtgewichtiger Live-Aim-Check entlang Blickstrahl (`prefilterTargets` + `checkLineOfSight`, 0 extra Draw-Calls):
   - Gegner im Visier & `Distanz <= maxRange` (treffbar): Fadenkreuz **rot / sanft pulsierend (`<= 1 Hz`)**.
   - Gegner im Visier & `Distanz > maxRange`: Fadenkreuz **gelb/orange** (`AUSSER REICHWEITE` + Distanz).
@@ -42,8 +42,8 @@
 - **Uplink-Timing**: Basis `1.5s`; unter Feuer (`<=2.0s`) `2.5s`; `FORWARD_RELAY` `1.0s`; `UPLINK_BOOSTER` `0.5s`; Abbruch bei jedem Treffer `DMG>0`. Voraussetzung: `LOS` oder `<20m` Funk (`spotter_drone 40m`, `awacs_rover 35m`, Relay unbegrenzt).
 - **Tod -> Last-Stand -> Eject / Re-Boot**: `12m F_MARK`, Killcam-Strahl (`2.5s`), `emergencyEject=true` (`0.8s`) oder `1.0s` Re-Boot (`1..6`), Alarm-Sprung (`Space`).
 - **Home-Feld Recharge & Return**: Eigene Einheiten im Home-Feld laden `10%/s` HP & Munition und kehren ab **`>= 80%`** HP & Munition automatisch zurück.
-- **`[PLANNED P3]` #13 Home-Aufladen bricht bei Beschuss ab**: Wenn `simTime - lastHitAt <= 3.0s` **oder** Gegner in `<= 18m` mit `LOS` -> Aufladen sofort pausieren & aktiv kämpfen (verhindert passives Erschießen im Home-Feld!).
-- **`[PLANNED P3]` Entflechtung `possession.js` ↔ `botManager.js`**: Alte autonome P1-KI-Schleife (`updateAutonomousBots`) aus `possession.js` entfernen/überführen -> `possession.js` verantwortet nur Slot-Uplink, Eject/Reboot & Direct-Command-Dispatch; `botManager.js` führt einheitlich KI & Locomotion.
+- **`[IMPLEMENTED v1.7-P3]` #13 Home-Aufladen bricht bei Beschuss ab**: Wenn `simTime - lastHitAt <= 3.0s` **oder** Gegner in `<= 18m` mit `LOS` -> Aufladen sofort pausieren & aktiv kämpfen (verhindert passives Erschießen im Home-Feld!).
+- **`[IMPLEMENTED v1.7-P3]` Entflechtung `possession.js` ↔ `botManager.js`**: Alte autonome P1-KI-Schleife (`updateAutonomousBots`) aus `possession.js` entfernen/überführen -> `possession.js` verantwortet nur Slot-Uplink, Eject/Reboot & Direct-Command-Dispatch; `botManager.js` führt einheitlich KI & Locomotion.
 - **`[PLANNED P5]` Post-Switch Uplink-Cooldown (Kritik #9)**: **`6–8s`** Cooldown nach manuellem Possession-Wechsel (ausgenommen `EMERGENCY_EJECT` & `test_mode`), gegen hektisches Bot-Hopping.
 
 ## 4. BEFEHLS-HIERARCHIE & DIREKTBEFEHLE (`[IMPLEMENTED v1.6]`)

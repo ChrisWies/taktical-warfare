@@ -1,6 +1,6 @@
 # 04_SPEC_CHIPS_AI_WORKER.md — CHIP-EVALUATOR, WEB WORKER, 2D-BFS & CLUSTER-KI (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1/P3/P5] · [DEFERRED P6]
-# OWNS_FILES: src/gameplay/botManager.js, src/gameplay/aiWorker.js [PLANNED P1: src/gameplay/chipEvaluatorCore.js]
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P3/P5] · [DEFERRED P6]
+# OWNS_FILES: src/gameplay/chipEvaluatorCore.js, src/gameplay/botManager.js, src/gameplay/aiWorker.js
 # EXPORTS_SOT: evaluateUnitChips, evaluateCondition, findPath2DBFS, buildSectorGraph, isChipAllowedForChassis, checkOverclockSynergy, AI_DOCTRINES, CLUSTER_TEMPLATES
 # INVARIANTS: 4 staggered Gruppen (0.2s, 0.6s Hysterese) | Worker >=30 Einheiten | >=1.0m Oberflächenabstand + +1.1m Panzerrohr | S_OPTIMAL_RANGE != maxRange | mapRevision invalidiert Worker-Intents [P1]
 # TESTS: tests/chipsAiWorker.test.js, tests/arenaFramingAndBotAi.test.js, tests/tacticalBatchFixes.test.js
@@ -20,21 +20,21 @@
 - Overclock (`300 Scrap`, `+10%`, `01B` §2); `[ACE-RESERVE-SLOT]` nur ab `Rang>=3` & nicht in gespiegelter Liga; `ENV_REFLEX_MODES` (`AUTO_TACTICAL` | `AGGRESSIVE_LIGHTS` | `STEALTH_DARK`).
 - `effectiveSightRange = baseSight * timeOfDayFactor * weatherFactor * nightOpticsFactor`, lokal übersteuert durch `FLARE`/`SMOKE`/`JAMMER`/`AWACS`.
 
-## 4. `aiWorker.js` — WEB WORKER PROTOKOL & `[PLANNED P1]` PARITÄTS-FIX
+## 4. `aiWorker.js` — WEB WORKER PROTOKOL, PARITÄT & `mapRevision` (`[IMPLEMENTED v1.7-P1]`)
 - **`[IMPLEMENTED v1.6]`**: Aktiv ab `workerThreshold=30`; `INIT_MAP`, `TICK_BATCH` (`Float32Array` `UNIT_SNAPSHOT_STRIDE=9`), `BATCH_INTENTS`, automatischer Sync-Fallback bei Error.
-- **`[PLANNED P1]` Echte Worker-Sync-Parität & `mapRevision` (Kritik #5)**:
-  - *Bekannte v1.6-Lücke:* `evaluateGroupWorker()` in `botManager.js:804-844` überspringt aktuell `resolveActionGoal()`, `applyEnvironmentalReflex()`, `computeLeadTargetPos()`, `overclockBonus`, `weaponMaxRange`/`holdFire` und `activeChipLabel`!
-  - *Fix:* Gemeinsames reines Modul **`chipEvaluatorCore.js`** (oder komplette Zusammenführung der Post-Evaluation in Main/Worker) + **`mapRevision`-Zähler** in `INIT_MAP` & `BATCH_INTENTS` — veraltete Intents nach `notifyLowWallFlattened` / Tile-Änderung werden sofort verworfen.
-  - *Hinweis `balanceConfig`-Ballast:* Durch den internen 5er-Split (`P1`) lädt `aiWorker.js` künftig nur schlanke `chipsConfig`/`unitsConfig` statt UI-/Audio-Texte!
+- **`[IMPLEMENTED v1.7-P1]` Echte Worker-Sync-Parität & `mapRevision` (`7e17dc4`, Kritik #5)**:
+  - Gemeinsames reines Modul **`src/gameplay/chipEvaluatorCore.js`** (schlanke Imports: nur `chipsConfig.js`, `unitsConfig.js`, `weaponsRegistry.js` — kein `balanceConfig.js`, kein UI/Audio/Three.js).
+  - `botManager.js` (`evaluateGroupSync`/`evaluateGroupWorker`) & `aiWorker.js` (`processWorkerMessage`) nutzen identisches `evaluateUnitFullIntent()` (`resolveActionGoal`, `computeEnvironmentalReflexState`, `computeLeadTargetPos`, `overclockBonus`, `weaponMaxRange`/`holdFire`, `aimDelay`, `activeChipLabel`) und identisches `applyEvaluatedIntent()`.
+  - **`mapRevision`-Zähler** in `INIT_MAP`, `MAP_READY` & `BATCH_INTENTS`: `notifyTileChanged` / `notifyLowWallFlattened` inkrementiert `mapRevision++`, leert `lastIntents`, rebuildet den Sektor-Graph und verwirft verspätete Worker-Batches (`staleBatchesDiscarded++`).
 
 ## 5. `2D-BFS`, STAU-AUFLÖSUNG, MÖRSER-DISTANZ & KOLLISIONS-KI
 - **`[IMPLEMENTED v1.6]`**: Direktes `2D-BFS` (`<=40m` oder `<120x120`); `16x16` Sektor-Graph ab `>=160x160` (`>40m`); Fahrzeug-Freiraum `>=3m` (`light_apc`, `siege_tank`, `awacs_rover`, `heavy_mortar_walker`).
-- **`[PLANNED P3]` #7 Bot-Stau in Reihe -> Neuwegsuche**:
+- **`[IMPLEMENTED v1.7-P3]` #7 Bot-Stau in Reihe -> Neuwegsuche**:
   - Aktuell misst `possession.js:539` `moved` **vor** Bot-Separierung -> `_stuckTimer` feuert bei gegenseitigem Blockieren nie!
   - Fix: Netto-Fortschritt zum Ziel **nach Separation** messen (`netProgress < 0.15m` über `0.5s`); bei Stau dynamischen Flanken-Umweg bzw. neue `2D-BFS`-Route mit temporär erhöhten Kosten auf belegten Nachbarzellen berechnen.
-- **`[PLANNED P3]` #11 Echter Kollisionsradius & Ecken-Entkeilung**: Panzerketten/Walker-Beine nutzen echten `CHASSIS_STATS[id].radius` statt `0.26m`-Clamp; bei Ecken-Verkeilung sanftes Herausdrücken entlang Wandnormale + sofortige BFS-Neuberechnung.
-- **`[PLANNED P3]` #12 Mörser-Distanzband**: `botManager.js:636-655` darf Mörser (`mortar`, `heavy_mortar_walker`) nicht bis `3.5m` ans Ziel laufen lassen -> Zielband **`[minRange + 2.0m, maxRange - 3.0m]`** erzwingen (`< minRange`: geordneter Rückzug/Seitenschritt falls begehbar, sonst mit Rücken zur Wand stehen bleiben & Sekundärwaffe nutzen).
-- **`[PLANNED P3]` Einheitlicher KI-Owner**: `possession.js:updateAutonomousBots()` in `botManager.js` integrieren (Ende der Doppel-KI).
+- **`[IMPLEMENTED v1.7-P3]` #11 Echter Kollisionsradius & Ecken-Entkeilung**: Panzerketten/Walker-Beine nutzen echten `CHASSIS_STATS[id].radius` statt `0.26m`-Clamp; bei Ecken-Verkeilung sanftes Herausdrücken entlang Wandnormale + sofortige BFS-Neuberechnung.
+- **`[IMPLEMENTED v1.7-P3]` #12 Mörser-Distanzband**: `botManager.js:636-655` darf Mörser (`mortar`, `heavy_mortar_walker`) nicht bis `3.5m` ans Ziel laufen lassen -> Zielband **`[minRange + 2.0m, maxRange - 3.0m]`** erzwingen (`< minRange`: geordneter Rückzug/Seitenschritt falls begehbar, sonst mit Rücken zur Wand stehen bleiben & Sekundärwaffe nutzen).
+- **`[IMPLEMENTED v1.7-P3]` Einheitlicher KI-Owner**: `possession.js:updateAutonomousBots()` in `botManager.js` integrieren (Ende der Doppel-KI).
 - **`[PLANNED P5]` `RANGE_KEEPING_BASE` (`G1/G2`) & `K4` Search & Secure**:
   - Ring `[minRange+margin, maxRange-margin]` mit **`±1.5m` Hysterese-Totband** (Nahkampf `CLUB`/`FLAMETHROWER` ausgenommen); **`S_OPTIMAL_RANGE` bleibt strikt auf `optimalRange`**.
   - `K4` („Search & Secure“): Bots sichern nach Gefecht Wracks/Minen/Loot **nur**, wenn `C_NO_ENEMY` wahr ist.

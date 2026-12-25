@@ -42,11 +42,12 @@ test('All teams wear neutral steel armor while emissives/stripes respect all 4 c
     const enemy = buildUnitModel(cid, { team: 'TEAM_RED', palette: COLORBLIND_PALETTES.STANDARD, presetId: 'standard' });
 
     assert.equal(ally.userData.mats.baseHex, ARMOR_SLATE_HEX);
-    assert.equal(ally.userData.mats.vestHex, ALLY_VEST_HEX);
+    // v1.5 Option A: neutral Army-Blue armor (#5B7696 / #7492B5) + team-colored vests
+    assert.equal(ally.userData.mats.vestHex, '#38BDF8');
     assert.equal(ally.userData.mats.highlightHex, ARMOR_HIGHLIGHT_HEX);
 
     assert.equal(enemy.userData.mats.baseHex, ENEMY_ARMOR_BASE_HEX);
-    assert.equal(enemy.userData.mats.vestHex, ENEMY_VEST_HEX);
+    assert.equal(enemy.userData.mats.vestHex, '#FB7185');
     assert.equal(enemy.userData.mats.highlightHex, ENEMY_HIGHLIGHT_HEX);
     assert.equal(ally.userData.mats.visorHex, '#38BDF8');
     assert.equal(enemy.userData.mats.visorHex, '#FB7185');
@@ -54,8 +55,8 @@ test('All teams wear neutral steel armor while emissives/stripes respect all 4 c
     // Hit flash and restore must restore neutral steel armor (#647082 / #738094)
     updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, hitFlashTimer: 0.2 }, 0.016);
     updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, hitFlashTimer: 0 }, 0.016);
-    assert.equal(`#${enemy.userData.mats.vestMat.color.getHexString().toUpperCase()}`, '#647082');
-    assert.equal(`#${enemy.userData.mats.armorHighlightMat.color.getHexString().toUpperCase()}`, '#738094');
+    assert.equal(`#${enemy.userData.mats.vestMat.color.getHexString().toUpperCase()}`, '#FB7185');
+    assert.equal(`#${enemy.userData.mats.armorHighlightMat.color.getHexString().toUpperCase()}`, '#7492B5');
 
     if (cid === 'ghost') {
       updateUnitAnimation(enemy, { chassisId: cid, hp: 50, maxHp: 100, cloaked: true }, 0.016);
@@ -82,7 +83,7 @@ test('All teams wear neutral steel armor while emissives/stripes respect all 4 c
   // Verify all 4 COLORBLIND_PALETTES recolor emissive/accent without tinting neutral armor
   for (const [palId, pal] of Object.entries(COLORBLIND_PALETTES)) {
     const unit = buildUnitModel('hunter', { team: 'TEAM_RED', palette: pal, presetId: 'standard' });
-    assert.equal(unit.userData.mats.baseHex, '#647082', `${palId} armor must stay neutral steel`);
+    assert.equal(unit.userData.mats.baseHex, '#5B7696', `${palId} armor must stay Army-Blue steel`);
     const expected = palId === 'STANDARD' ? '#FB7185' : pal.TEAM_RED;
     assert.equal(unit.userData.mats.accentHex, expected, `${palId} accent mismatch`);
     assert.equal(unit.userData.mats.visorHex, expected, `${palId} visor mismatch`);
@@ -191,18 +192,18 @@ test('Commander/Drone mode flies along 3D crosshair, clamps to 10m height & aren
   assert.equal(ctrl.isDroneFrozen(), true);
 
   const before = ctrl.getDronePos();
-  router.setControlInput({ fire: true });
+  router.setControlInput({ moveVec: [0, 1] });
   router.update(0);
   ctrl.update(0, { arena: arenaRect, bots: Array.from(bots.values()), realDt: 0.2, allowUnlockedDroneMove: true });
   const after = ctrl.getDronePos();
   const aim = aimDirFromYawPitch(0, -0.5);
-  assert.ok(after.z < before.z, 'Drone must move forward along negative Z at yaw=0');
-  assert.ok(after.y < before.y, 'Drone must descend along negative pitch aim vector');
+  assert.ok(after.z < before.z, 'Drone must move forward along negative Z at yaw=0 via WASD');
+  assert.equal(after.y, before.y, 'Horizontal WASD drone flight keeps altitude fixed');
   assert.ok(aim.y < 0 && lastCam.y === after.y);
 
-  // Clamp height strictly to [DRONE_MIN_Y, DRONE_MAX_Y=10] and rect border + 8m
-  assert.equal(DRONE_MAX_Y, 10.0);
-  const clampedHigh = clampDronePosition({ x: 999, y: 50, z: -999 }, arenaRect);
+  // Clamp height strictly to [DRONE_MIN_Y=3.0, DRONE_MAX_Y=50.0] and rect border + 8m
+  assert.equal(DRONE_MAX_Y, 50.0);
+  const clampedHigh = clampDronePosition({ x: 999, y: 90, z: -999 }, arenaRect);
   assert.equal(clampedHigh.y, DRONE_MAX_Y);
   assert.equal(clampedHigh.x, 60 + DRONE_BORDER_MARGIN);
   assert.equal(clampedHigh.z, -DRONE_BORDER_MARGIN);

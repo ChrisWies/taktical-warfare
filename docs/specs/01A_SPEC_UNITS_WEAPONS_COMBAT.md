@@ -1,13 +1,13 @@
 # 01A_SPEC_UNITS_WEAPONS_COMBAT.md — EINHEITEN, WAFFEN, ITEMS & KAMPF-CONFIGS (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1..P5/P7] · [DEFERRED P6] · [NON-GOAL]
-# OWNS_FILES: src/config/weaponsRegistry.js, src/config/balanceConfig.js [PLANNED P1: src/config/unitsConfig.js, src/config/combatConfig.js]
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P2..P5/P7] · [DEFERRED P6] · [NON-GOAL]
+# OWNS_FILES: src/config/weaponsRegistry.js, src/config/unitsConfig.js, src/config/balanceConfig.js
 # EXPORTS_SOT: FLOORS, ELEVATION_EXCEPTIONS, PERF_CONFIG, DIFFICULTY, POWER_BRACKETS, POWER_SCORE_WEIGHTS, CRATE_LOOT_CONFIG, RADAR_WEIGHTS, ARENA_SCALING, CHASSIS_STATS, STARTER_BOTS, STARTER_UNLOCKED_UNITS, TEST_STARTING_SCRAP, VIP_UNIT_STATS, ELITE_ANKER, WEAPONS_REGISTRY, WEAPON_IDS, WEAPON_UPGRADE_CONFIG, WEAPON_UPGRADE_RULES, CORE_ITEMS, MINES_CATALOG, GADGETS_CATALOG, CARGO_DRONE_CONFIG, BLACK_MARKET_PROTOTYPES_CATALOG, CHASSIS_SPECIALIZATIONS, COMMAND_UPGRADES, CAMO_SKINS_CATALOG, WRECK_DECAY_CONFIG, OVERHEAT_CONFIG, ARMOR_CONFIG, HITZONE_CONFIG, AEGIS_SHIELD_CONFIG, DOME_SHIELD_CONFIG, TIME_ZONE_CONFIG, SMOKE_CONFIG, ACID_CONFIG, AIM_DELAY_BY_WEAPON, SUPPRESSION_CONFIG, PEEK_CONFIG, TERRAIN_MOD_CONFIG, WEAPON_RANGE_CONFIG, WEAPON_HUD_RULES, WEAPON_DESC_TEMPLATE, SOLAR_HARVESTER_CONFIG, OVERCHARGED_CAPACITOR_CONFIG, MORTAR_BALLISTICS_CONFIG
 # INVARIANTS: 0 Magic Numbers außerhalb src/config/ | 17 Chassis | 20 Waffen | 6 Black-Market-Mods | FLOORS=1 | E4/F8/K1/J2=[NON-GOAL]
 # TESTS: tests/configIntegrity.test.js, tests/voxelDdaWeapons.test.js, tests/muzzleOrigins.test.js, tests/sapperWreckGadgets.test.js
 
 ## 1. GLOBAL, PERFORMANCE, POWER-SCORE & LOOT CONSTANTS (`[IMPLEMENTED v1.6]`)
 - `FLOORS=1` | `ELEVATION_EXCEPTIONS`: `spotter_drone=4.0m`; `interceptor_drone=4.0m`; `cargo_drone=6.0m`; `cargo_drone_low=2.5m` (Spieler-Drohne manuell `DRONE_MIN_Y=3.0m .. DRONE_MAX_Y=50.0m`, `DRONE_BORDER_MARGIN=8.0m` in `playerController.js`).
-- `PERF_CONFIG`: `staggerGroups=4`; `maxBotsPerGroup=25`; `aiTickSec=0.2`; `hysteresisSec=0.6`; `workerThreshold=30`; `clusterEvalSec=1.0`; `skyLerpSec=0.5`; `chunkSize=16`; `replaySampleSec=0.25`; `maxSavedReplays=10`; `maxBattleLogs=100`; `maxStatsRunsPerBot=100`; `maxRosterBots=25`; `maxSavedClusters=10`; `aimDelayRange=[0.6,0.9]s`; `stuckTimerSec=0.8`; `lowHpSparksRatio=0.30`; `lowAmmoPistolDmg=5`; `lowAmmoPistolCd=2.0s`; `mgVoiceCap=4`; `audioTrimThreshold=0.02`; `threatDecaySec=3.0`; `devModeRefreshHz=4`; `maxFrameDtSec=0.1`; `fixedTickHz=60`; `interpolationBufferMs=50`; `cullDistByPreset={performance:60, low:60, standard:70, high:75, ultra:95}`.
+- `PERF_CONFIG`: `staggerGroups=4`; `maxBotsPerGroup=25`; `aiTickSec=0.2`; `hysteresisSec=0.6`; `workerThreshold=30`; `clusterEvalSec=1.0`; `skyLerpSec=0.5`; `chunkSize=16`; `replaySampleSec=0.25`; `maxSavedReplays=10`; `maxBattleLogs=100`; `maxStatsRunsPerBot=100`; `maxRosterBots=25`; `maxSavedClusters=10`; `aimDelayRange=[0.6,0.9]s`; `stuckTimerSec=0.8`; `lowHpSparksRatio=0.30`; `lowAmmoPistolDmg=5`; `lowAmmoPistolCd=2.0s`; `mgVoiceCap=4`; `audioTrimThreshold=0.02`; `threatDecaySec=3.0`; `devModeRefreshHz=4`; `maxFrameDtSec=0.1`; `fixedTickHz=60`; `fixedDtSec=1/60`; `maxSubSteps=4`; `interpolationBufferMs=50`; `cullDistByPreset={performance:60, low:60, standard:70, high:75, ultra:95}`.
 - `DIFFICULTY`: `easy=0.85` | `normal=1.0` | `hard=1.25` (skaliert Gegner-HP/Schaden).
 - `POWER_SCORE_FORMULA`: `chassisBaseCost + weaponUpgradeLv * 40 + moduleCost + chipCost * 15` (`POWER_SCORE_WEIGHTS`: `weaponUpgradeFactor=40`, `chipCostFactor=15`; Fahrzeuge belegen Multi-Slots).
 - `POWER_BRACKETS`: `BRONZE=[0,500]` | `SILBER=[501,1200]` | `GOLD=[1201,2500]` | `HEAVY=[2501,Infinity]`.
@@ -39,8 +39,8 @@
 | 17 | `mole_sapper` | Mole-Sapper | Bot | 1 | 1x1 | 0.50 | 75 | 1.10x | 16m | `PISTOL`/Bohrer+3xC4 | T2 / `350` | 110 | `A_BURROW` (`18m`/`26m` Overclock, `18s` CD, `1.2s` graben); `A_PLANT_C4`; `A_BURROW_MINE`; `A_SAPPER_DETONATE`; `LOW_PROFILE` (`>=160x160`) | Untergrund-Saboteur mit Bohrkopf und Haft-C4. | Grabe unter `DOME_SHIELD` und Mauern durch, aber meide `SEISMIC_THUMPER`-Radien. |
 
 - **`STARTER_BOTS` (v1.5 IST — 5 Starter)**: `Standard-Scout` (`scout`+`SMG`) | `Salven-Hunter` (`hunter`+`BURST_RIFLE`) | `Schild-Aegis` (`aegis`+`SMG`) | `Nachschub-Mule` (`mule`+`PISTOL`) | `Artillerie-Mortar` (`mortar`+`MORTAR`).
-- *Hinweis Code-Drift:* `STARTER_UNLOCKED_UNITS` steht aktuell noch auf `['scout','hunter','aegis','mule']` (Abgleich mit `mortar` in **`[PLANNED P1]`**).
-- **`TEST_STARTING_SCRAP=9999`**: `// TODO: TEST_OVERRIDE` in `balanceConfig.js` + entsperrter Shop in `workshopView.js` -> **`[PLANNED P1]`** sauber hinter `userSettings.gameplay.testerMode` kapseln.
+- **`STARTER_UNLOCKED_UNITS` (`[IMPLEMENTED v1.7-P1]`)**: `['scout','hunter','aegis','mule','mortar']` (5 Starter, synchron zu `STARTER_BOTS`).
+- **`TEST_STARTING_SCRAP=9999` (`[IMPLEMENTED v1.7-P1]`)**: Greift in `main.js`, `devMode.js` & `settingsModal.js` nur noch bei aktivem `userSettings.gameplay.testerMode` / `testerUnlockAll`; Shop-Käufe in `workshopView.js` sind über `getWorkshopPurchaseGate` an Bootcamp-Stufen bzw. `testerMode` gekoppelt.
 - **`VIP_UNIT_STATS`**: `HP=80`, `Slots=0`, unbewaffnet, `Speed=0.95x`, `Radius=0.45m`, reagiert auf `Q`/`E`.
 - **`ELITE_ANKER`**: Verstärkter Kommando-`Aegis`/Relais-Bot (`HP=320`, `2.1x` Basis), Drop: Blackbox-Daten-Modul.
 

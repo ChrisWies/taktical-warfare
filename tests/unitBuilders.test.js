@@ -30,7 +30,7 @@ test('unitBuilders satisfies Module Interface Contract and builds all 17 CHASSIS
     assert.equal(typeof unitBuilders[fn], 'function');
   }
   assert.equal(CONTOUR_THRESHOLD_DEG, 20);
-  assert.equal(CONTOUR_COLOR_HEX, '#0B0F17');
+  assert.equal(CONTOUR_COLOR_HEX, '#18222E');
   assert.equal(INVERTED_HULL_SCALE, 1.035);
   assert.equal(CONTOUR_MAX_DIST_M, 40);
 
@@ -62,7 +62,7 @@ test('unitBuilders satisfies Module Interface Contract and builds all 17 CHASSIS
 
     for (const hull of group.userData.invertedHulls) {
       assert.equal(hull.material.side, THREE.BackSide);
-      assert.equal(`#${hull.material.color.getHexString().toUpperCase()}`, '#0B0F17');
+      assert.equal(`#${hull.material.color.getHexString().toUpperCase()}`, '#18222E');
       assert.ok(Math.abs(hull.scale.x - INVERTED_HULL_SCALE) < 1e-6);
     }
 
@@ -74,7 +74,7 @@ test('unitBuilders satisfies Module Interface Contract and builds all 17 CHASSIS
         assert.equal(isAllowed, true, `${chassisId} mesh material must be Lambert or Basic in standard preset`);
         if (obj.name === 'tw_joint') {
           jointCount += 1;
-          assert.equal(`#${obj.material.color.getHexString().toUpperCase()}`, '#2B3340');
+          assert.equal(`#${obj.material.color.getHexString().toUpperCase()}`, '#334357');
         }
       }
     });
@@ -204,13 +204,13 @@ test('worldRenderer culls both outline passes beyond 40m & in performance preset
   const dir = scene.children.find((o) => o.isDirectionalLight);
   assert.ok(hemi);
   assert.ok(dir);
-  assert.equal(hemi.color.getHex(), 0xdce6f5);
-  assert.equal(hemi.groundColor.getHex(), 0x475569);
+  assert.equal(hemi.color.getHex(), 0x9ec9f2);
+  assert.equal(hemi.groundColor.getHex(), 0x5c6e84);
   assert.equal(hemi.intensity, 1.15);
-  assert.equal(dir.color.getHex(), 0xffffff);
-  assert.equal(dir.intensity, 0.95);
+  assert.equal(dir.color.getHex(), 0xfff8eb);
+  assert.equal(dir.intensity, 1.75);
   assert.equal(dir.castShadow, false);
-  assert.equal(`#${scene.fog.color.getHexString().toUpperCase()}`, '#94A3B8');
+  assert.equal(`#${scene.fog.color.getHexString().toUpperCase()}`, '#8CA6C2');
 
   // Load small arena with LOW_WALL to verify chunk-batched barricade outline hull
   const grid = Array.from({ length: 8 }, () => Array(8).fill(TILE.FLOOR));

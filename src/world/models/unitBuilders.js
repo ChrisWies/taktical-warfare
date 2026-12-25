@@ -2625,12 +2625,14 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   const { pivots, anim, mats, meta, chassisId } = meshGroup.userData;
   anim.time += dt;
 
-  // 1. Movement / Gait / Wheel & Track Rotation / 2-Bone IK
-  const speed = typeof unitState.moveSpeed === 'number'
-    ? unitState.moveSpeed
-    : (Number.isFinite(unitState.vx) || Number.isFinite(unitState.vz))
-      ? Math.hypot(unitState.vx ?? 0, unitState.vz ?? 0)
-      : (unitState.isMoving ? (CHASSIS_STATS[unitState.chassisId]?.speed ?? 1.0) : 0);
+  // 1. Movement / Gait / Wheel & Track Rotation / 2-Bone IK (#10: real delta only)
+  const speed = Number.isFinite(unitState.actualSpeed)
+    ? Math.max(0, unitState.actualSpeed)
+    : (typeof unitState.moveSpeed === 'number'
+      ? unitState.moveSpeed
+      : (Number.isFinite(unitState.vx) || Number.isFinite(unitState.vz))
+        ? Math.hypot(unitState.vx ?? 0, unitState.vz ?? 0)
+        : (unitState.isMoving ? (CHASSIS_STATS[unitState.chassisId]?.speed ?? 1.0) : 0));
 
   let turnVel = 0;
   if (typeof unitState.turnRateVel === 'number') {
@@ -2644,15 +2646,15 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   if (typeof unitState.yaw === 'number') anim.lastYaw = unitState.yaw;
   const isTurning = Math.abs(turnVel) > 0.08;
 
-  const movingFactor = unitState.isMoving || speed > 0.05 ? Math.min(1.4, Math.max(0.3, speed)) : 0;
+  const movingFactor = speed > 0.08 ? Math.min(1.4, Math.max(0.25, speed)) : 0;
   const turnFactor = isTurning ? Math.min(1.0, Math.abs(turnVel) * 0.45) : 0;
   const activeGaitFactor = (chassisId === 'mortar' || chassisId === 'heavy_mortar_walker')
     ? Math.max(movingFactor, turnFactor * 0.75)
     : movingFactor;
 
-  if (typeof unitState.walkPhase === 'number' && unitState.isMoving) {
+  if (typeof unitState.walkPhase === 'number' && speed > 0.08) {
     anim.walkPhase = unitState.walkPhase;
-  } else if (speed > 0.05) {
+  } else if (speed > 0.08) {
     const legSample = pivots.bipedLegs?.[0];
     const totalLen = legSample ? (legSample.thighLen + legSample.shinLen) : 0.6;
     const strideLen = Math.min(0.85 * totalLen, 0.30 * totalLen + speed * 0.28);

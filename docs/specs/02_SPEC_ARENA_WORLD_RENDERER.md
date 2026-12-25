@@ -44,8 +44,8 @@
 ## 6. COMPLETE TILE, HAZARD & NEUTRAL OBJECT MATRIX (`[IMPLEMENTED v1.6]`)
 | Tile | LOS | Projektil | Begehbar | Mechanik / Konter |
 |---|---|---|---|---|
-| `TILE.WALL` | blockt | blockt | nein | **Unzerstörbar (`Infinity`)**, Perimeter/Blöcke — **`[PLANNED P2]` #15: Einschussloch, kein Standard-Ricochet!** |
-| `TILE.CORE_WALL` | blockt | blockt | nein | Unzerstörbar, blockt `A_BURROW` — **`[PLANNED P2]` #15: Reflektierende Panzerwand (1x Ricochet, `skipDecal:true`)!** |
+| `TILE.WALL` | blockt | blockt | nein | **Unzerstörbar (`Infinity`)**, Perimeter/Blöcke — **`[IMPLEMENTED v1.7-P2]` #15: Einschussloch, kein Standard-Ricochet!** |
+| `TILE.CORE_WALL` | blockt | blockt | nein | Unzerstörbar, blockt `A_BURROW` — **`[IMPLEMENTED v1.7-P2]` #15: Reflektierende Panzerwand (1x Ricochet, `skipDecal:true`)!** |
 | `TILE.FLOOR` / `CEILING` | frei / — | frei / Decke | ja / — | `CEILING` ausgeblendet in Top-Down `T` / Drohne; nimmt Decken-Decals an |
 | `TILE.SILL` / `WINDOW` | blockt / blockt | frei / blockt | nein | `WINDOW` 1. Treffer -> `18–26` Glasscherben -> `SILL` |
 | `TILE.CRATE` | blockt | blockt | nein | `CLUB`-zerbrechbar -> `CRATE_LOOT_CONFIG` |
@@ -61,18 +61,18 @@
 
 ## 7. `Voxel-DDA`, DECAL-FIX, RAUCH, EXPLOSIONEN & `CORE_WALL`
 - **`[IMPLEMENTED v1.6]`**: Prefilter + `Voxel-DDA` + `DOME_SHIELD` Kugel-Schnitt + `Aegis` `110°` + Wall-Decal-Kantenclamp + Decken-Decals (`TILE.CEILING`) + `LASER` `3x Ricochet` (`selfHitOnBounce:true`).
-- **`[PLANNED P2]` #6 Boden-Decals plan waagerecht**:
+- **`[IMPLEMENTED v1.7-P2]` #6 Boden-Decals plan waagerecht**:
   - Signatur-Bug in `worldRenderer.js:2294,2306` fixen (`spawnDecal({ x, y, z, nx:0, ny:1, nz:0, ... })` als **1 Objekt** statt 3 Argumenten).
   - Boden-Treffer in `weapons.js` / `clampWallDecal` mit `(nx=0, ny=1, nz=0)` plan auf `y=0.018` ausrichten (`PlaneGeometry` flach via `nx/ny/nz`-Quaternion + Roll um Welt-Y, Boden-Tile-Clamp).
-- **`[PLANNED P2]` #9 Rauchwolken enden mit Trümmern**: `wreckSmokeEmitters.remainingSec` hart an `sinkAfterSec - 2.0s` koppeln (keine `22.5s` Geister-Rauchfahnen nach Verschwinden der Wracks/Trümmer!); Scorch-Zonen-Rauch (`L2316`) zeitlich deckeln.
-- **`[PLANNED P2]` #14 Explosionen & Rauch nach Bot-Größe**: Stufenlose Skalierung über `sizeFactor = Math.pow(radius / 0.55, 1.35)` (`radius` aus `CHASSIS_STATS`) für Feuerball, Schockwelle, Trümmer & Rauch (Drohne/Scout klein -> Hunter/Aegis mittel -> APC/Walker/Siege-Tank groß).
-- **`[PLANNED P2]` #15 Wand-Einschusslöcher vs. reflektierende Wände**: `weapons.js:919-924` umbauen — Standard-Munition schlägt in **`TILE.WALL`**, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke normal mit Einschussloch ein (`bounces=0` für Standard-Ammo auf Normalwänden); **1x ballistischer Abpraller + Funken + `skipDecal:true` nur an `TILE.CORE_WALL` / `reflectsBallistic:true`** (`LASER` behält 3x Ricochet).
+- **`[IMPLEMENTED v1.7-P2]` #9 Rauchwolken enden mit Trümmern**: `wreckSmokeEmitters.remainingSec` hart an `sinkAfterSec - 2.0s` koppeln (keine `22.5s` Geister-Rauchfahnen nach Verschwinden der Wracks/Trümmer!); Scorch-Zonen-Rauch (`L2316`) zeitlich deckeln.
+- **`[IMPLEMENTED v1.7-P2]` #14 Explosionen & Rauch nach Bot-Größe**: Stufenlose Skalierung über `sizeFactor = Math.pow(radius / 0.55, 1.35)` (`radius` aus `CHASSIS_STATS`) für Feuerball, Schockwelle, Trümmer & Rauch (Drohne/Scout klein -> Hunter/Aegis mittel -> APC/Walker/Siege-Tank groß).
+- **`[IMPLEMENTED v1.7-P2]` #15 Wand-Einschusslöcher vs. reflektierende Wände**: `weapons.js:919-924` umbauen — Standard-Munition schlägt in **`TILE.WALL`**, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke normal mit Einschussloch ein (`bounces=0` für Standard-Ammo auf Normalwänden); **1x ballistischer Abpraller + Funken + `skipDecal:true` nur an `TILE.CORE_WALL` / `reflectsBallistic:true`** (`LASER` behält 3x Ricochet).
 - **`[DEFERRED P6]` Zerstörbare Deckung (`F2–F7`, ohne `F8`)**: `COVER_HP_CONFIG` (`WALL=Infinity`, `LOW_WALL=100`, `HIGH_WALL=300`, `BREACH_WALL=c4Only`, `CRATE=40`), Debris bei `70/40/10%`, Bruchkanten-Decal aus Atlas (kein Mesh-Swap), Einsturz ab `3/4` beschädigten Wänden (`80 DMG`, `6m`), atomare **`arenaGridMutation(gx, gz, newTile)`** (`mapRevision++` + `flatGrid` + `sectorGraph` + Worker-Sync + Chunk-Update).
 
 ## 8. ARENA-QUELLEN, HEX, GROSS-ARENEN & `spawnUtils.js` (`[IMPLEMENTED v1.6]`)
 - **Kuratierte Maps**: `bunker_courtyard` (`40x40`, **4-Tile-Bunkertüren**, **6-eckig `shape:'hex'`**), `hex_fortress`, `semi_default`, `firing_range` (`30x30`), `bootcamp_01..10`.
 - **Generator (`mazeGenerator.js`)**: `semi`, `open`, `rooms`, `hex` (`getHexVerticesWorld`, `hexVoidMask`); bis **`400x400`** im Testmodus (`width >= 90`: bis `72` Blöcke, `260` `LOW_WALL`, `24` Säulen, `48` Kisten, `4` Pedestals; `width < 90` bleibt exakt `3..5` Blöcke / `10..15` Cover für `arenaGenerator.test.js`); automatischer **Sackgassen-Pass**; 3–4 Tiles breite Portale.
-- **`[PLANNED P2]` #1 Hex im Testmodus**: Default-Layout im Testmodus (`modeManager.js:557` **und** `ui.js:2234`) von `'semi'`/`'semi_default'` auf **`'hex'`/`'hex_fortress'`** umstellen.
+- **`[IMPLEMENTED v1.7-P2]` #1 Hex im Testmodus**: Default-Layout im Testmodus (`modeManager.js:557` **und** `ui.js:2234`) von `'semi'`/`'semi_default'` auf **`'hex'`/`'hex_fortress'`** umstellen.
 - **Spawning (`spawnUtils.js`)**: `computeReachableMask`, `isSpawnSpotClear`, `findClearSpawnNear`, `findRandomClearSpawn`, `findHomeSpawn` (prüft BFS-Erreichbarkeit, vollen Chassis-Radius, `hexVoidMask`, Bot-Abstand).
 
 ## 9. `environmentSystem.js` — TAGESZEIT, WETTER, `windVec` & EVENTS (`[IMPLEMENTED v1.6]`)

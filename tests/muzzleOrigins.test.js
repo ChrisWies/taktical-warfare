@@ -116,7 +116,10 @@ test('AI firing in possession.js passes unit muzzle origin to weapons.fireWeapon
     maxHp: 100,
   };
 
-  possession.update(0.016, { bots: [tank, mole, enemy] });
+  // Step multiple ticks so v1.6 turret aim-lock rotates siege_tank onto target before firing
+  for (let i = 0; i < 20; i += 1) {
+    possession.update(0.016, { bots: [tank, mole, enemy] });
+  }
 
   const tankShot = firedOrigins.find((s) => s.id === 'ai_tank');
   const moleShot = firedOrigins.find((s) => s.id === 'ai_mole');

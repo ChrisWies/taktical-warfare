@@ -499,9 +499,8 @@ export function createUiManager() {
             <div class="tw-testmode-controls" style="margin-top:6px;">
               <select class="tw-select" id="tw-testmode-size" aria-label="Arena-Größe" style="flex:1;min-width:98px;">
                 <option value="100">100 x 100</option>
+                <option value="150">150 x 150</option>
                 <option value="200" selected>200 x 200</option>
-                <option value="300">300 x 300</option>
-                <option value="400">400 x 400</option>
               </select>
               <select class="tw-select" id="tw-testmode-units" aria-label="Einheitenverband" style="flex:1;min-width:92px;">
                 <option value="5">5 vs 5</option>
@@ -511,8 +510,8 @@ export function createUiManager() {
                 <option value="100">100 vs 100</option>
               </select>
               <select class="tw-select" id="tw-testmode-layout" aria-label="Layout" style="flex:1;min-width:98px;">
+                <option value="hex" selected>Hex-Festung</option>
                 <option value="semi">Semi-Arena</option>
-                <option value="hex">Hex-Festung</option>
               </select>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap;">
@@ -2229,9 +2228,9 @@ export function createUiManager() {
         return;
       }
       if (e.target.id === 'tw-testmode-start') {
-        const arenaSize = parseInt(shellEl.querySelector('#tw-testmode-size')?.value ?? '200', 10) || 200;
+        const arenaSize = Math.min(200, Math.max(50, parseInt(shellEl.querySelector('#tw-testmode-size')?.value ?? '200', 10) || 200));
         const unitsPerSide = parseInt(shellEl.querySelector('#tw-testmode-units')?.value ?? '15', 10) || 15;
-        const layout = shellEl.querySelector('#tw-testmode-layout')?.value ?? 'semi';
+        const layout = shellEl.querySelector('#tw-testmode-layout')?.value ?? 'hex';
         const startAsSpectator = Boolean(shellEl.querySelector('#tw-testmode-spectator')?.checked);
         ctxRef.onStartMode?.('test_mode', { arenaSize, unitsPerSide, layout, startAsSpectator });
         setScreen(3, 'combat');

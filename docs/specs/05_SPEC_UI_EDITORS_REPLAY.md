@@ -14,7 +14,7 @@
 - **Ebene 1 — 3-Zonen-Startmenü (ausschließlich 3D-Hangar, Kampf-Sim via `dispose()` beendet)**:
   - Top-Bar: `callsign#friendTag`, Rang, `SQUAD_EMBLEM`, `Scrap`, `Power-Score`, `Bracket`, `Arena-Rating`, Audio-Slider.
   - **Links**: `5` Haupt-Buttons (`EINSATZ STARTEN` | `WERKSTATT & SQUAD` | `ARENA- & SEKTOR-EDITOR` | `LABOR & ANALYSE` | `IMPORT / EXPORT (JSON)`), **`ARENA-DUELL / TEAM-SKIRMISH [VORSCHAU]`** (reines UI-Mockup `1v1..5v1`, Labyrinth/Zufall, Größe, Events als Ausblick), **`[SPIEL BEENDEN]`** (speichert Profil -> `window.close()` + Abschluss-Screen).
-  - **Unten mittig (Testmodus-Rahmen)**: Testmodus-Start (Größe `50–400`, Einheiten/Seite, Layout, Checkbox `startAsSpectator` — **`[PLANNED P2]` #1**: Default `#tw-testmode-layout` auf `'hex'` setzen!), Button **`[LIVE-GALERIE]`**.
+  - **Unten mittig (Testmodus-Rahmen)**: Testmodus-Start (Größe `50–400`, Einheiten/Seite, Layout, Checkbox `startAsSpectator` — **`[IMPLEMENTED v1.7-P2]` #1**: Default `#tw-testmode-layout` auf `'hex'` setzen!), Button **`[LIVE-GALERIE]`**.
   - **Rechts (Quests-Rahmen `TACTICAL_CONTRACTS`)**: Scrollbar (`.tw-contracts-scroll`, alle offenen Verträge ohne `.slice(0,4)`; eingelöste `c.claimed` ausgeblendet).
   - Onboarding: `BOOTCAMP STARTEN (1/10)` + `Bootcamp überspringen` (Bootcamp bleibt danach auswählbar!).
 - **Live-3D-Galerie (`src/ui/unitGalleryModal.js`)**: Oben horizontal scrollbare Leiste mit **18** echt gerenderten 3D-Vorschaukacheln (`17` Chassis + `CARGO_DRONE`, geteilter Offscreen-WebGLRenderer); Mitte beleuchtetes Podest mit Orbit-Drehen, Zoom, Teamfarben-Umschalter & Button **`[FEUERN / AKTION TESTEN]`** (Mündungsfeuer, Rückstoß, Audio, Drohnen-Kegel, AWACS-Sweep, Aegis-Schild, Mole-Bohrer, Minigun) + `dispose()`.
@@ -35,13 +35,13 @@
 
 ## 3. RADAR / MINIMAP (`src/ui/minimap.js`)
 - **`[IMPLEMENTED v1.6]`**: Colorblind-Formen (`Kreis`/`Dreieck`/`Raute`), `computeRadarHeadingAngle(yaw) = atan2(-cos(yaw), -sin(yaw))`, Drohnen-Symbol + Sichtkegel, `TACTICAL_SKETCH_PEN` (`RMB`, `6s`, max `20` Pkt, allianzisoliert), `Ghost-Path`, `ClusterLinks`, `ReconSweep`, `CargoDrone`-Winddrift, Hex-Arena-Umriss.
-- **`[PLANNED P2]` #2 Sechseck-Radar + spielerzentrierter Viewport**:
+- **`[IMPLEMENTED v1.7-P2]` #2 Sechseck-Radar + spielerzentrierter Viewport**:
   - Bei Hex-Arenen Clip & Rahmen **sechseckig** statt rund (`roundRadar` nur noch optional für Nicht-Hex).
   - Auf großen Arenen **immer auf Spieler / aktive Drohne zentriert** (fester Ausschnitt z. B. `70m` Durchmesser), sodass der Spieler mittig steht und die echten Arena-Grenzen dynamisch ins Bild laufen.
 
 ## 4. WERKSTATT (`workshopView.js`) & 3-SPALTEN-CHIP-EDITOR (`chipEditor.js`)
 - **`[IMPLEMENTED v1.6]`** Werkstatt: Roster (`max 25`, versioniert), Repair-Bay, 9 Shop-Tabs (Waffen Lv 1–5, Gadgets, Nacht/Seismik, Luftpost, Spezialisierungen, Leitposten, Kosmetik, `BLACK_MARKET_MODS`), `SQUAD_EMBLEM_BUILDER`, Cluster-Editor, `[TESTEN AUF SCHIESSSTAND]`.
-  - *Hinweis `TEST_OVERRIDE`:* Aktuell ohne Bootcamp-Sperre kaufbar -> **`[PLANNED P1]`** hinter `testerMode` kapseln.
+  - *Bootcamp-/Tester-Gate (`[IMPLEMENTED v1.7-P1]`):* Einheiten (`Start:0`, `T1:1`, `T2:3`, `T2+:5`, `T3:6`, `T3+:8`), Gadgets (`3`) & Waffen-Upgrades (`3`) werden über `getWorkshopPurchaseGate()` geprüft und sind bei `testerMode` / `testerUnlockAll` / `bootcampSkipped` frei.
 - **`[PLANNED P7]` Bot-Upgrade-Panel (`J6`)**: Attribut-Panel Lv `1–5` (Kosten, Live-Vorschau, Power-Score/Bracket, Respec `50%`, harte Caps aus `01A` §7).
 - **`[IMPLEMENTED v1.6]`** 3-Spalten-Chip-Editor: **Bot-Auswahl-Dropdown** oben; `62` Chips; Stapel `Prio 5 -> 1` + **`[?]`-Info-Button** am Zeilenende (Chip-Erklärung + regelbasierte Gesamtbeschreibung des Bot-Verhaltens rechts daneben); `[ACE-RESERVE-SLOT]`; Overclock-Zahnrad; `0-Pkt-Umwelt-Reflex`; **klickbarer Validation-Error** unten rechts (`!`, `!!`, `?`, `↓`, `X`); `3D-Inspector` (`260x145`); Battleplan Choreographer (`A1–H8`, `4` Schablonen, `Ghost-Path`).
 

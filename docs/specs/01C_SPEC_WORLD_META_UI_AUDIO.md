@@ -1,8 +1,8 @@
 # 01C_SPEC_WORLD_META_UI_AUDIO.md — ÖKONOMIE, UMWELT, PROGRESSION, KEYBINDS & AUDIO (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1/P2/P5] · [DEFERRED P8]
-# OWNS_FILES: src/config/balanceConfig.js [PLANNED P1: src/config/worldEnvConfig.js, src/config/metaProgressionConfig.js, src/config/uiAudioConfig.js], src/audio/audioEngine.js
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P2/P5] · [DEFERRED P8]
+# OWNS_FILES: src/config/worldEnvConfig.js, src/config/metaProgressionConfig.js, src/config/uiAudioConfig.js, src/config/balanceConfig.js, src/audio/audioEngine.js
 # EXPORTS_SOT: SCRAP_INCOME, SCRAP_COSTS, COMMAND_POST_CONFIG, FIELD_TACTICS_CONFIG, SECTOR_BUDGET_CONFIG, SECTOR_UNLOCKS, NEUTRAL_OBJECTS_CONFIG, TIME_OF_DAY_CONFIG, TIME_FLOW_PRESETS, SEASONS_CONFIG, EXTREME_WEATHER_CONFIG, AIR_EVENTS_CONFIG, GROUND_EVENTS_CONFIG, VETERAN_RANKS_CONFIG, COMMANDER_RANKS_TABLE, TROPHY_CABINET_MILESTONES, CONTRACT_GENERATOR_TEMPLATES, MISSION_RANK_THRESHOLDS, MATCH_TIMER_PRESETS, NET_CONFIG, ENDLESS_SURVIVAL_CONFIG, TRAINING_FOCUS_TEMPLATES, GRAPHICS_PRESETS, UI_THEME_COLORS, MINIMAP_SHAPES, COLORBLIND_PALETTES, KEYBIND_CONTEXTS, RESERVED_GLOBAL_KEYS, DEFAULT_KEYBINDS_TABLE, KEYBIND_PRESETS, QUICK_CHAT_CATALOG, VOICE_PACKS_PRESETS, SQUAD_EMBLEM_CATALOG, EDITOR_PREFABS_CATALOG, USER_SETTINGS_DEFAULTS, AUDIO_DEFAULTS, AUDIO_REGISTRY, AUDIO_KEYS, ADAPTIVE_SYNTH_SCORE_STAGES
-# INVARIANTS: 114 AUDIO_REGISTRY Keys + 6 v1.5 Keys in audioEngine.js -> [PLANNED P1] 120 offizielle AUDIO_REGISTRY Keys | DEFAULT_KEYBINDS_TABLE v1.6 (J=Possession, F+1..4=Flanke) | 4 Colorblind-Paletten
+# INVARIANTS: 120 offizielle AUDIO_REGISTRY Keys (uiAudioConfig.js) | DEFAULT_KEYBINDS_TABLE v1.6 (J=Possession, F+1..4=Flanke) | 4 Colorblind-Paletten
 # TESTS: tests/configIntegrity.test.js, tests/keybinds.test.js, tests/environmentSystem.test.js, tests/p4ModesCareer.test.js
 
 ## 1. SCRAP ECONOMY, COMMAND POST, FIELD TACTICS & SECTORS (`[IMPLEMENTED v1.6]`)
@@ -84,9 +84,9 @@
 - `SQUAD_EMBLEM_CATALOG`: `12` Formen x `8` Symbole (`Blitz`, `Totenkopf`, `Zahnrad`, `Schild`, `Maulwurf`, `Adler`, `Stern`, `Fadenkreuz`) + `primaryColor` + `accentColor`.
 - `EDITOR_PREFABS_CATALOG`: `BUNKER_BASTION (12x12)` | `RELAY_COMPLEX (16x16)` | `BRIDGEHEAD_CHOKE (14x10)` | `COVER_CLUSTER (8x8)`.
 
-## 6. COMPLETE WEB AUDIO KEY REGISTRY (`114` REGISTRY + `6` v1.5 = `120` KEYS)
+## 6. COMPLETE WEB AUDIO KEY REGISTRY (`120` OFFIZIELLE KEYS, `[IMPLEMENTED v1.7-P1]`)
 *Alle mit Synth-Fallback; `public/sounds/<key>.(mp3|ogg|wav)` überschreibt.*
-### 6.1 `[IMPLEMENTED v1.6]` Offizielle `AUDIO_REGISTRY` (114 Keys)
+### 6.1 `[IMPLEMENTED v1.6]` Kern-Keys in `AUDIO_REGISTRY` (114 Keys)
 - **Waffen (17)**: `club`; `pistol`; `smg`; `burst_rifle`; `mg` (cap `4`); `laser`; `railgun`; `shotgun`; `mortar`; `emp`; `sniper_rifle`; `flamethrower`; `rocket_launcher`; `minigun`; `ricochet`; `weapon_switch`; `empty_click`.
 - **Welt (4)**: `crate_break`; `window_break`; `switch_activate`; `door_open`.
 - **Bewegung (8)**: `step_player`; `step_scout`; `step_hunter`; `step_aegis`; `step_leech`; `step_dog`; `drone_hum`; `tank_engine`.
@@ -108,7 +108,7 @@
 - **Add-on 15 (2)**: `ui_setting_tick`; `backup_complete_chime`.
 - **Add-on 17 (1)**: `codex_page_flip`.
 
-### 6.2 `[IMPLEMENTED in audioEngine.js -> PLANNED P1 unify into AUDIO_REGISTRY = 120 Keys]` v1.5 Keys (6)
+### 6.2 `[IMPLEMENTED v1.7-P1]` v1.5 Keys in `AUDIO_REGISTRY` (6 — gesamt `120` Keys)
 - `bot_explode` (`combat/sfx`) | `cmd_wait` (`comms/voiceSynth`) | `cmd_follow` (`comms/voiceSynth`) | `cmd_guard` (`comms/voiceSynth`) | `cmd_flank` (`comms/voiceSynth`) | `cmd_retreat` (`comms/voiceSynth`).
-- *Hinweis Phase 1:* Bei Übernahme in `AUDIO_REGISTRY` (`balanceConfig.js` / `uiAudioConfig.js`) `PAKET_B_AUDIO_ENTRIES` in `audioEngine.js` entfernen und `tests/configIntegrity.test.js:46` von `114` auf `120` aktualisieren!
+- *Umgesetzt in `7e17dc4`:* Alle 6 Keys offiziell in `src/config/uiAudioConfig.js` (`AUDIO_REGISTRY`), `PAKET_B_AUDIO_ENTRIES` & `LOCAL_AUDIO_*` aus `audioEngine.js` entfernt, `tests/configIntegrity.test.js` auf `120` aktualisiert.
 - **`ADAPTIVE_SYNTH_SCORE_STAGES`**: `STAGE_1_RECON` | `STAGE_2_CONTACT` | `STAGE_3_OVERDRIVE` (0 KB prozedural).

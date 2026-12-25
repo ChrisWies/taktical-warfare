@@ -4,6 +4,7 @@
  * walls, outside hex rims, in unreachable pockets, or overlapping other living units.
  */
 
+import { simRandom } from '../core/rng.js';
 import { TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { bfsReachable } from '../world/mazeGenerator.js';
 
@@ -126,7 +127,7 @@ export function findRandomClearSpawn(
     minDist = 0,
     zMinFrac = 0,
     zMaxFrac = 1,
-    rng = Math.random,
+    rng = simRandom,
   } = {},
 ) {
   const w = arena?.width ?? arena?.grid?.[0]?.length ?? 40;

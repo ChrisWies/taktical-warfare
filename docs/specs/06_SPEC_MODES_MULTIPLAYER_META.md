@@ -1,5 +1,5 @@
 # 06_SPEC_MODES_MULTIPLAYER_META.md — MODI, TESTMODUS, KARRIERE, UPGRADES & WEBRTC (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1/P2/P7] · [DEFERRED P8]
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P2/P7] · [DEFERRED P8]
 # OWNS_FILES: src/gameplay/modeManager.js, src/gameplay/careerManager.js, src/ui/mvpPodium.js, src/ui/dispatchCard.js
 # EXPORTS_SOT: CHALLENGES_CATALOG, MISSIONS_CATALOG, BOOTCAMP_STAGES, POWER_BRACKETS, COMMANDER_RANKS_TABLE, TROPHY_CABINET_MILESTONES
 # INVARIANTS: 3 Release-Kernsäulen (Bootcamp, Solo/Squad, Survival) | Testmodus default layout='hex' [P2] | WebRTC Transport=[DEFERRED P8] | Bot-Upgrades kappen Speed<=+15%, HP<=+25%, Armor<=-35% [P7]
@@ -18,11 +18,11 @@
 | **Horde-Bastion / Endlose Belagerung** *(Säule 3)* | `horde_bastion` / `endless_survival` | `60–80` | `5` Wellen / `ENDLOS` + Mutatoren | `[IMPLEMENTED v1.6]` |
 | **Testmodus (Sandbox)** *(Dev-Tool)* | `test_mode` | `50–400` | `1–100`/Seite, `startAsSpectator`, `F4` Env, `F5` All-Weapons, `Ctrl+E` | `[IMPLEMENTED v1.6]` · **`[PLANNED P2]` #1 Default `layout:'hex'`** |
 | **Schießstand** | `FIRING_RANGE` | `30x30` | Sandbox (`<0.5s`) | `[IMPLEMENTED v1.6]` |
-| **Massen-Warfare (50v50)** | `mass_warfare` | `90–120` | `15–50`/Seite, Drohne + `aiWorker.js` | `[IMPLEMENTED v1.6]` *(Worker-Parität `[PLANNED P1]`)* |
+| **Massen-Warfare (50v50)** | `mass_warfare` | `90–120` | `15–50`/Seite, Drohne + `aiWorker.js` | `[IMPLEMENTED v1.7-P1]` *(Worker-Parität + `mapRevision`)* |
 | Trainings-Generator / Challenges / Mini-Kampagnen | `training` / `challenge` / `campaign` | `40–80` / `.arena` / `.campaign` | `[0.92..1.08]` PS | `[IMPLEMENTED v1.6]` |
 | **3-Parteien-Wabe / Liga / WEGO / Online-Lobby** | `hex_2v2v2` / `liga` / `online_lobby` | `60–200` | UI-Skelett vorhanden | `[DEFERRED P8]` (echter WebRTC-Transport ausstehend) |
 
-- *Hinweis Test-Override:* `TEST_STARTING_SCRAP=9999` (`balanceConfig.js:517`) & unbeschränkte Shop-Freischaltung (`workshopView.js`) aktuell aktiv -> **`[PLANNED P1]`** sauber hinter `userSettings.gameplay.testerMode` gaten!
+- *Tester-Gate (`[IMPLEMENTED v1.7-P1]`):* `TEST_STARTING_SCRAP=9999` & freie Shop-Freischaltung (`workshopView.js` `getWorkshopPurchaseGate`) sind sauber hinter `userSettings.gameplay.testerMode` / `testerUnlockAll` gekapselt.
 
 ## 2. 10-STUFEN-BOOTCAMP (`BOOTCAMP_CAMPAIGN_10`, `[IMPLEMENTED v1.6]`)
 - `+50 Scrap` je Mission (`500` gesamt); `Bootcamp überspringen` (`bootcampSkipped=true`, aber Bootcamp bleibt im Menü auswählbar!); `testerMode` schaltet alle `17` Einheiten & `62` Chips frei.
@@ -38,8 +38,8 @@
 - `ENDLESS_SURVIVAL`: `Extract-or-Push` alle `5` Wellen, `4` Mutatoren (`Nachtschicht`, `Boden-Instabilität`, `Panzer-Kolonne`, `EMP-Gewitter`), `TACTICAL_DROP_POD` (`80E`), `SURVIVAL_GHOST_PACEMAKER`.
 
 ## 5. `MASSEN-WARFARE (50v50)` & `WEGO_WARFARE`
-- `MASSEN-WARFARE`: `aiWorker.js` (`>=30` Einheiten; Paritäts-Fix `[PLANNED P1]`, Spatial Hash `[DEFERRED P6]`).
-- `WEGO_WARFARE`: `45s` Plan / `30s` Seed-Sim (`<5 KB`/Runde) — erfordert Determinismus (`[PLANNED P1]`) & Transport (`[DEFERRED P8]`).
+- `MASSEN-WARFARE`: `aiWorker.js` (`>=30` Einheiten; Parität & `mapRevision` `[IMPLEMENTED v1.7-P1]`, Spatial Hash `[DEFERRED P6]`).
+- `WEGO_WARFARE`: `45s` Plan / `30s` Seed-Sim (`<5 KB`/Runde) — Determinismus (`rng.js`, `FIXED_DT`) `[IMPLEMENTED v1.7-P1]`, Transport `[DEFERRED P8]`.
 
 ## 6. WEBRTC-MULTIPLAYER (`[DEFERRED P8]` — AKTUELL NUR UI-SKELETT & `CommandFrame`)
 - **Stufe 1 `CHALLENGE_LINK`** (Zero-Server Base64URL) | **Stufe 2 `ASYNC_RAID_LIGA`** (Cloud default AUS) | **Stufe 3 `src/net/webrtcDuel.js`**:

@@ -207,7 +207,9 @@ export function createPlayerController({
   }
 
   function isDroneBot(bot) {
-    return Boolean(bot && (bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone'));
+    if (!bot) return false;
+    const cid = bot.chassisId;
+    return cid === 'spotter_drone' || cid === 'cargo_drone' || cid === 'interceptor_drone' || Number(CHASSIS_STATS[cid]?.flightAltitude) > 0;
   }
 
   function isCellSolid(gx, gz) {

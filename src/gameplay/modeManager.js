@@ -549,12 +549,12 @@ export function createModeManager() {
     }
 
     if (modeId === 'test_mode') {
-      const size = Math.max(50, Math.min(400, Number(options.arenaSize ?? 200)));
+      const size = Math.max(50, Math.min(200, Number(options.arenaSize ?? 200)));
       const unitsPerSide = Math.max(1, Math.min(100, Number(options.unitsPerSide ?? 15)));
       const pool = ['scout', 'hunter', 'aegis', 'rocket_trooper', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker', 'sniper', 'engi', 'juggernaut', 'ghost'];
       const playerChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[i % pool.length]);
       const enemyChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[(i + 2) % pool.length]);
-      const arenaId = options.layout === 'hex' ? 'hex_fortress' : 'semi_default';
+      const arenaId = options.layout === 'semi' ? 'semi_default' : 'hex_fortress';
       activeSession = {
         mode: 'test_mode',
         sandbox: true,
@@ -670,7 +670,24 @@ export function createModeManager() {
         const waveDef = HORDE_BASTION_WAVES[activeSession.wave - 1];
         activeSession.prompt = `${waveDef.label} greift an!`;
         ctxRef.eventBus?.emit?.('MODE_WAVE_STARTED', { mode: 'horde_bastion', wave: activeSession.wave });
+        ctxRef.eventBus?.emit?.('MODE_WAVE_SPAWN', { mode: 'horde_bastion', wave: activeSession.wave, enemies: [...(waveDef.units ?? [])] });
       }
+    }
+
+    if (activeSession.mode === 'endless_survival' && activeSession.waveIntermissionSec > 0) {
+      activeSession.waveIntermissionSec = Math.max(0, activeSession.waveIntermissionSec - step);
+      if (activeSession.waveIntermissionSec <= 0) {
+        activeSession.waveIntermissionSec = 0;
+        advanceWave();
+        if (!activeSession.awaitingExtractDecision) {
+          ctxRef.eventBus?.emit?.('MODE_WAVE_SPAWN', {
+            mode: 'endless_survival',
+            wave: activeSession.wave,
+            enemies: [...(activeSession.enemyChassisList ?? [])],
+          });
+        }
+      }
+      return;
     }
 
     // Check enemy elimination for standard/wave completion if bots are provided
@@ -687,7 +704,10 @@ export function createModeManager() {
         if (activeSession.mode === 'horde_bastion' && activeSession.wave < activeSession.maxWaves) {
           advanceWave();
         } else if (activeSession.mode === 'endless_survival' && !activeSession.awaitingExtractDecision) {
-          advanceWave();
+          if (!activeSession.waveIntermissionSec || activeSession.waveIntermissionSec <= 0) {
+            activeSession.waveIntermissionSec = 4.0;
+            activeSession.prompt = `Welle ${activeSession.wave} abgewehrt! Nächste Welle in 4s…`;
+          }
         } else if (!activeSession.awaitingExtractDecision) {
           activeSession.completed = true;
           activeSession.outcome = 'VICTORY';

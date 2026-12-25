@@ -1,6 +1,6 @@
 /**
- * TACTICAL WARFARE (v1.4-final) — Web Audio Engine (114 Keys + Audio v2.1)
- * Source: docs/specs/00_SPEC_CORE_ARCHITECTURE.md §5, §12 & 01_SPEC_BALANCE_DATA.md §11.7
+ * TACTICAL WARFARE (v1.7-P1) — Web Audio Engine (120 Keys + Audio v2.1)
+ * Source: docs/specs/00_SPEC_CORE_ARCHITECTURE.md §5, §12 & 01C_SPEC_WORLD_META_UI_AUDIO.md §6
  * Fallback chain: specific drop-in file -> category drop-in file -> procedural Web Audio synth.
  */
 
@@ -15,112 +15,6 @@ import { assetLoader as defaultAssetLoader } from '../core/assetLoader.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { state as defaultState } from '../core/state.js';
 import { adaptiveSynthScore as defaultAdaptiveScore } from './adaptiveSynthScore.js';
-
-const PAKET_B_AUDIO_ENTRIES = Object.freeze({
-  bot_explode: Object.freeze({
-    category: 'combat',
-    channel: 'sfx',
-    loop: false,
-    voiceCap: null,
-    synth: Object.freeze({
-      wave: 'sawtooth',
-      freqStart: 135,
-      freqEnd: 28,
-      duration: 0.48,
-      gain: 0.36,
-      noise: true,
-      filterFreq: 520,
-      detune: 0,
-    }),
-  }),
-  cmd_wait: Object.freeze({
-    category: 'comms',
-    channel: 'voiceSynth',
-    loop: false,
-    voiceCap: null,
-    synth: Object.freeze({
-      wave: 'triangle',
-      freqStart: 520,
-      freqEnd: 440,
-      duration: 0.14,
-      gain: 0.2,
-      noise: false,
-      filterFreq: null,
-      detune: 0,
-    }),
-  }),
-  cmd_follow: Object.freeze({
-    category: 'comms',
-    channel: 'voiceSynth',
-    loop: false,
-    voiceCap: null,
-    synth: Object.freeze({
-      wave: 'sine',
-      freqStart: 540,
-      freqEnd: 760,
-      duration: 0.14,
-      gain: 0.2,
-      noise: false,
-      filterFreq: null,
-      detune: 0,
-    }),
-  }),
-  cmd_guard: Object.freeze({
-    category: 'comms',
-    channel: 'voiceSynth',
-    loop: false,
-    voiceCap: null,
-    synth: Object.freeze({
-      wave: 'square',
-      freqStart: 420,
-      freqEnd: 620,
-      duration: 0.16,
-      gain: 0.18,
-      noise: false,
-      filterFreq: 1400,
-      detune: 0,
-    }),
-  }),
-  cmd_flank: Object.freeze({
-    category: 'comms',
-    channel: 'voiceSynth',
-    loop: false,
-    voiceCap: null,
-    synth: Object.freeze({
-      wave: 'sawtooth',
-      freqStart: 620,
-      freqEnd: 920,
-      duration: 0.15,
-      gain: 0.18,
-      noise: false,
-      filterFreq: 1800,
-      detune: 0,
-    }),
-  }),
-  cmd_retreat: Object.freeze({
-    category: 'comms',
-    channel: 'voiceSynth',
-    loop: false,
-    voiceCap: null,
-    synth: Object.freeze({
-      wave: 'triangle',
-      freqStart: 680,
-      freqEnd: 340,
-      duration: 0.18,
-      gain: 0.2,
-      noise: false,
-      filterFreq: null,
-      detune: 0,
-    }),
-  }),
-});
-
-const LOCAL_AUDIO_REGISTRY = Object.freeze({
-  ...AUDIO_REGISTRY,
-  ...PAKET_B_AUDIO_ENTRIES,
-});
-
-const LOCAL_AUDIO_KEYS = Object.freeze(Object.keys(LOCAL_AUDIO_REGISTRY));
 
 const AUDIO_KEY_ALIASES = Object.freeze({
   c4_detonate: 'breach_blast',
@@ -247,9 +141,9 @@ export function createAudioEngine({
 
   function resolveKey(rawKey) {
     if (!rawKey) return '';
-    if (LOCAL_AUDIO_REGISTRY[rawKey]) return rawKey;
+    if (AUDIO_REGISTRY[rawKey]) return rawKey;
     const lower = String(rawKey).toLowerCase();
-    if (LOCAL_AUDIO_REGISTRY[lower]) return lower;
+    if (AUDIO_REGISTRY[lower]) return lower;
     if (AUDIO_KEY_ALIASES[lower]) return AUDIO_KEY_ALIASES[lower];
     if (AUDIO_KEY_ALIASES[rawKey]) return AUDIO_KEY_ALIASES[rawKey];
     return rawKey;
@@ -429,12 +323,12 @@ export function createAudioEngine({
 
   function hasSynthFallback(key) {
     const resolved = resolveKey(key);
-    return Boolean(LOCAL_AUDIO_REGISTRY[resolved]?.synth);
+    return Boolean(AUDIO_REGISTRY[resolved]?.synth);
   }
 
   function resolveFallbackChain(rawKey) {
     const canonicalKey = resolveKey(rawKey);
-    const entry = LOCAL_AUDIO_REGISTRY[canonicalKey];
+    const entry = AUDIO_REGISTRY[canonicalKey];
     if (!entry) return { mode: 'unknown', source: null, key: canonicalKey };
 
     const specificRaw = activeLoader?.getSoundEntry?.(rawKey);
@@ -550,7 +444,7 @@ export function createAudioEngine({
       activeVoicesByKey.set(key, bucket);
     }
     bucket.push(handle);
-    const cap = LOCAL_AUDIO_REGISTRY[key]?.voiceCap;
+    const cap = AUDIO_REGISTRY[key]?.voiceCap;
     if (cap && bucket.length > cap) {
       const oldest = bucket.shift();
       try {
@@ -736,7 +630,7 @@ export function createAudioEngine({
 
   function startMusicLoopIfNeeded(trackKey) {
     const manifestEntry = activeLoader?.getSoundEntry?.(trackKey);
-    const entry = LOCAL_AUDIO_REGISTRY[trackKey];
+    const entry = AUDIO_REGISTRY[trackKey];
     if (!manifestEntry?.file || !entry) return false;
     if (activeMusicHandles[trackKey] && !activeMusicHandles[trackKey].stopped) return true;
 
@@ -773,6 +667,18 @@ export function createAudioEngine({
     return true;
   }
 
+  function stopFlowMusicVoices() {
+    for (const [k, bucket] of [...activeVoicesByKey.entries()]) {
+      const reg = AUDIO_REGISTRY[k];
+      if (reg?.channel === 'music' || k === 'victory' || k === 'defeat_death' || k === 'level_start') {
+        for (const handle of [...bucket]) {
+          handle?.stop?.();
+        }
+        activeVoicesByKey.delete(k);
+      }
+    }
+  }
+
   function syncMusicLayers() {
     musicSyncToken += 1;
     const hasMenu = Boolean(activeLoader?.getSoundEntry?.('menu_music')?.file);
@@ -780,6 +686,7 @@ export function createAudioEngine({
     const hasCombat = Boolean(activeLoader?.getSoundEntry?.('combat_music')?.file);
 
     if (musicContext === 'menu') {
+      stopFlowMusicVoices();
       stopMusicLoop('ambient_music');
       stopMusicLoop('combat_music');
       if (hasMenu) {
@@ -789,11 +696,13 @@ export function createAudioEngine({
         dropInMusicActive = false;
       }
     } else if (musicContext === 'combat') {
+      stopFlowMusicVoices();
       stopMusicLoop('menu_music');
       const ambStarted = hasAmbient ? startMusicLoopIfNeeded('ambient_music') : (stopMusicLoop('ambient_music'), false);
       const cmbStarted = hasCombat ? startMusicLoopIfNeeded('combat_music') : (stopMusicLoop('combat_music'), false);
       dropInMusicActive = ambStarted || cmbStarted;
     } else {
+      stopFlowMusicVoices();
       stopAllMusicLoops();
       dropInMusicActive = false;
     }
@@ -804,6 +713,7 @@ export function createAudioEngine({
   function setMusicContext(nextContext = 'menu') {
     const normalized = nextContext === 'combat' || nextContext === 'silent' ? nextContext : 'menu';
     musicContext = normalized;
+    stopFlowMusicVoices();
     syncMusicLayers();
     return musicContext;
   }
@@ -811,7 +721,7 @@ export function createAudioEngine({
   function play(rawKey, opts = {}) {
     const chain = resolveFallbackChain(rawKey);
     const resolvedKey = chain.key;
-    const entry = LOCAL_AUDIO_REGISTRY[resolvedKey];
+    const entry = AUDIO_REGISTRY[resolvedKey];
     if (!entry) return { played: false, reason: 'UNKNOWN_KEY', key: rawKey };
 
     if (entry.voiceCap) {
@@ -952,7 +862,7 @@ export function createAudioEngine({
     syncMusicLayers();
     const keys = Object.keys(manifest || {});
     const unknownKeys = keys.filter(
-      (k) => !LOCAL_AUDIO_REGISTRY[k] && !AUDIO_KEY_ALIASES[k] && !k.startsWith('category_'),
+      (k) => !AUDIO_REGISTRY[k] && !AUDIO_KEY_ALIASES[k] && !k.startsWith('category_'),
     );
     return {
       reloaded: true,
@@ -973,8 +883,28 @@ export function createAudioEngine({
     activeVoicesByKey.clear();
   }
 
+  let onFullscreenRecover = null;
+
   function bindGestureUnlock() {
-    if (typeof window === 'undefined' || onGestureBound) return;
+    if (typeof window === 'undefined') return;
+    if (!onFullscreenRecover) {
+      onFullscreenRecover = () => {
+        if (!gestureUnlocked && !audioCtx) return;
+        const ctx = ensureAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+          resumeIfSuspended();
+        }
+        if (musicContext !== 'silent' && !dropInMusicActive) {
+          syncMusicLayers();
+        }
+      };
+      window.addEventListener('resize', onFullscreenRecover, { passive: true });
+      if (typeof document !== 'undefined') {
+        document.addEventListener('fullscreenchange', onFullscreenRecover);
+        document.addEventListener('visibilitychange', onFullscreenRecover);
+      }
+    }
+    if (onGestureBound) return;
     onGestureBound = () => {
       if (gestureUnlocked) return;
       gestureUnlocked = true;
@@ -1035,7 +965,7 @@ export function createAudioEngine({
   function exportState() {
     const manifest = activeLoader?.getSoundsManifest?.() ?? {};
     return {
-      keyCount: LOCAL_AUDIO_KEYS.length,
+      keyCount: AUDIO_KEYS.length,
       dropInLoadedCount: Object.keys(manifest).length,
       decodedBufferCount: decodedBuffers.size,
       musicContext,
@@ -1075,6 +1005,14 @@ export function createAudioEngine({
       window.removeEventListener('pointerdown', onGestureBound);
       window.removeEventListener('keydown', onGestureBound);
       onGestureBound = null;
+    }
+    if (onFullscreenRecover) {
+      if (typeof window !== 'undefined') window.removeEventListener('resize', onFullscreenRecover);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('fullscreenchange', onFullscreenRecover);
+        document.removeEventListener('visibilitychange', onFullscreenRecover);
+      }
+      onFullscreenRecover = null;
     }
     gestureUnlocked = false;
     stopAll();
@@ -1121,8 +1059,8 @@ export function createAudioEngine({
     hasSynthFallback,
     resolveFallbackChain,
     getActiveVoiceCount: (key) => activeVoicesByKey.get(resolveKey(key))?.length ?? 0,
-    getKeyCount: () => LOCAL_AUDIO_KEYS.length,
-    getAllKeys: () => LOCAL_AUDIO_KEYS,
+    getKeyCount: () => AUDIO_KEYS.length,
+    getAllKeys: () => AUDIO_KEYS,
     isMuted: () => muted,
   };
 

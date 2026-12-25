@@ -347,6 +347,7 @@ export const TILE_PROPERTIES = Object.freeze({
     blocksBurrow: true,
     hp: Infinity,
     height: 3.0,
+    reflectsBallistic: true,
     reflectsRicochet: true,
   }),
 });

@@ -9,6 +9,7 @@
 import { CHASSIS_STATS, CORE_ITEMS, PERF_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { simRng } from '../core/rng.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { computeBotMuzzleOrigin } from '../world/models/unitBuilders.js';
 
@@ -63,8 +64,10 @@ function createSlotState(slotId) {
 
 export function createPossessionController({
   bus = defaultEventBus,
+  rng = simRng,
 } = {}) {
   let activeBus = bus;
+  let activeRng = rng;
   let botsMap = new Map();
   let slots = Array.from({ length: 6 }, (_, i) => createSlotState(i));
   let weapons = null;
@@ -486,12 +489,23 @@ export function createPossessionController({
     return Boolean(TILE_PROPERTIES[arena.grid[gz][gx]]?.walkable);
   }
 
+  function getBotCollisionRadius(bot) {
+    const raw = CHASSIS_STATS[bot?.chassisId]?.radius ?? bot?.radius ?? 0.5;
+    return Math.max(0.28, Math.min(1.6, Number(raw) || 0.5));
+  }
+
   function isPosWalkable(x, z, r) {
+    const d = r * 0.7071;
     return (
-      isCellWalkable(Math.floor(x - r), Math.floor(z - r)) &&
-      isCellWalkable(Math.floor(x + r), Math.floor(z - r)) &&
-      isCellWalkable(Math.floor(x - r), Math.floor(z + r)) &&
-      isCellWalkable(Math.floor(x + r), Math.floor(z + r))
+      isCellWalkable(Math.floor(x), Math.floor(z)) &&
+      isCellWalkable(Math.floor(x - r), Math.floor(z)) &&
+      isCellWalkable(Math.floor(x + r), Math.floor(z)) &&
+      isCellWalkable(Math.floor(x), Math.floor(z - r)) &&
+      isCellWalkable(Math.floor(x), Math.floor(z + r)) &&
+      isCellWalkable(Math.floor(x - d), Math.floor(z - d)) &&
+      isCellWalkable(Math.floor(x + d), Math.floor(z - d)) &&
+      isCellWalkable(Math.floor(x - d), Math.floor(z + d)) &&
+      isCellWalkable(Math.floor(x + d), Math.floor(z + d))
     );
   }
 
@@ -504,6 +518,9 @@ export function createPossessionController({
     }
     return null;
   }
+
+  const VEHICLE_TURN_BEFORE_MOVE = new Set(['siege_tank', 'light_apc', 'awacs_rover', 'heavy_mortar_walker']);
+  const TURN_BEFORE_MOVE_MAX_RAD = (18 * Math.PI) / 180;
 
   function stepAutonomousMove(bot, goalX, goalZ, dt, speedMult = 1.0, allBots = []) {
     if (bot._detour && bot._detour.ttl > 0) {
@@ -521,61 +538,43 @@ export function createPossessionController({
     const dist = Math.hypot(dx, dz);
     if (dist < 0.35) {
       bot.isMoving = false;
+      bot.actualSpeed = 0;
+      bot.turnRateVel = 0;
       bot._stuckTimer = 0;
       return false;
     }
-    const baseSpeed = 4.6 * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0) * Math.max(0.2, speedMult);
-    const step = Math.min(dist, baseSpeed * dt);
-    const r = Math.min(0.26, (bot.radius ?? 0.35) * 0.72);
+
+    const r = getBotCollisionRadius(bot);
+    // Gentle corner un-wedging if current radius overlaps a wall tile (#11)
+    if (!isPosWalkable(bot.x, bot.z, r)) {
+      const esc = findWalkableAround(bot.x, bot.z, 0, 0.35, r, [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75, Math.PI, -Math.PI * 0.75, -Math.PI * 0.5, -Math.PI * 0.25]);
+      if (esc) {
+        bot.x = esc.x;
+        bot.z = esc.z;
+      }
+    }
+
+    const prevYaw = bot.yaw ?? 0;
+    const moveYaw = Math.atan2(-dx, -dz);
+    const moveTurnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
+    const isVehicle = VEHICLE_TURN_BEFORE_MOVE.has(bot.chassisId);
+    if (isVehicle || AIM_LOCK_CHASSIS_SET.has(bot.chassisId)) {
+      bot.yaw = rotateTowardsAngle(prevYaw, moveYaw, moveTurnRate * 1.35 * dt);
+    } else {
+      bot.yaw = moveYaw;
+    }
+    const yawDiff = Math.abs(normalizeAngle(moveYaw - bot.yaw));
+    const canAdvance = !isVehicle || yawDiff <= TURN_BEFORE_MOVE_MAX_RAD;
+
     const startX = bot.x;
     const startZ = bot.z;
-    const nx = bot.x + (dx / dist) * step;
-    const nz = bot.z + (dz / dist) * step;
-    if (isPosWalkable(nx, bot.z, r)) bot.x = nx;
-    if (isPosWalkable(bot.x, nz, r)) bot.z = nz;
-
-    // Anti-stuck detour search around obstacles after short blocked interval
-    const moved = Math.hypot(bot.x - startX, bot.z - startZ);
-    if (dist > 0.5 && moved < 0.03) {
-      bot._stuckTimer = (bot._stuckTimer ?? 0) + dt;
-      if (bot._stuckTimer >= 0.35) {
-        const goalAngle = Math.atan2(dx, dz);
-        const sign = bot._detourSign ?? (((bot.id?.length ?? 0) % 2 === 0) ? 1 : -1);
-        bot._detourSign = -sign;
-        const angles = [
-          sign * (Math.PI / 3),
-          -sign * (Math.PI / 3),
-          sign * (Math.PI / 2),
-          -sign * (Math.PI / 2),
-          sign * ((2 * Math.PI) / 3),
-          -sign * ((2 * Math.PI) / 3),
-        ];
-        let picked = null;
-        for (const aOff of angles) {
-          const a = goalAngle + aOff;
-          const midX = bot.x + Math.sin(a) * 1.2;
-          const midZ = bot.z + Math.cos(a) * 1.2;
-          const farX = bot.x + Math.sin(a) * 2.6;
-          const farZ = bot.z + Math.cos(a) * 2.6;
-          if (isPosWalkable(midX, midZ, r) && isPosWalkable(farX, farZ, r)) {
-            picked = { x: farX, z: farZ, ttl: 1.1 };
-            break;
-          }
-        }
-        if (picked) {
-          bot._detour = picked;
-        } else {
-          const px = -dz / dist;
-          const pz = dx / dist;
-          const dodgeX = bot.x + px * sign * step;
-          const dodgeZ = bot.z + pz * sign * step;
-          if (isPosWalkable(dodgeX, bot.z, r)) bot.x = dodgeX;
-          if (isPosWalkable(bot.x, dodgeZ, r)) bot.z = dodgeZ;
-        }
-        bot._stuckTimer = 0;
-      }
-    } else {
-      bot._stuckTimer = 0;
+    const baseSpeed = 4.6 * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0) * Math.max(0.2, speedMult);
+    const step = canAdvance ? Math.min(dist, baseSpeed * dt) : 0;
+    if (step > 0) {
+      const nx = bot.x + (dx / dist) * step;
+      const nz = bot.z + (dz / dist) * step;
+      if (isPosWalkable(nx, bot.z, r)) bot.x = nx;
+      if (isPosWalkable(bot.x, nz, r)) bot.z = nz;
     }
 
     // Surface-gap separation (>= 1.0m between units) from nearby living bots
@@ -599,17 +598,62 @@ export function createPossessionController({
       }
     }
 
-    const prevYaw = bot.yaw ?? 0;
-    const moveYaw = Math.atan2(-dx, -dz);
-    const moveTurnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
-    if (AIM_LOCK_CHASSIS_SET.has(bot.chassisId) || bot.chassisId === 'awacs_rover') {
-      bot.yaw = rotateTowardsAngle(prevYaw, moveYaw, moveTurnRate * 1.35 * dt);
+    // #7 Anti-stuck detour search measured AFTER separation (real net progress toward goal)
+    const netProgress = Math.hypot(bot.x - startX, bot.z - startZ);
+    if (canAdvance && dist > 0.5 && netProgress < 0.15 * (dt / 0.5)) {
+      bot._stuckTimer = (bot._stuckTimer ?? 0) + dt;
+      if (bot._stuckTimer >= 0.5) {
+        const goalAngle = Math.atan2(dx, dz);
+        const sign = bot._detourSign ?? (((bot.id?.length ?? 0) % 2 === 0) ? 1 : -1);
+        bot._detourSign = -sign;
+        const angles = [
+          sign * (Math.PI / 3),
+          -sign * (Math.PI / 3),
+          sign * (Math.PI / 2),
+          -sign * (Math.PI / 2),
+          sign * ((2 * Math.PI) / 3),
+          -sign * ((2 * Math.PI) / 3),
+        ];
+        let picked = null;
+        for (const aOff of angles) {
+          const a = goalAngle + aOff;
+          const midX = bot.x + Math.sin(a) * 1.4;
+          const midZ = bot.z + Math.cos(a) * 1.4;
+          const farX = bot.x + Math.sin(a) * 3.0;
+          const farZ = bot.z + Math.cos(a) * 3.0;
+          if (isPosWalkable(midX, midZ, r) && isPosWalkable(farX, farZ, r)) {
+            picked = { x: farX, z: farZ, ttl: 1.2 };
+            break;
+          }
+        }
+        if (picked) {
+          bot._detour = picked;
+        } else {
+          const px = -dz / dist;
+          const pz = dx / dist;
+          const dodgeX = bot.x + px * sign * Math.max(0.15, step);
+          const dodgeZ = bot.z + pz * sign * Math.max(0.15, step);
+          if (isPosWalkable(dodgeX, bot.z, r)) bot.x = dodgeX;
+          if (isPosWalkable(bot.x, dodgeZ, r)) bot.z = dodgeZ;
+        }
+        // Force fresh BFS route next tick
+        bot._lastIntentSeq = -1;
+        bot.aiPath = [];
+        bot._stuckTimer = 0;
+      }
     } else {
-      bot.yaw = moveYaw;
+      bot._stuckTimer = 0;
     }
-    bot.turnRateVel = normalizeAngle(bot.yaw - prevYaw) / Math.max(dt, 1e-4);
-    bot.isMoving = true;
-    bot.walkPhase = (bot.walkPhase ?? 0) + dt * 9.0 * Math.max(0.5, speedMult);
+
+    // #10 Animations only run on real delta movement or real turning
+    const actualSpeed = netProgress / Math.max(dt, 1e-4);
+    const turnRateVel = normalizeAngle(bot.yaw - prevYaw) / Math.max(dt, 1e-4);
+    bot.actualSpeed = actualSpeed;
+    bot.turnRateVel = turnRateVel;
+    bot.isMoving = actualSpeed > 0.08;
+    if (bot.isMoving) {
+      bot.walkPhase = (bot.walkPhase ?? 0) + dt * 9.0 * Math.max(0.4, Math.min(1.6, actualSpeed / 4.2));
+    }
     return true;
   }
 
@@ -657,7 +701,7 @@ export function createPossessionController({
         bot.turretYaw = bot.yaw ?? 0;
       }
 
-      const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone';
+      const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone' || bot.chassisId === 'interceptor_drone';
       if (isDrone && (bot.y ?? 0) < 3.0) {
         bot.y = Math.max(3.0, CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0);
       }
@@ -687,7 +731,7 @@ export function createPossessionController({
           if (other.hp <= 0 || other.team === bot.team) continue;
           const d = Math.hypot(other.x - bot.x, other.z - bot.z);
           if (d < nearestDist) {
-            const otherIsDrone = other.chassisId === 'spotter_drone' || other.chassisId === 'cargo_drone';
+            const otherIsDrone = other.chassisId === 'spotter_drone' || other.chassisId === 'cargo_drone' || other.chassisId === 'interceptor_drone';
             const toY = otherIsDrone ? (other.y ?? 4.0) : (other.y ?? 0) + 1.4;
             if (isIndirectMortar || !weapons?.checkLineOfSight || weapons.checkLineOfSight(
               { x: bot.x, y: fromY, z: bot.z },
@@ -777,9 +821,26 @@ export function createPossessionController({
       const ammoRatioNow = bot.ammoRatio ?? 1;
       const readyToReturn = hpRatioNow >= 0.80 && ammoRatioNow >= 0.80;
 
-      if (bot.isRechargingAtHome && readyToReturn) {
+      const hitRecently = Number.isFinite(bot.lastHitTime) && (simTime - bot.lastHitTime) <= 3.0;
+      const fromY = (bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone' || bot.chassisId === 'interceptor_drone') ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.2;
+      let enemyThreatClose = false;
+      for (const other of allBots) {
+        if (!other || other.hp <= 0 || other.team === bot.team) continue;
+        const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+        if (d <= 18.0) {
+          if (!weapons?.checkLineOfSight || weapons.checkLineOfSight(
+            { x: bot.x, y: fromY, z: bot.z },
+            { x: other.x, y: (other.y ?? 0) + 1.2, z: other.z },
+          )) {
+            enemyThreatClose = true;
+            break;
+          }
+        }
+      }
+      const abortHomeRecharge = hitRecently || enemyThreatClose;
+      if (bot.isRechargingAtHome && (readyToReturn || abortHomeRecharge)) {
         bot.isRechargingAtHome = false;
-        if (bot.directCommand?.type === 'RETREAT') {
+        if (readyToReturn && bot.directCommand?.type === 'RETREAT') {
           bot.directCommand = null;
         }
       }
@@ -788,14 +849,15 @@ export function createPossessionController({
       const cmd = bot.directCommand;
       const target = bot.aiTargetId ? botsMap.get(bot.aiTargetId) : null;
       const intent = activeBotManager?.getIntent?.(bot.id) ?? null;
-      const needsRetreat = Boolean(bot.isRechargingAtHome || hasPrio5Emergency(bot) || cmd?.type === 'RETREAT');
+      const needsRetreat = !abortHomeRecharge && Boolean(bot.isRechargingAtHome || hasPrio5Emergency(bot) || cmd?.type === 'RETREAT');
 
-      // Priority-5 / Retreat / Home-Feld Recharge check
+      // Priority-5 / Retreat / Home-Feld Recharge check (#13: pauses immediately under fire or <=18m LOS enemy)
       if (needsRetreat && homeZone) {
         if (atHome) {
           if (!readyToReturn) {
             bot.isRechargingAtHome = true;
             bot.isMoving = false;
+            bot.actualSpeed = 0;
           } else {
             bot.isRechargingAtHome = false;
             if (bot.directCommand?.type === 'RETREAT') bot.directCommand = null;
@@ -805,6 +867,7 @@ export function createPossessionController({
         }
       } else if (cmd?.type === 'WAIT') {
         bot.isMoving = false;
+        bot.actualSpeed = 0;
       } else if (cmd?.type === 'FOLLOW' && leader) {
         // 140° semicircle formation around leader; shield bots prioritized front/side
         const followers = allBots
@@ -824,7 +887,7 @@ export function createPossessionController({
         const ring = Math.floor(idx / 5);
         const minSafeDist = (leader.radius ?? 0.5) + (bot.radius ?? 0.5) + 1.0;
         const formRadius = Math.max(minSafeDist + 0.5, 3.2 + ring * 2.2);
-        const rBot = Math.min(0.26, (bot.radius ?? 0.35) * 0.72);
+        const rBot = getBotCollisionRadius(bot);
         // Back direction from leader yaw: (-sin(formAngle), -cos(formAngle)) = (sin(formAngle + PI), cos(formAngle + PI))
         const spot = findWalkableAround(leader.x, leader.z, formAngle + Math.PI, formRadius, rBot);
         if (spot) {
@@ -833,10 +896,12 @@ export function createPossessionController({
             stepAutonomousMove(bot, spot.x, spot.z, dt, 1.05, allBots);
           } else {
             bot.isMoving = false;
+            bot.actualSpeed = 0;
             bot.yaw = leader.yaw ?? bot.yaw;
           }
         } else {
           bot.isMoving = false;
+          bot.actualSpeed = 0;
           bot.yaw = leader.yaw ?? bot.yaw;
         }
       } else if (
@@ -866,7 +931,7 @@ export function createPossessionController({
         // Position 1.0m surface-gap in front of leader along leader's look direction without colliding/pushing
         const lYaw = leader.yaw ?? cmd.anchor?.yaw ?? 0;
         const frontDist = (leader.radius ?? 0.5) + (bot.radius ?? 0.5) + 1.0;
-        const rBot = Math.min(0.26, (bot.radius ?? 0.35) * 0.72);
+        const rBot = getBotCollisionRadius(bot);
         // Forward vector (-sin(lYaw), -cos(lYaw)) corresponds to angle (lYaw + PI) in (sin(a), cos(a))
         const spot = findWalkableAround(leader.x, leader.z, lYaw + Math.PI, frontDist, rBot, [0, 0.55, -0.55, 1.1, -1.1, 1.7, -1.7]);
         if (spot) {
@@ -875,10 +940,12 @@ export function createPossessionController({
             stepAutonomousMove(bot, spot.x, spot.z, dt, 1.1, allBots);
           } else {
             bot.isMoving = false;
+            bot.actualSpeed = 0;
             bot.yaw = lYaw;
           }
         } else {
           bot.isMoving = false;
+          bot.actualSpeed = 0;
           bot.yaw = lYaw;
         }
       } else if (intent) {
@@ -924,8 +991,35 @@ export function createPossessionController({
           target.markedTimer = Math.max(target.markedTimer ?? 0, 5.0);
         }
 
-        if (intent.holdPosition || intent.actionCmd === 'A_WAIT') {
+        const isMortarUnit = bot.chassisId === 'mortar' || bot.chassisId === 'heavy_mortar_walker';
+        const mortarWep = isMortarUnit ? weapons?.resolveActiveWeaponDef?.(bot)?.def : null;
+        let handledMortarBand = false;
+        if (isMortarUnit && target && target.hp > 0 && mortarWep) {
+          const minBand = (mortarWep.minRange ?? 6.0) + 2.0;
+          const maxBand = Math.max(minBand + 4.0, (mortarWep.maxRange ?? mortarWep.optimalRange ?? 36.0) - 3.0);
+          const td = Math.hypot(target.x - bot.x, target.z - bot.z);
+          if (td < minBand) {
+            const awayAngle = Math.atan2(bot.x - target.x, bot.z - target.z);
+            const retreatSpot = findWalkableAround(bot.x, bot.z, awayAngle, 3.2, getBotCollisionRadius(bot), [0, 0.7, -0.7, 1.35, -1.35]);
+            if (retreatSpot) {
+              stepAutonomousMove(bot, retreatSpot.x, retreatSpot.z, dt, 1.0, allBots);
+            } else {
+              bot.isMoving = false;
+              bot.actualSpeed = 0;
+            }
+            handledMortarBand = true;
+          } else if (td <= maxBand) {
+            bot.isMoving = false;
+            bot.actualSpeed = 0;
+            handledMortarBand = true;
+          }
+        }
+
+        if (handledMortarBand) {
+          // Stay inside mortar firing band or back out cleanly
+        } else if (intent.holdPosition || intent.actionCmd === 'A_WAIT') {
           bot.isMoving = false;
+          bot.actualSpeed = 0;
         } else {
           const speedMult = intent.speedMult ?? 1.0;
           const path = bot.aiPath;
@@ -947,6 +1041,7 @@ export function createPossessionController({
             stepAutonomousMove(bot, intent.moveX, intent.moveZ, dt, speedMult, allBots);
           } else {
             bot.isMoving = false;
+            bot.actualSpeed = 0;
           }
         }
 
@@ -992,9 +1087,9 @@ export function createPossessionController({
         const spread = fireMode === 'Sperrfeuer' ? 0.2 : fireMode === 'Einzelschuss' ? 0.08 : 0.14;
         bot.aiFireCd = (bot.aiFireCd ?? 0.9) - dt;
         if (aimAligned && bot.aiFireCd <= 0) {
-          bot.aiFireCd = cdMin + Math.random() * 0.45;
+          bot.aiFireCd = cdMin + activeRng.next() * 0.45;
           const muzzleOrigin = worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot);
-          const targetIsDrone = target.chassisId === 'spotter_drone' || target.chassisId === 'cargo_drone';
+          const targetIsDrone = target.chassisId === 'spotter_drone' || target.chassisId === 'cargo_drone' || target.chassisId === 'interceptor_drone';
           const targetY = targetIsDrone ? (target.y ?? 4.0) : (target.y ?? 0) + 0.9;
           const aimDx = target.x - muzzleOrigin.x;
           const aimDy = targetY - muzzleOrigin.y;
@@ -1037,6 +1132,7 @@ export function createPossessionController({
     if (ctx.botManager) activeBotManager = ctx.botManager;
     if (typeof ctx.emergencyEject === 'boolean') emergencyEject = ctx.emergencyEject;
     if (typeof ctx.killcamEnabled === 'boolean') killcamEnabled = ctx.killcamEnabled;
+    if (ctx.rng) activeRng = ctx.rng;
     if (typeof ctx.aiEnabled === 'boolean') aiEnabled = ctx.aiEnabled;
     slots = Array.from({ length: 6 }, (_, i) => createSlotState(i));
     simTime = 0;

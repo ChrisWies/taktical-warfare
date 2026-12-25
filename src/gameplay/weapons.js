@@ -10,6 +10,7 @@
 import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, MORTAR_BALLISTICS_CONFIG, PERF_CONFIG, WEAPON_RANGE_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { simRng } from '../core/rng.js';
 import { state } from '../core/state.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
@@ -139,8 +140,10 @@ export function createWeaponState(weaponId) {
   };
 }
 
-export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
+export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}) {
   let activeBus = bus;
+  let activeRng = rng;
+  let defaultOnTileChanged = null;
   let arena = null;
   let worldRenderer = null;
   let itemsSystem = null;
@@ -548,17 +551,45 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     arena.grid[gz][gx] = nextTile;
     tileHpMap.delete(tileKey(gx, gz));
     worldRenderer?.updateTile?.(gx, gz, nextTile);
-    onTileChanged?.(gx, gz, nextTile);
+    (onTileChanged ?? defaultOnTileChanged)?.(gx, gz, nextTile);
   }
 
   function resolveTileHit(hit, weaponDef, shooter, onTileChanged = null, opts = {}) {
-    if (!hit?.hit || hit.outOfBounds || hit.isPlane || !arena?.grid) return null;
+    if (!hit?.hit || hit.outOfBounds || !arena?.grid) return null;
+    if (hit.isPlane) {
+      if (!opts.skipDecal && hit.point) {
+        const wId = String(weaponDef?.id || '').toUpperCase();
+        const baseScale = wId === 'RAILGUN'
+          ? 1.5
+          : (wId.includes('ROCKET') || wId.includes('MORTAR'))
+            ? 1.65
+            : wId === 'SNIPER'
+              ? 1.15
+              : wId === 'SHOTGUN'
+                ? 0.72
+                : 0.95;
+        const decalScale = baseScale * (0.88 + activeRng.next() * 0.24);
+        const floorPayload = {
+          x: hit.point.x,
+          y: 0.018,
+          z: hit.point.z,
+          nx: 0,
+          ny: 1,
+          nz: 0,
+          color: weaponDef?.bounces > 0 ? '#78f2ff' : (wId === 'RAILGUN' ? '#ffcc88' : '#ffffff'),
+          scale: decalScale,
+        };
+        const clampedFloor = worldRenderer?.clampWallDecal?.(floorPayload);
+        worldRenderer?.spawnDecal?.(clampedFloor ? { ...floorPayload, ...clampedFloor } : floorPayload);
+      }
+      return { floorHit: true };
+    }
     const { gx, gz, tile } = hit;
     const key = tileKey(gx, gz);
 
     if (hit.isCeiling || tile === TILE.CEILING) {
       if (!opts.skipDecal) {
-        const decalScale = 0.95 * (0.88 + Math.random() * 0.24);
+        const decalScale = 0.95 * (0.88 + activeRng.next() * 0.24);
         if (worldRenderer?.spawnCeilingDecal) {
           worldRenderer.spawnCeilingDecal({
             x: hit.point.x,
@@ -668,7 +699,7 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
           : wId === 'SHOTGUN'
             ? 0.72
             : 0.95;
-    const decalScale = baseScale * (0.88 + Math.random() * 0.24);
+    const decalScale = baseScale * (0.88 + activeRng.next() * 0.24);
     const decalPayload = {
       x: hit.point.x,
       y: hit.point.y,
@@ -729,9 +760,9 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
   } = {}) {
     const baseMaxRange = weaponDef.maxRange ?? (weaponDef.optimalRange * 1.4);
     const spread = spreadOverride !== null ? spreadOverride : weaponDef.spread;
-    const jx = (Math.random() - 0.5) * spread;
-    const jy = (Math.random() - 0.5) * spread * 0.65;
-    const jz = (Math.random() - 0.5) * spread;
+    const jx = (activeRng.next() - 0.5) * spread;
+    const jy = (activeRng.next() - 0.5) * spread * 0.65;
+    const jz = (activeRng.next() - 0.5) * spread;
     const rawLen = Math.hypot(baseDir.x + jx, baseDir.y + jy, baseDir.z + jz) || 1;
     let curDir = {
       x: (baseDir.x + jx) / rawLen,
@@ -915,16 +946,21 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       if (stoppedOnEntity || domeBlockedStop) break;
       if (!worldHit.hit) break;
 
-      // 5. World tile effect (skip decal on 1x TILE.WALL ricochet bounce)
+      // 5. World tile effect (#15: normal walls get bullet hole decals without bounce;
+      //    only TILE.CORE_WALL / reflectsBallistic reflects standard ballistic ammo 1x with skipDecal:true;
+      //    weapons with baseBounces > 0 (LASER) keep their multi-bounce ricochet).
+      const isBallisticReflectTile = Boolean(
+        worldHit.tile === TILE.CORE_WALL || TILE_PROPERTIES[worldHit.tile]?.reflectsBallistic,
+      );
       const canReflect = baseBounces > 0
         ? (worldHit.isPlane || Boolean(TILE_PROPERTIES[worldHit.tile]?.reflectsRicochet))
-        : (worldHit.tile === TILE.WALL && !worldHit.outOfBounds && bounce < maxBounces);
+        : (isBallisticReflectTile && !worldHit.outOfBounds && bounce < maxBounces);
       const willBounce = bounce < maxBounces && canReflect;
-      const skipDecalOnWallBounce = willBounce && baseBounces === 0 && worldHit.tile === TILE.WALL;
+      const skipDecalOnWallBounce = willBounce && baseBounces === 0 && isBallisticReflectTile;
       const tileEffect = resolveTileHit(worldHit, weaponDef, shooter, onTileChanged, { skipDecal: skipDecalOnWallBounce });
       hitResults.push({ type: 'tile', tile: worldHit.tile, gx: worldHit.gx, gz: worldHit.gz, bounce, ...tileEffect });
 
-      // Ricochet reflection (LASER 3x, standard projectiles 1x on TILE.WALL)
+      // Ricochet reflection (LASER 3x, standard projectiles 1x ONLY on CORE_WALL / reflectsBallistic)
       if (willBounce && !tileEffect?.destroyedLowWall && !tileEffect?.shattered) {
         totalDistTraveled += worldHit.t;
         if (baseBounces === 0) remaining -= worldHit.t;
@@ -1201,8 +1237,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
       rangeMeters: ctx.rangeMeters,
     });
     const scatterR = preArc.scatterRadius ?? 2.2;
-    const angle = Math.random() * Math.PI * 2;
-    const rOff = Math.random() * scatterR * 0.55;
+    const angle = activeRng.next() * Math.PI * 2;
+    const rOff = activeRng.next() * scatterR * 0.55;
     const targetPos = {
       x: preArc.impactPos.x + Math.cos(angle) * rOff,
       y: preArc.impactPos.y,
@@ -1429,6 +1465,8 @@ export function createWeaponsSystem({ bus = defaultEventBus } = {}) {
     if (ctx.arena) arena = ctx.arena;
     if (ctx.worldRenderer) worldRenderer = ctx.worldRenderer;
     if (ctx.itemsSystem) itemsSystem = ctx.itemsSystem;
+    if (ctx.rng) activeRng = ctx.rng;
+    defaultOnTileChanged = ctx.onTileChanged ?? null;
     tileHpMap.clear();
     activeProjectiles.length = 0;
     worldRenderer?.setMortarProjectiles?.(activeProjectiles);

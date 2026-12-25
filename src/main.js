@@ -17,6 +17,8 @@ import { adaptiveSynthScore } from './audio/adaptiveSynthScore.js';
 import { audioEngine } from './audio/audioEngine.js';
 import { assetLoader } from './core/assetLoader.js';
 import { eventBus } from './core/eventBus.js';
+import { FIXED_DT, MAX_SUB_STEPS, createFixedStepAccumulator } from './core/fixedStep.js';
+import { simRng } from './core/rng.js';
 import { keybindManager } from './core/keybindManager.js';
 import { state } from './core/state.js';
 import { botManager } from './gameplay/botManager.js';
@@ -299,8 +301,8 @@ async function bootstrap() {
   eventBus.init();
   saveManager.init();
   const profile = await saveManager.loadProfile();
-  // TODO: TEST_OVERRIDE - vor Release zurücksetzen
-  if (profile?.squadState && (Number(profile.squadState.scrap) || 0) < TEST_STARTING_SCRAP) {
+  const testerModeActive = Boolean(profile?.userSettings?.gameplay?.testerMode || profile?.userSettings?.gameplay?.testerUnlockAll);
+  if (testerModeActive && profile?.squadState && (Number(profile.squadState.scrap) || 0) < TEST_STARTING_SCRAP) {
     profile.squadState.scrap = TEST_STARTING_SCRAP;
   }
 
@@ -332,11 +334,14 @@ async function bootstrap() {
 
   let currentArena = arenaRegistry.getArena('bunker_courtyard');
   worldRenderer.init({ canvas, atlas: textureAtlas, assetLoader, arena: currentArena, preset });
-  environmentSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, season: 'INDUSTRIAL', weather: 'CLEAR' });
-  itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
-  weaponsSystem.init({ eventBus, worldRenderer, itemsSystem, arena: currentArena });
+  const handleTileChanged = (gx, gz, nextTile) => {
+    botManager.notifyTileChanged?.(gx, gz, nextTile);
+  };
+  environmentSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, season: 'INDUSTRIAL', weather: 'CLEAR', rng: simRng, onTileChanged: handleTileChanged });
+  itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, rng: simRng, onTileChanged: handleTileChanged });
+  weaponsSystem.init({ eventBus, worldRenderer, itemsSystem, arena: currentArena, rng: simRng, onTileChanged: handleTileChanged });
   wreckSystem.init({ eventBus });
-  sapperSystem.init({ eventBus, arena: currentArena });
+  sapperSystem.init({ eventBus, arena: currentArena, onTileChanged: handleTileChanged });
   botManager.init({ eventBus, arena: currentArena });
   commandPost.init({ eventBus });
 
@@ -390,7 +395,10 @@ async function bootstrap() {
   careerManager.init({ state, eventBus });
 
   function loadArenaById(arenaId, session = null) {
-    const arenaOpts = { seed: session?.seed ?? 1337 };
+    const seed = session?.seed ?? 1337;
+    simRng.reseed(seed);
+    fixedStep.reset();
+    const arenaOpts = { seed };
     if (Number.isFinite(session?.arenaSize)) arenaOpts.size = session.arenaSize;
     currentArena = arenaRegistry.getArena(arenaId, arenaOpts);
     worldRenderer.loadArena(currentArena);
@@ -401,12 +409,14 @@ async function bootstrap() {
       arena: currentArena,
       season: session?.season ?? environmentSystem.getSeason(),
       weather: session?.weather ?? environmentSystem.getWeather(),
+      rng: simRng,
+      onTileChanged: handleTileChanged,
     });
-    itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena });
+    itemsSystem.init({ eventBus, worldRenderer, textureAtlas, arena: currentArena, rng: simRng, onTileChanged: handleTileChanged });
     weaponsSystem.setArena(currentArena);
     weaponsSystem.resetStats();
     wreckSystem.init({ eventBus });
-    sapperSystem.init({ eventBus, arena: currentArena });
+    sapperSystem.init({ eventBus, arena: currentArena, onTileChanged: handleTileChanged });
     botManager.init({ eventBus, arena: currentArena });
     commandPost.init({ eventBus });
     ({ bots, botMap, wrecks, domes, reachable: currentReachable } = spawnMatchEntities(currentArena, session));
@@ -434,6 +444,9 @@ async function bootstrap() {
   }
 
   function startModeSession(modeId, options = {}) {
+    hangarOrbit = false;
+    playerController.setTopDownActive(false);
+    worldRenderer.setHangarMode?.(false);
     const session = modeManager.startMode(modeId, options);
     loadArenaById(session.arenaId ?? 'bunker_courtyard', session);
     eventBus.emit('audio:play', { key: 'level_start' });
@@ -443,6 +456,7 @@ async function bootstrap() {
     return session;
   }
 
+  const fixedStep = createFixedStepAccumulator({ fixedDt: FIXED_DT, maxSubSteps: MAX_SUB_STEPS });
   let hangarOrbit = false;
   let matchTimeSec = 0;
   let soloPaused = false;
@@ -522,6 +536,7 @@ async function bootstrap() {
   }
 
   function abortBattle() {
+    fixedStep.reset();
     soloPaused = false;
     envEditOpen = false;
     wasPointerLockedBeforeTab = false;
@@ -558,7 +573,7 @@ async function bootstrap() {
 
   function resolveChassisId(chassisId) {
     return chassisId === 'random' || !CHASSIS_STATS[chassisId]
-      ? allChassisKeys[Math.floor(Math.random() * allChassisKeys.length)]
+      ? allChassisKeys[Math.floor(simRng.next() * allChassisKeys.length)]
       : chassisId;
   }
 
@@ -1016,13 +1031,53 @@ async function bootstrap() {
         }
       }
     });
+    let lastInspectedBot = null;
+    window.addEventListener('mousedown', (evt) => {
+      if (evt.button !== 0 || uiManager.getCurrentLevel?.() !== 3) return;
+      const targetTag = (evt.target?.tagName || '').toUpperCase();
+      if (targetTag === 'BUTTON' || targetTag === 'INPUT' || targetTag === 'SELECT' || targetTag === 'TEXTAREA') return;
+      if (uiManager.hasBlockingModalOpen?.() || arenaTestPanel.isOpen?.() || envEditOpen || combatHud.isWeaponWheelOpen?.()) return;
+      const isTest = modeManager.getActiveSession()?.mode === 'test_mode';
+      const isPaused = playerController.isDroneFrozen() || commandPost.isSimulationFrozen();
+      if (!isTest || !playerController.isDroneMode() || !isPaused || !lastInspectedBot?.id) return;
+      const botId = lastInspectedBot.id;
+      evt.preventDefault();
+      playerController.setDroneFrozen(false);
+      if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
+      soloPaused = false;
+      playerController.setDroneMode(false);
+      const res = possessionController.switchTo(botId, 0, { instant: true });
+      if (res?.ok !== false) {
+        const targetBot = bots.find((b) => b.id === botId);
+        if (targetBot) playerController.setLookAngles(targetBot.yaw ?? 0, 0);
+        uiManager.showRadioLine(`UPLINK: Direkt-Sprung in ${targetBot?.name ?? botId}`);
+      }
+      syncCombatInputState();
+    });
+
     window.addEventListener('blur', () => {
       if (commandPost.isTabVisorOpen()) {
         closeTabVisor({ relock: false });
       }
     });
 
+    const crashingDrones = [];
     const handleBotDeath = (dead, killer) => {
+      const cid = dead?.chassisId;
+      const isFlyingDrone = cid === 'spotter_drone' || cid === 'interceptor_drone' || cid === 'cargo_drone';
+      if (isFlyingDrone && (dead?.y ?? 0) > 0.6) {
+        crashingDrones.push({
+          x: dead.x,
+          y: dead.y,
+          z: dead.z,
+          vx: (simRng.next() - 0.5) * 2.5,
+          vy: 1.2,
+          vz: (simRng.next() - 0.5) * 2.5,
+          smokeAccum: 0,
+          killer: killer ?? null,
+          color: '#3a424d',
+        });
+      }
       possessionController.onBotDeath(dead, killer);
       wreckSystem.createWreckFromBot(dead, { ammoRatio: dead?.ammoRatio ?? 0.5 });
       replayRecorder.recordEvent('BOT_DOWN', `${dead?.name ?? 'Einheit'} ausgefallen`, 'RED', { unitId: dead?.id });
@@ -1036,52 +1091,102 @@ async function bootstrap() {
       commandPost.update(dt, { environmentSystem });
       const inCombatLevel = uiManager.getCurrentLevel?.() === 3;
       const simFrozen = !inCombatLevel || commandPost.isSimulationFrozen() || soloPaused || envEditOpen || playerController.isDroneFrozen();
-      const simDt = simFrozen ? 0 : dt;
-      matchTimeSec += simDt;
 
-      const rebootingNow = possessionController.getSlotState?.(0)?.phase === 'REBOOTING';
-      if (rebootingNow !== lastRebooting) {
-        lastRebooting = rebootingNow;
-        syncCombatInputState();
-      }
+      const stepSimulation = (stepDt) => {
+        matchTimeSec += stepDt;
 
-      inputRouter.update(simDt);
-      environmentSystem.update(envEditOpen ? dt : simDt, { bots: envEditOpen ? [] : bots, itemsSystem });
-
-      const activeBotBeforeTick = possessionController.getActive(0);
-      const activeBotIdBeforeTick = activeBotBeforeTick?.id ?? '';
-      for (const b of bots) {
-        b.isPlayerControlled = b.id === activeBotIdBeforeTick;
-        b.ammoRatio = computeBotAmmoRatio(b);
-      }
-
-      botManager.update(simDt, { arena: currentArena, bots, environmentSystem, itemsSystem, weaponsSystem });
-      possessionController.update(simDt, { arena: currentArena, bots: botMap, botManager });
-      playerController.update(simDt, { arena: currentArena, bots, domes, realDt: dt });
-      sapperSystem.update(simDt, { arena: currentArena, bots, environmentSystem });
-      wreckSystem.update(simDt, { arena: currentArena, bots, environmentSystem });
-      weaponsSystem.update(simDt, {
-        arena: currentArena,
-        bots,
-        domes: itemsSystem.getActiveDomes(),
-        onDeath: handleBotDeath,
-      });
-      itemsSystem.update(simDt, {
-        arena: currentArena,
-        bots,
-        environmentSystem,
-        onDamage: (bot, dmg, ownerId, pos, source) => {
-          const owner = bots.find((b) => b.id === ownerId) ?? null;
-          weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, handleBotDeath);
-          if (bot.id === possessionController.getActive(0)?.id) {
-            playerController.notifyDamaged(dmg);
+        // #8 Drone crash physics (gravity=14, tumble, smoke trail -> ground AoE detonation)
+        for (let i = crashingDrones.length - 1; i >= 0; i -= 1) {
+          const cd = crashingDrones[i];
+          cd.vy -= 14.0 * stepDt;
+          cd.x += cd.vx * stepDt;
+          cd.y += cd.vy * stepDt;
+          cd.z += cd.vz * stepDt;
+          cd.smokeAccum += stepDt;
+          if (cd.smokeAccum >= 0.08) {
+            cd.smokeAccum = 0;
+            worldRenderer?.spawnSmokeCloud?.({
+              x: cd.x,
+              y: Math.max(0.2, cd.y),
+              z: cd.z,
+              count: 1,
+              color: '#2d333b',
+              spread: 0.35,
+              riseSpeed: 1.4,
+              ttl: 1.2,
+              size: 0.5,
+            });
           }
-        },
-      });
+          if (cd.y <= 0.15) {
+            crashingDrones.splice(i, 1);
+            worldRenderer?.spawnBotExplosion?.({ x: cd.x, y: 0.15, z: cd.z, radius: 1.35, color: cd.color });
+            eventBus.emit('audio:play', { key: 'breach_blast' });
+            for (const b of bots) {
+              if (!b || b.hp <= 0) continue;
+              const d = Math.hypot(b.x - cd.x, b.z - cd.z);
+              if (d <= 2.5) {
+                weaponsSystem.applyDamageToBot(b, 55, cd.killer, { x: cd.x, y: 0.2, z: cd.z }, 'DRONE_CRASH', false, handleBotDeath);
+              } else if (d <= 5.5) {
+                weaponsSystem.applyDamageToBot(b, 18, cd.killer, { x: cd.x, y: 0.2, z: cd.z }, 'DRONE_CRASH', false, handleBotDeath);
+              }
+            }
+          }
+        }
 
-      if (simDt > 0) {
-        modeManager.update(simDt, { bots });
+        const rebootingNow = possessionController.getSlotState?.(0)?.phase === 'REBOOTING';
+        if (rebootingNow !== lastRebooting) {
+          lastRebooting = rebootingNow;
+          syncCombatInputState();
+        }
+
+        inputRouter.update(stepDt);
+        environmentSystem.update(stepDt, { bots, itemsSystem, onTileChanged: handleTileChanged });
+
+        const activeBotBeforeTick = possessionController.getActive(0);
+        const activeBotIdBeforeTick = activeBotBeforeTick?.id ?? '';
+        for (const b of bots) {
+          b.isPlayerControlled = b.id === activeBotIdBeforeTick;
+          b.ammoRatio = computeBotAmmoRatio(b);
+        }
+
+        botManager.update(stepDt, { arena: currentArena, bots, environmentSystem, itemsSystem, weaponsSystem });
+        possessionController.update(stepDt, { arena: currentArena, bots: botMap, botManager });
+        playerController.update(stepDt, { arena: currentArena, bots, domes, realDt: stepDt, onTileChanged: handleTileChanged });
+        sapperSystem.update(stepDt, { arena: currentArena, bots, environmentSystem, onTileChanged: handleTileChanged });
+        wreckSystem.update(stepDt, { arena: currentArena, bots, environmentSystem });
+        weaponsSystem.update(stepDt, {
+          arena: currentArena,
+          bots,
+          domes: itemsSystem.getActiveDomes(),
+          onDeath: handleBotDeath,
+          onTileChanged: handleTileChanged,
+        });
+        itemsSystem.update(stepDt, {
+          arena: currentArena,
+          bots,
+          environmentSystem,
+          onTileChanged: handleTileChanged,
+          onDamage: (bot, dmg, ownerId, pos, source) => {
+            const owner = bots.find((b) => b.id === ownerId) ?? null;
+            weaponsSystem.applyDamageToBot(bot, dmg, owner, pos, source, false, handleBotDeath);
+            if (bot.id === possessionController.getActive(0)?.id) {
+              playerController.notifyDamaged(dmg);
+            }
+          },
+        });
+
+        modeManager.update(stepDt, { bots });
         replayRecorder.recordFrame(matchTimeSec, bots);
+      };
+
+      const { steps } = fixedStep.advance(dt, stepSimulation, { frozen: simFrozen });
+      if (simFrozen) {
+        if (envEditOpen) {
+          environmentSystem.update(dt, { bots: [], itemsSystem, onTileChanged: handleTileChanged });
+        }
+        playerController.update(0, { arena: currentArena, bots, domes, realDt: dt, onTileChanged: handleTileChanged });
+      } else if (steps === 0) {
+        playerController.update(0, { arena: currentArena, bots, domes, realDt: 0, onTileChanged: handleTileChanged });
       }
 
       const activeBot = possessionController.getActive(0);
@@ -1144,6 +1249,7 @@ async function bootstrap() {
           }
         }
       }
+      lastInspectedBot = inspectedBot;
 
       combatHud.update(dt, {
         arena: currentArena,

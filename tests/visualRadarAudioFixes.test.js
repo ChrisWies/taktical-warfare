@@ -70,20 +70,20 @@ function assertHexInteriorWatertight(arena, label) {
 }
 
 test('Neutral steel armor + distinct team emissives/accents pair with matte concrete/steel arena palette', () => {
-  assert.equal(ARMOR_SLATE_HEX, '#647082');
-  assert.equal(ARMOR_HIGHLIGHT_HEX, '#738094');
-  assert.equal(ENEMY_ARMOR_BASE_HEX, '#647082');
-  assert.equal(ENEMY_VEST_HEX, '#647082');
-  assert.equal(FRAME_DARK_HEX, '#2B3340');
-  assert.equal(WEAPON_METAL_HEX, '#222730');
+  assert.equal(ARMOR_SLATE_HEX, '#5B7696');
+  assert.equal(ARMOR_HIGHLIGHT_HEX, '#7492B5');
+  assert.equal(ENEMY_ARMOR_BASE_HEX, '#5B7696');
+  assert.equal(ENEMY_VEST_HEX, '#5B7696');
+  assert.equal(FRAME_DARK_HEX, '#334357');
+  assert.equal(WEAPON_METAL_HEX, '#2A3442');
   assert.equal(UNIT_TEAM_EMISSIVES.TEAM_BLUE, '#38BDF8');
   assert.equal(UNIT_TEAM_EMISSIVES.TEAM_RED, '#FB7185');
   assert.equal(UNIT_TEAM_EMISSIVES.TEAM_GOLD, '#FACC15');
   assert.equal(UNIT_TEAM_EMISSIVES.NEUTRAL_HOSTILE, '#FF9100');
-  assert.equal(SEASON_PALETTES.INDUSTRIAL.floor, '#8C96A6');
-  assert.equal(SEASON_PALETTES.INDUSTRIAL.wall, '#788292');
-  assert.equal(SEASON_PALETTES.INDUSTRIAL.lowWall, '#788292');
-  assert.equal(SEASON_PALETTES.INDUSTRIAL.fog, '#94A3B8');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.floor, '#4B5F78');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.wall, '#5C7390');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.lowWall, '#6B83A1');
+  assert.equal(SEASON_PALETTES.INDUSTRIAL.fog, '#6D85A3');
 
   for (const chassisId of ['scout', 'hunter', 'aegis', 'mule', 'siege_tank']) {
     const ally = buildUnitModel(chassisId, { team: 'TEAM_BLUE', presetId: 'standard' });

@@ -17,6 +17,7 @@ import {
   TIME_OF_DAY_CONFIG,
 } from '../config/balanceConfig.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { simRng } from '../core/rng.js';
 import { TILE } from './arenaRegistry.js';
 
 export const WEATHER_STATES = Object.freeze([
@@ -73,8 +74,10 @@ function lerpRgbHex(c1, c2, t) {
   return (r << 16) | (g << 8) | b;
 }
 
-export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
+export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } = {}) {
   let activeBus = bus;
+  let activeRng = rng;
+  let defaultOnTileChanged = null;
   let arena = null;
   let worldRenderer = null;
   let textureAtlas = null;
@@ -171,6 +174,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
         if (arena.grid[z][x] === TILE.FLOOR && rand() < ratio) {
           arena.grid[z][x] = TILE.ICE;
           worldRenderer?.markTileDirty?.(x, z);
+          defaultOnTileChanged?.(x, z, TILE.ICE);
         }
       }
     }
@@ -189,6 +193,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
         if (arena.grid[tz]?.[tx] === TILE.ICE && dist2D(tx + 0.5, tz + 0.5, x, z) <= radius) {
           arena.grid[tz][tx] = TILE.FLOOR;
           worldRenderer?.markTileDirty?.(tx, tz);
+          defaultOnTileChanged?.(tx, tz, TILE.FLOOR);
           thawed += 1;
         }
       }
@@ -387,12 +392,12 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       const lx = clamp(evt.x + wx, 1.5, (arena?.width ?? 40) - 1.5);
       const lz = clamp(evt.z + wz, 1.5, (arena?.height ?? 40) - 1.5);
       for (const itemId of cfg.drops) {
-        itemsSystem?.spawnDrop?.(itemId, lx + (Math.random() - 0.5) * 1.2, lz + (Math.random() - 0.5) * 1.2, 1);
+        itemsSystem?.spawnDrop?.(itemId, lx + (activeRng.next() - 0.5) * 1.2, lz + (activeRng.next() - 0.5) * 1.2, 1);
       }
       worldRenderer?.spawnSmoke?.(lx, 0.3, lz, { count: 6, color: '#a89f91', size: 0.9 });
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'supply_drop_land', x: lx, z: lz });
     } else if (evt.type === 'AIRSTRIKE_RUN') {
-      const bombs = cfg.bombsRange[0] + Math.floor(Math.random() * (cfg.bombsRange[1] - cfg.bombsRange[0] + 1));
+      const bombs = cfg.bombsRange[0] + Math.floor(activeRng.next() * (cfg.bombsRange[1] - cfg.bombsRange[0] + 1));
       const len = Math.hypot(evt.dirX, evt.dirZ) || 1;
       const ux = evt.dirX / len;
       const uz = evt.dirZ / len;
@@ -417,6 +422,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
                 if (t === TILE.LOW_WALL || t === TILE.BUSH) {
                   arena.grid[tz][tx] = TILE.FLOOR;
                   worldRenderer?.markTileDirty?.(tx, tz);
+                  (ctx.onTileChanged ?? defaultOnTileChanged)?.(tx, tz, TILE.FLOOR);
                 }
               }
             }
@@ -473,18 +479,20 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       if (arena?.grid) {
         let breached = 0;
         const maxBreach = cfg.breachWallsOpenedRange[0] +
-          Math.floor(Math.random() * (cfg.breachWallsOpenedRange[1] - cfg.breachWallsOpenedRange[0] + 1));
+          Math.floor(activeRng.next() * (cfg.breachWallsOpenedRange[1] - cfg.breachWallsOpenedRange[0] + 1));
         for (let z = 1; z < arena.height - 1; z += 1) {
           for (let x = 1; x < arena.width - 1; x += 1) {
             const t = arena.grid[z][x];
             if (t === TILE.BREACH_WALL && breached < maxBreach) {
               arena.grid[z][x] = TILE.FLOOR;
               worldRenderer?.markTileDirty?.(x, z);
+              (ctx.onTileChanged ?? defaultOnTileChanged)?.(x, z, TILE.FLOOR);
               worldRenderer?.spawnSmoke?.(x + 0.5, 0.5, z + 0.5, { count: 4, color: '#8a8275', size: 1.0 });
               breached += 1;
-            } else if (t === TILE.LOW_WALL && Math.random() < cfg.damagedLowWallDestroyRatio) {
+            } else if (t === TILE.LOW_WALL && activeRng.next() < cfg.damagedLowWallDestroyRatio) {
               arena.grid[z][x] = TILE.FLOOR;
               worldRenderer?.markTileDirty?.(x, z);
+              (ctx.onTileChanged ?? defaultOnTileChanged)?.(x, z, TILE.FLOOR);
               worldRenderer?.spawnSmoke?.(x + 0.5, 0.4, z + 0.5, { count: 3, color: '#8a8275', size: 0.8 });
             }
           }
@@ -493,8 +501,8 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       }
       // Stamp earthquake crack decals & rising dust
       for (let i = 0; i < 6; i += 1) {
-        const cx = clamp(evt.x + (Math.random() - 0.5) * 18, 2, (arena?.width ?? 40) - 2);
-        const cz = clamp(evt.z + (Math.random() - 0.5) * 18, 2, (arena?.height ?? 40) - 2);
+        const cx = clamp(evt.x + (activeRng.next() - 0.5) * 18, 2, (arena?.width ?? 40) - 2);
+        const cz = clamp(evt.z + (activeRng.next() - 0.5) * 18, 2, (arena?.height ?? 40) - 2);
         stampExplosionScorch(cx, cz, 1.4);
         worldRenderer?.spawnSmoke?.(cx, 0.2, cz, { count: 3, color: '#7d7468', size: 0.9 });
       }
@@ -503,10 +511,10 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       }
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'earthquake_rumble' });
     } else if (evt.type === 'THERMAL_VENT') {
-      const count = cfg.ventsRange[0] + Math.floor(Math.random() * (cfg.ventsRange[1] - cfg.ventsRange[0] + 1));
+      const count = cfg.ventsRange[0] + Math.floor(activeRng.next() * (cfg.ventsRange[1] - cfg.ventsRange[0] + 1));
       for (let i = 0; i < count; i += 1) {
-        const vx = clamp(evt.x + (Math.random() - 0.5) * 14, 2, (arena?.width ?? 40) - 2);
-        const vz = clamp(evt.z + (Math.random() - 0.5) * 14, 2, (arena?.height ?? 40) - 2);
+        const vx = clamp(evt.x + (activeRng.next() - 0.5) * 14, 2, (arena?.width ?? 40) - 2);
+        const vz = clamp(evt.z + (activeRng.next() - 0.5) * 14, 2, (arena?.height ?? 40) - 2);
         activeGroundZones.push({
           id: `gzone_${eventSeq++}`,
           type: 'THERMAL_VENT',
@@ -633,6 +641,8 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
     arena = ctx.arena ?? null;
     worldRenderer = ctx.worldRenderer ?? null;
     textureAtlas = ctx.textureAtlas ?? null;
+    if (ctx.rng) activeRng = ctx.rng;
+    defaultOnTileChanged = ctx.onTileChanged ?? null;
     clockHour = Number.isFinite(ctx.clockHour) ? ctx.clockHour : 12.0;
     season = ctx.season ?? 'INDUSTRIAL';
     weather = ctx.weather ?? 'CLEAR';
@@ -682,11 +692,12 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       if (rainHeavyTimer >= 4.0 && arena?.grid) {
         rainHeavyTimer = 0;
         // Gradual FLOOR -> MUD transition on random exposed tile
-        const rx = 1 + Math.floor(Math.random() * Math.max(1, arena.width - 2));
-        const rz = 1 + Math.floor(Math.random() * Math.max(1, arena.height - 2));
+        const rx = 1 + Math.floor(activeRng.next() * Math.max(1, arena.width - 2));
+        const rz = 1 + Math.floor(activeRng.next() * Math.max(1, arena.height - 2));
         if (arena.grid[rz]?.[rx] === TILE.FLOOR) {
           arena.grid[rz][rx] = TILE.MUD;
           worldRenderer?.markTileDirty?.(rx, rz);
+          (ctx.onTileChanged ?? defaultOnTileChanged)?.(rx, rz, TILE.MUD);
           worldRenderer?.rebuildDirtyChunks?.();
         }
       }
@@ -701,11 +712,12 @@ export function createEnvironmentSystem({ bus = defaultEventBus } = {}) {
       blizzardIceTimer += dt;
       if (blizzardIceTimer >= 3.0) {
         blizzardIceTimer = 0;
-        const rx = 1 + Math.floor(Math.random() * Math.max(1, arena.width - 2));
-        const rz = 1 + Math.floor(Math.random() * Math.max(1, arena.height - 2));
+        const rx = 1 + Math.floor(activeRng.next() * Math.max(1, arena.width - 2));
+        const rz = 1 + Math.floor(activeRng.next() * Math.max(1, arena.height - 2));
         if (arena.grid[rz]?.[rx] === TILE.FLOOR) {
           arena.grid[rz][rx] = TILE.ICE;
           worldRenderer?.markTileDirty?.(rx, rz);
+          (ctx.onTileChanged ?? defaultOnTileChanged)?.(rx, rz, TILE.ICE);
           worldRenderer?.rebuildDirtyChunks?.();
         }
         // CHARGE_PADs thaw nearby BLIZZARD ice

@@ -1,6 +1,6 @@
 # 01B_SPEC_CHIPS_AI_DATA.md — 62 CHIPS, DEFAULT-STACKS, OVERCLOCK & KI-DATEN (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1/P3/P5] · [DEFERRED P6]
-# OWNS_FILES: src/config/balanceConfig.js [PLANNED P1: src/config/chipsConfig.js], src/gameplay/aiWorker.js, src/gameplay/botManager.js
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P3/P5] · [DEFERRED P6]
+# OWNS_FILES: src/config/chipsConfig.js, src/config/balanceConfig.js, src/gameplay/chipEvaluatorCore.js, src/gameplay/aiWorker.js, src/gameplay/botManager.js
 # EXPORTS_SOT: CHIP_CATALOG, CHIP_COSTS, CHIP_IDS, CHIP_CATEGORY_COLORS, OVERCLOCK_SYNERGIES, ENV_REFLEX_MODES, DEFAULT_CHIP_CONFIGS, getDefaultChipStack, TRAINING_POWER_MATCH_BAND, AI_DOCTRINES, CLUSTER_TEMPLATES
 # INVARIANTS: Exakt 62 eindeutige Chips (15 SENSOR / 26 AKTION / 15 BEDINGUNG / 6 FUNK) | Alle 17 Chassis mit 5-Prio-DEFAULT_CHIP_CONFIGS | S_OPTIMAL_RANGE bleibt strikt auf optimalRange
 # TESTS: tests/configIntegrity.test.js, tests/chipsAiWorker.test.js, tests/chipEditorBattleplan.test.js

@@ -17,6 +17,7 @@ import {
   ENV_REFLEX_MODES,
   GRAPHICS_PRESETS,
   STORAGE_KEYS,
+  TEST_STARTING_SCRAP,
   VOICE_PACKS_PRESETS,
 } from '../config/balanceConfig.js';
 import { formatComboLabel } from '../core/keybindManager.js';
@@ -225,7 +226,7 @@ export function createSettingsModal() {
         </div>
       `;
     } else if (activeTab === 'gameplay') {
-      const testerUnlocked = Boolean(gp.testerUnlockAll);
+      const testerUnlocked = Boolean(gp.testerMode || gp.testerUnlockAll);
       body.innerHTML = `
         <div class="tw-grid-2">
           <label class="tw-card">Standard Umwelt-Reflex
@@ -491,7 +492,9 @@ export function createSettingsModal() {
   async function activateTesterMode() {
     ctxRef.state?.updateSlice?.('meta', (prev) => {
       const next = structuredClone(prev);
+      next.userSettings.gameplay.testerMode = true;
       next.userSettings.gameplay.testerUnlockAll = true;
+      next.squadState.scrap = Math.max(Number(next.squadState.scrap) || 0, TEST_STARTING_SCRAP);
       next.squadState.unlockedUnits = [...CHASSIS_IDS];
       next.squadState.unlockedChips = [...CHIP_IDS];
       next.onboardingState.bootcampSkipped = true;

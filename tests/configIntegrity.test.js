@@ -28,6 +28,7 @@ import { createAudioEngine, trimLeadingSilence } from '../src/audio/audioEngine.
 import * as assetLoaderModule from '../src/core/assetLoader.js';
 import * as eventBusModule from '../src/core/eventBus.js';
 import * as keybindManagerModule from '../src/core/keybindManager.js';
+import * as rngModule from '../src/core/rng.js';
 import * as stateModule from '../src/core/state.js';
 import * as inputRouterModule from '../src/gameplay/inputRouter.js';
 import * as backupVaultModule from '../src/storage/backupVault.js';
@@ -43,8 +44,12 @@ test('SOT catalog counts match 01_SPEC_BALANCE_DATA.md exactly', () => {
   assert.equal(COMMANDER_RANKS_TABLE.length, 10);
   assert.equal(TROPHY_CABINET_MILESTONES.length, 12);
   assert.equal(Object.keys(COLORBLIND_PALETTES).length, 4);
-  assert.equal(AUDIO_KEYS.length, 114);
-  assert.equal(new Set(AUDIO_KEYS).size, 114);
+  assert.equal(AUDIO_KEYS.length, 120);
+  assert.equal(new Set(AUDIO_KEYS).size, 120);
+  for (const k of ['bot_explode', 'cmd_wait', 'cmd_follow', 'cmd_guard', 'cmd_flank', 'cmd_retreat']) {
+    assert.ok(AUDIO_REGISTRY[k], `Missing unified v1.5 audio key ${k}`);
+    assert.ok(AUDIO_REGISTRY[k].channel && AUDIO_REGISTRY[k].synth, `Invalid entry for ${k}`);
+  }
   assert.equal(STORAGE_KEYS.INDEXEDDB_NAME, 'tactical_warfare_db_v1');
   assert.equal(STORAGE_KEYS.SCHEMA_VERSION, '1.4-final');
 
@@ -103,7 +108,7 @@ test('Power-Score formula and brackets calculate accurately', () => {
   assert.equal(getPowerBracket(3000), 'HEAVY');
 });
 
-test('Audio engine covers 114 synth fallbacks, leading silence trim, MG cap=4, and threat decay', () => {
+test('Audio engine covers 120 synth fallbacks, leading silence trim, MG cap=4, and threat decay', () => {
   const engine = createAudioEngine();
   engine.init();
 
@@ -149,6 +154,7 @@ test('All P0 runtime modules satisfy strict Module Interface Contract', () => {
     ['eventBus', eventBusModule],
     ['state', stateModule],
     ['keybindManager', keybindManagerModule],
+    ['rng', rngModule],
     ['assetLoader', assetLoaderModule],
     ['inputRouter', inputRouterModule],
     ['saveManager', saveManagerModule],

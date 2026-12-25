@@ -1,5 +1,5 @@
 # SPEC_INDEX.md — MASTER-ROUTING & ARCHITEKTUR-KOMPASS (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Code IST: v1.6-mortar-ballistics (d18567e) | Save Schema: 1.4-final
+# Status: AUTORITATIV | Code IST: v1.7-phase1 (7e17dc4) | Save Schema: 1.4-final
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
@@ -9,9 +9,9 @@
 
 ## 2. GLOBALE INVARIANTEN (HART — NICHT BRECHEN)
 - `FLOORS=1`: Keine 2-Ebenen-/Etagen-Umbauten (`K1`/`F8` = `[NON-GOAL]`). Ausnahmen nur Drohnen (`y=3.0..50.0m` Player / `4.0m` AI, `CARGO_DRONE=6.0m/2.5m`) & `mole_sapper` (`A_BURROW y=-1.2m`).
-- `SINGLE_SOURCE_OF_TRUTH`: Keine Magic Numbers außerhalb `src/config/balanceConfig.js` & `src/config/weaponsRegistry.js` (`[PLANNED P1]` interner 5er-Split mit unverändertem Barrel-Export).
+- `SINGLE_SOURCE_OF_TRUTH`: Keine Magic Numbers außerhalb `src/config/*.js` (`[IMPLEMENTED v1.7-P1]` 5er-Split: `unitsConfig.js`, `chipsConfig.js`, `worldEnvConfig.js`, `metaProgressionConfig.js`, `uiAudioConfig.js` + `weaponsRegistry.js` mit unverändertem Barrel `balanceConfig.js`).
 - `60_FPS_iGPU`: Preset `standard` = `MeshLambertMaterial`, `128px` Atlas, `shadows=false`, `bloom=false`, `16x16` Chunked `InstancedMesh`, 1-Draw-Call-Pools (Decals, Debris, Smoke, Tracers, Muzzle, Explosion, Blob-Shadows).
-- `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | `114` `AUDIO_REGISTRY` + `6` v1.5 Keys (`[PLANNED P1]` -> `120` offiziell in `AUDIO_REGISTRY`).
+- `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | `120` offizielle `AUDIO_REGISTRY` Keys (`[IMPLEMENTED v1.7-P1]`).
 - `EPILEPSY_SAFETY` (`[PLANNED P4]`): Optische Blitze strikt `<= 0.10s`; Flackern/Pulsieren `<= 1 Hz`; Bloom nur `ultra` (opt. `high`).
 - `WALL_DECAL_VS_RICOCHET` (`[PLANNED P2]` #15): Normale/Außenwände (`TILE.WALL`, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke) = **Einschussloch, kein Standard-Abpraller** (`LASER` behält 3x Ricochet); **nur** `TILE.CORE_WALL` / `reflectsBallistic:true` = 1x ballistischer Abpraller (`skipDecal:true`).
 - `LEG_DESIGN` (#5): Beinanzahl aller Chassis bleibt unverändert (`mortar` bleibt 2-beinig!); `[PLANNED P4]` verbessert Gelenk-IK an bestehenden Spinnen-/Walker-Einheiten (`heavy_mortar_walker`, `leech`).
@@ -59,6 +59,7 @@
 
 ## 5. STATUS-TAG-LEGENDE
 - **`[IMPLEMENTED v1.6]`** — Live im Code vorhanden (Standard für nicht anders markierte Bestands-Abschnitte).
-- **`[PLANNED P1]` .. `[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (siehe `docs/ROADMAP_PROGRESS.md`).
+- **`[IMPLEMENTED v1.7-P1]`** — In Phase 1 (`7e17dc4`) umgesetzt.
+- **`[PLANNED P2]` .. `[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (siehe `docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).
 - **`[NON-GOAL]`** — Explizit gestrichen, NICHT implementieren.

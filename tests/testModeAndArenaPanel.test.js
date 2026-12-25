@@ -17,7 +17,7 @@ test('Large arenas (200x200, 300x300, 400x400) generate cleanly with valid spawn
   }
 });
 
-test('modeManager test_mode supports 200/300/400 sizes and does not auto-end sandbox', () => {
+test('modeManager test_mode caps arenaSize at 200, defaults to hex_fortress, and does not auto-end sandbox', () => {
   let ended = false;
   const mm = createModeManager({
     eventBus: {
@@ -27,12 +27,18 @@ test('modeManager test_mode supports 200/300/400 sizes and does not auto-end san
     },
   });
   mm.init({});
-  const session = mm.startMode('test_mode', { arenaSize: 300, unitsPerSide: 25, layout: 'semi' });
+  const session = mm.startMode('test_mode', { arenaSize: 300, unitsPerSide: 25 });
   assert.equal(session.mode, 'test_mode');
-  assert.equal(session.arenaSize, 300);
+  assert.equal(session.arenaSize, 200);
+  assert.equal(session.arenaId, 'hex_fortress');
   assert.equal(session.playerChassisList.length, 25);
   assert.equal(session.enemyChassisList.length, 25);
   assert.equal(session.sandbox, true);
+
+  // Explicit semi still works
+  const semiSession = mm.startMode('test_mode', { arenaSize: 150, unitsPerSide: 5, layout: 'semi' });
+  assert.equal(semiSession.arenaId, 'semi_default');
+  assert.equal(semiSession.arenaSize, 150);
 
   // Even with 0 living enemies, sandbox match should not auto-end
   mm.update(5.0, { bots: [{ id: 'b1', team: 'TEAM_BLUE', hp: 100 }] });

@@ -61,9 +61,29 @@ export function createMinimap() {
   let roundRadar = false;
   let onMapClick = null;
   let initialized = false;
+  const RADAR_VIEW_DIAMETER_M = 70;
+  let viewCenterX = null;
+  let viewCenterZ = null;
 
   function resolvePalette() {
     return COLORBLIND_PALETTES[colorblindMode] ?? COLORBLIND_PALETTES.STANDARD;
+  }
+
+  function isCurrentArenaHex() {
+    return Boolean(arena && (arena.shape === 'hex' || arena.mode === 'hex' || arena.hexVoidMask));
+  }
+
+  function traceCanvasHexFrame(cx, cy, r) {
+    if (!ctx2d) return;
+    ctx2d.beginPath();
+    for (let k = 0; k < 6; k += 1) {
+      const a = (Math.PI / 3) * k; // flat-top hex matching arena orientation
+      const px = cx + Math.cos(a) * r;
+      const py = cy + Math.sin(a) * r;
+      if (k === 0) ctx2d.moveTo(px, py);
+      else ctx2d.lineTo(px, py);
+    }
+    ctx2d.closePath();
   }
 
   function getViewport() {
@@ -71,15 +91,25 @@ export function createMinimap() {
     const ch = canvas?.height || 1;
     const w = arena?.width || 40;
     const h = arena?.height || 40;
-    const pad = roundRadar ? Math.min(cw, ch) * 0.06 : 4;
+    const isHex = isCurrentArenaHex();
+    const pad = (roundRadar || isHex) ? Math.min(cw, ch) * 0.06 : 4;
     const availW = Math.max(1, cw - pad * 2);
     const availH = Math.max(1, ch - pad * 2);
+    const useCentered = Math.max(w, h) > RADAR_VIEW_DIAMETER_M && Number.isFinite(viewCenterX) && Number.isFinite(viewCenterZ);
+    if (useCentered) {
+      const scale = Math.min(availW, availH) / RADAR_VIEW_DIAMETER_M;
+      const drawW = w * scale;
+      const drawH = h * scale;
+      const offsetX = cw * 0.5 - viewCenterX * scale;
+      const offsetY = ch * 0.5 - viewCenterZ * scale;
+      return { cw, ch, w, h, scale, drawW, drawH, offsetX, offsetY, centered: true };
+    }
     const scale = Math.min(availW / w, availH / h);
     const drawW = w * scale;
     const drawH = h * scale;
     const offsetX = (cw - drawW) * 0.5;
     const offsetY = (ch - drawH) * 0.5;
-    return { cw, ch, w, h, scale, drawW, drawH, offsetX, offsetY };
+    return { cw, ch, w, h, scale, drawW, drawH, offsetX, offsetY, centered: false };
   }
 
   function toCanvasCoords(wx, wz) {
@@ -216,6 +246,18 @@ export function createMinimap() {
 
     render({ bots = [], activeBotId = '', drone = null } = {}) {
       if (!ctx2d || !canvas || !arena) return;
+      const centerBot = activeBotId ? bots.find((b) => b && b.id === activeBotId && b.hp > 0) : null;
+      if (drone && Number.isFinite(drone.x) && Number.isFinite(drone.z)) {
+        viewCenterX = drone.x;
+        viewCenterZ = drone.z;
+      } else if (centerBot && Number.isFinite(centerBot.x) && Number.isFinite(centerBot.z)) {
+        viewCenterX = centerBot.x;
+        viewCenterZ = centerBot.z;
+      } else {
+        viewCenterX = null;
+        viewCenterZ = null;
+      }
+      const isHexArena = isCurrentArenaHex();
       const vp = getViewport();
       const { cw, ch } = vp;
       const cx = cw * 0.5;
@@ -224,7 +266,10 @@ export function createMinimap() {
 
       ctx2d.clearRect(0, 0, cw, ch);
       ctx2d.save();
-      if (roundRadar) {
+      if (isHexArena) {
+        traceCanvasHexFrame(cx, cy, radius);
+        ctx2d.clip();
+      } else if (roundRadar) {
         ctx2d.beginPath();
         ctx2d.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx2d.clip();
@@ -235,7 +280,6 @@ export function createMinimap() {
       const grid = arena.grid ?? [];
       const rows = arena.height || grid.length || 1;
       const cols = arena.width || grid[0]?.length || 1;
-      const isHexArena = arena.shape === 'hex' || arena.mode === 'hex' || Boolean(arena.hexVoidMask);
       const hexVerts = isHexArena
         ? getHexVerticesWorld(cols, rows).map((v) => toCanvasCoords(v.x, v.z))
         : null;
@@ -512,7 +556,12 @@ export function createMinimap() {
       ctx2d.stroke();
 
       ctx2d.restore();
-      if (roundRadar) {
+      if (isHexArena) {
+        ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.75)';
+        ctx2d.lineWidth = 2;
+        traceCanvasHexFrame(cx, cy, radius);
+        ctx2d.stroke();
+      } else if (roundRadar) {
         ctx2d.strokeStyle = 'rgba(0, 216, 255, 0.65)';
         ctx2d.lineWidth = 2;
         ctx2d.beginPath();

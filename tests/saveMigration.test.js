@@ -24,7 +24,7 @@ test('SaveManager uses tactical_warfare_db_v1 and schemaVersion 1.4-final', asyn
   const profile = await manager.loadProfile();
   assert.equal(profile.schemaVersion, '1.4-final');
   assert.equal(profile.onboardingState.bootcampCompleted.length, 10);
-  assert.deepEqual(profile.squadState.unlockedUnits, ['scout', 'hunter', 'aegis', 'mule']);
+  assert.deepEqual(profile.squadState.unlockedUnits, ['scout', 'hunter', 'aegis', 'mule', 'mortar']);
   manager.dispose();
 });
 
@@ -50,7 +50,7 @@ test('migrateSave upgrades 1.4 / 1.4-addon* saves, expands bootcamp 6->10, and s
   ]);
   assert.equal(migrated.onboardingState.bootcampSkipped, true);
   assert.equal(migrated.squadState.scrap, 240);
-  for (const starter of ['scout', 'hunter', 'aegis', 'mule', 'ghost']) {
+  for (const starter of ['scout', 'hunter', 'aegis', 'mule', 'mortar', 'ghost']) {
     assert.ok(migrated.squadState.unlockedUnits.includes(starter));
   }
 

@@ -771,6 +771,12 @@ export function createChipEditor() {
 
   function ensureBotDefaults(bot) {
     if (!bot) return;
+    if ((!Array.isArray(bot.chipStack) || bot.chipStack.length === 0) && bot.chassisId) {
+      const defaults = getDefaultChipStack(bot.chassisId);
+      if (Array.isArray(defaults) && defaults.length > 0) {
+        bot.chipStack = defaults.map((slot) => ({ ...slot }));
+      }
+    }
     normalizeBotChipStack(bot);
     if (selectedSlotIdx >= bot.chipStack.length) {
       selectedSlotIdx = bot.chipStack.length - 1;

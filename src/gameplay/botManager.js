@@ -3,28 +3,23 @@
  * Source: docs/specs/04_SPEC_CHIPS_AI_WORKER.md §1–§8 & 01_SPEC_BALANCE_DATA.md §5, §10
  */
 
-import {
-  AIM_DELAY_BY_WEAPON,
-  ARENA_SCALING,
-  CHASSIS_STATS,
-  ENV_REFLEX_MODES,
-  MORTAR_BALLISTICS_CONFIG,
-  PERF_CONFIG,
-  TRAINING_POWER_MATCH_BAND,
-  VOICE_PACKS_PRESETS,
-} from '../config/balanceConfig.js';
-import { getWeapon } from '../config/weaponsRegistry.js';
+import { TRAINING_POWER_MATCH_BAND } from '../config/metaProgressionConfig.js';
+import { VOICE_PACKS_PRESETS } from '../config/uiAudioConfig.js';
+import { ARENA_SCALING, CHASSIS_STATS, PERF_CONFIG } from '../config/unitsConfig.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { TILE } from '../world/arenaRegistry.js';
 import {
   buildSectorGraph,
-  checkOverclockSynergy,
-  evaluateCondition,
-  evaluateUnitChips,
   findPath2DBFS,
   TEAM_CODE_MAP,
   UNIT_SNAPSHOT_STRIDE,
 } from './aiWorker.js';
+import {
+  computeLeadTargetPos,
+  evaluateCondition,
+  evaluateUnitFullIntent,
+  isVehicleChassis,
+} from './chipEvaluatorCore.js';
 
 export const AI_DOCTRINES = Object.freeze({
   EISENFAUST: Object.freeze({
@@ -58,22 +53,16 @@ function dist2D(ax, az, bx, bz) {
   return Math.hypot(ax - bx, az - bz);
 }
 
-function getWeaponAimDelay(weaponId) {
-  if (!weaponId) return AIM_DELAY_BY_WEAPON.default;
-  const key = String(weaponId).toLowerCase();
-  if (key in AIM_DELAY_BY_WEAPON) return AIM_DELAY_BY_WEAPON[key];
-  if (key.includes('sniper')) return AIM_DELAY_BY_WEAPON.sniper;
-  if (key.includes('railgun')) return AIM_DELAY_BY_WEAPON.railgun;
-  if (key.includes('mg') && !key.includes('smg')) return AIM_DELAY_BY_WEAPON.mg;
-  if (key.includes('smg')) return AIM_DELAY_BY_WEAPON.smg;
-  return AIM_DELAY_BY_WEAPON.default;
-}
-
-export function createBotManager({ bus = defaultEventBus } = {}) {
+export function createBotManager({ bus = defaultEventBus, workerFactory = null } = {}) {
   let activeBus = bus;
   let arena = null;
   let flatGrid = null;
+  let indoorMask = null;
   let sectorGraph = null;
+  let mapRevision = 1;
+  let staleBatchesDiscarded = 0;
+  let lastBotsById = new Map();
+  let lastEnvSystem = null;
 
   let worker = null;
   let workerReady = false;
@@ -102,45 +91,61 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     return out;
   }
 
+  function postInitMapToWorker() {
+    if (!worker || !flatGrid || !arena) return;
+    workerReady = false;
+    worker.postMessage({
+      type: 'INIT_MAP',
+      mapRevision,
+      gridUint8: flatGrid,
+      width: arena.width,
+      height: arena.height,
+      startZone: arena.startZone ?? null,
+      sectorGraph,
+    });
+  }
+
   function initWorkerIfNeeded(activeCount) {
     if (activeCount < PERF_CONFIG.workerThreshold) return;
     if (worker || workerFailed) return;
-    if (typeof Worker === 'undefined') {
+    if (!workerFactory && typeof Worker === 'undefined') {
       workerFailed = true;
       return;
     }
     try {
-      worker = new Worker(new URL('./aiWorker.js', import.meta.url), { type: 'module' });
+      worker = workerFactory
+        ? workerFactory()
+        : new Worker(new URL('./aiWorker.js', import.meta.url), { type: 'module' });
       worker.onmessage = (evt) => {
-        const msg = evt.data;
+        const msg = evt?.data;
         if (!msg) return;
         if (msg.type === 'MAP_READY') {
-          workerReady = true;
+          if (msg.mapRevision === undefined || msg.mapRevision === mapRevision) {
+            workerReady = true;
+          }
         } else if (msg.type === 'BATCH_INTENTS') {
+          if (msg.mapRevision !== undefined && msg.mapRevision !== mapRevision) {
+            staleBatchesDiscarded += 1;
+            return;
+          }
           for (const intent of msg.intents ?? []) {
-            intent.seq = ++intentSeq;
-            lastIntents.set(intent.unitId, intent);
+            const bot = lastBotsById.get(intent.unitId) ?? null;
+            applyEvaluatedIntent(bot, intent, lastEnvSystem);
           }
         }
       };
       worker.onerror = () => {
         workerFailed = true;
+        workerReady = false;
         usingWorker = false;
         worker?.terminate?.();
         worker = null;
       };
-      if (flatGrid && arena) {
-        worker.postMessage({
-          type: 'INIT_MAP',
-          gridUint8: flatGrid,
-          width: arena.width,
-          height: arena.height,
-          sectorGraph,
-        });
-      }
+      postInitMapToWorker();
       usingWorker = true;
     } catch {
       workerFailed = true;
+      workerReady = false;
       usingWorker = false;
     }
   }
@@ -315,49 +320,91 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     };
   }
 
-  function applyEnvironmentalReflex(bot, envSystem) {
-    const mode = bot.envReflex ?? 'AUTO_TACTICAL';
-    if (!ENV_REFLEX_MODES[mode]) return;
+  function buildEnvMeta(bot, envSystem) {
+    const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'interceptor_drone' || bot.chassisId === 'cargo_drone';
     const phase = envSystem?.getTimePhase?.() ?? 'DAY';
     const weather = envSystem?.getWeather?.() ?? 'CLEAR';
-    const chassis = CHASSIS_STATS[bot.chassisId] ?? CHASSIS_STATS.hunter;
+    const envSpeedMult = isDrone
+      ? (envSystem?.getDroneWindMultiplier?.(bot.yaw ?? 0) ?? 1.0)
+      : (envSystem?.getSpeedMultiplierAt?.(bot.x, bot.z) ?? 1.0);
+    const isSlippery = Boolean(!isDrone && (envSystem?.isOnIce?.(bot.x, bot.z) || weather === 'RAIN_HEAVY' || weather === 'BLIZZARD'));
+    const hasFlareNear = Boolean(
+      envSystem && (envSystem.getActiveLightZones?.() ?? []).some((lz) => dist2D(bot.x, bot.z, lz.x, lz.z) <= lz.radius),
+    );
+    return {
+      phase,
+      weather,
+      hasFlareNear,
+      envSpeedMult,
+      isSlippery,
+      canDeployFlare: Boolean(envSystem),
+    };
+  }
 
-    if (mode === 'AGGRESSIVE_LIGHTS') {
-      bot.headlightsOn = true;
-    } else if (mode === 'STEALTH_DARK') {
-      bot.headlightsOn = phase !== 'NIGHT';
-    } else {
-      // AUTO_TACTICAL: scout/ghost lights off at night, vehicles on
-      if (phase === 'NIGHT') {
-        bot.headlightsOn = chassis.unitClass === 'Vehicle';
-      } else {
-        bot.headlightsOn = false;
-      }
-      if ((weather === 'SANDSTORM' || weather === 'DENSE_FOG') && chassis.sightRange >= 25) {
-        bot.advanceToSightEdge = true;
-      } else {
-        bot.advanceToSightEdge = false;
-      }
-    }
+  function buildUnitEvalPayload(bot, sensorCtx, envMeta) {
+    const botChips = Array.isArray(bot.chips) && bot.chips.length > 0 ? bot.chips : (bot.chipStack ?? []);
+    return {
+      id: bot.id,
+      chassisId: bot.chassisId,
+      team: bot.team,
+      ownerSlot: bot.ownerSlot ?? 0,
+      x: bot.x,
+      z: bot.z,
+      yaw: bot.yaw ?? 0,
+      homePos: bot.homePos ? { x: bot.homePos.x, z: bot.homePos.z } : null,
+      goal: bot.goal ? { x: bot.goal.x, z: bot.goal.z } : null,
+      stance: bot.stance ?? 'VORSTOSS',
+      deployed: Boolean(bot.deployed),
+      activeWeaponId: bot.activeWeaponId ?? null,
+      envReflex: bot.envReflex ?? 'AUTO_TACTICAL',
+      flareCooldown: bot.flareCooldown ?? 0,
+      hpRatio: bot.maxHp > 0 ? bot.hp / bot.maxHp : 1,
+      ammoRatio: bot.ammoRatio ?? 1,
+      sightRange: sensorCtx.sightRange,
+      shieldActive: Boolean(bot.aegisShieldActive || (bot.shieldHits ?? 0) > 0),
+      roe: bot.roe ?? 'FEUER_FREI',
+      rank: bot.fragCount ?? 0,
+      chips: botChips,
+      overrideChipSlot: bot.overrideChipSlot ?? null,
+      overrideExpiresAt: bot.overrideExpiresAt ?? 0,
+      lastFiredChipId: bot.lastFiredChipId ?? null,
+      lastFiredChipIdx: bot.lastFiredChipIdx ?? null,
+      lastChipSwitchAt: bot.lastChipSwitchAt ?? -10,
+      isVehicle: isVehicleChassis(bot.chassisId),
+      sensorCtx,
+      envMeta,
+    };
+  }
 
-    // Auto-deploy FLARE_GRENADE / ILLUMINATION_MORTAR in darkness or extreme weather
-    if (envSystem && (bot.flareCooldown ?? 0) <= 0 && (phase === 'NIGHT' || weather === 'DENSE_FOG' || weather === 'SANDSTORM' || weather === 'BLIZZARD')) {
-      const hasFlareNear = (envSystem.getActiveLightZones?.() ?? []).some((lz) => dist2D(bot.x, bot.z, lz.x, lz.z) <= lz.radius);
-      const isMortar = bot.chassisId === 'mortar' || bot.chassisId === 'heavy_mortar_walker';
-      const hasLowVisChip = (bot.chips ?? bot.chipStack ?? []).some((c) => c?.conditions?.includes?.('C_LOW_VISIBILITY'));
-      if (!hasFlareNear && (isMortar || hasLowVisChip)) {
-        const fx = bot.x - Math.sin(bot.yaw ?? 0) * (isMortar ? 10 : 6);
-        const fz = bot.z - Math.cos(bot.yaw ?? 0) * (isMortar ? 10 : 6);
-        envSystem.addLightZone?.({
-          x: fx,
-          z: fz,
-          radius: isMortar ? 24 : 18,
-          durationSec: 15,
-          clearsDarknessWeather: true,
-        });
+  function applyEvaluatedIntent(bot, intent, envSystem) {
+    if (!intent) return;
+    intent.seq = ++intentSeq;
+    intent.mapRevision = mapRevision;
+
+    if (bot) {
+      if (intent.chipFiredId !== bot.lastFiredChipId) {
+        bot.lastFiredChipId = intent.chipFiredId;
+        bot.lastFiredChipIdx = intent.chipFiredIdx;
+        bot.lastChipSwitchAt = intent.evaluatedAtSec ?? simTime;
+      }
+      bot.headlightsOn = Boolean(intent.headlightsOn);
+      bot.advanceToSightEdge = Boolean(intent.advanceToSightEdge);
+      bot.envSpeedMult = intent.envSpeedMult ?? 1.0;
+      bot.isSlippery = Boolean(intent.isSlippery);
+      if (intent.flareSpec && envSystem && (bot.flareCooldown ?? 0) <= 0) {
+        envSystem.addLightZone?.(intent.flareSpec);
         bot.flareCooldown = 25.0;
       }
+      bot.leadTargetPos = intent.leadTargetPos ?? null;
+      bot.aimDelay = intent.aimDelay;
+      bot.activeChipLabel = intent.activeChipLabel ?? '';
     }
+
+    lastIntents.set(intent.unitId, intent);
+    const diag = chipDiagnostics.get(intent.unitId) ?? { firedCounts: {}, lastErr: 'OK' };
+    diag.firedCounts[intent.chipFiredId] = (diag.firedCounts[intent.chipFiredId] ?? 0) + 1;
+    diag.lastErr = intent.chipErrCode;
+    chipDiagnostics.set(intent.unitId, diag);
   }
 
   function hasCycleInLinks(newFromId, newToId) {
@@ -525,316 +572,96 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     }
   }
 
-  function notifyLowWallFlattened(gx, gz) {
-    if (!arena?.grid || !flatGrid) return;
-    arena.grid[gz][gx] = TILE.FLOOR;
-    flatGrid[gz * arena.width + gx] = TILE.FLOOR;
+  function notifyTileChanged(gx, gz, nextTile) {
+    if (!arena?.grid || !flatGrid) return mapRevision;
+    if (gx < 0 || gz < 0 || gx >= arena.width || gz >= arena.height) return mapRevision;
+    arena.grid[gz][gx] = nextTile;
+    flatGrid[gz * arena.width + gx] = nextTile;
+    mapRevision += 1;
     sectorGraph = buildSectorGraph(flatGrid, arena.width, arena.height);
-    if (worker && workerReady) {
-      worker.postMessage({
-        type: 'INIT_MAP',
-        gridUint8: flatGrid,
-        width: arena.width,
-        height: arena.height,
-        sectorGraph,
-      });
+    lastIntents.clear();
+    if (worker) {
+      postInitMapToWorker();
     }
+    return mapRevision;
   }
 
-  function clampGoal(x, z) {
-    const w = arena?.width ?? 40;
-    const h = arena?.height ?? 40;
-    return {
-      x: Math.max(1.5, Math.min(w - 1.5, x)),
-      z: Math.max(1.5, Math.min(h - 1.5, z)),
-    };
-  }
-
-  function resolveActionGoal(bot, intent, sensorCtx) {
-    const cmd = intent.actionCmd;
-    const params = intent.params ?? {};
-    const hasEnemy = sensorCtx.nearestEnemyX !== undefined && sensorCtx.nearestEnemyZ !== undefined;
-    const enemyPos = hasEnemy ? { x: sensorCtx.nearestEnemyX, z: sensorCtx.nearestEnemyZ } : null;
-
-    if (cmd === 'A_WAIT') {
-      return { hold: true, speedMult: 0, goal: null };
-    }
-
-    if (cmd === 'A_RETREAT') {
-      if ((bot.team === 'TEAM_BLUE' || bot.ownerSlot === 0) && arena?.startZone) {
-        return { hold: false, speedMult: 1.15, goal: clampGoal(arena.startZone.cx, arena.startZone.cz) };
-      }
-      if (bot.homePos && Number.isFinite(bot.homePos.x) && Number.isFinite(bot.homePos.z)) {
-        return { hold: false, speedMult: 1.15, goal: clampGoal(bot.homePos.x, bot.homePos.z) };
-      }
-      if (enemyPos) {
-        const distM = Number(params.distM) || 8;
-        const dx = bot.x - enemyPos.x;
-        const dz = bot.z - enemyPos.z;
-        const d = Math.hypot(dx, dz) || 1;
-        return { hold: false, speedMult: 1.15, goal: clampGoal(bot.x + (dx / d) * distM, bot.z + (dz / d) * distM) };
-      }
-      return { hold: true, speedMult: 1.0, goal: null };
-    }
-
-    if (cmd === 'A_FLANK' && enemyPos) {
-      const sign = params.side === 'rechts' ? 1 : -1;
-      const distM = Number(params.distM) || 10;
-      const dx = enemyPos.x - bot.x;
-      const dz = enemyPos.z - bot.z;
-      const d = Math.hypot(dx, dz) || 1;
-      const px = -dz / d;
-      const pz = dx / d;
-      return {
-        hold: false,
-        speedMult: 1.12,
-        goal: clampGoal(enemyPos.x + px * sign * distM, enemyPos.z + pz * sign * distM),
-      };
-    }
-
-    if (cmd === 'A_COVER' || cmd === 'A_PEEK') {
-      if (sensorCtx.inCover) return { hold: true, speedMult: 1.0, goal: null };
-      if (sensorCtx.nearestCoverPos) return { hold: false, speedMult: 1.05, goal: sensorCtx.nearestCoverPos };
-      if (arena?.startZone) return { hold: false, speedMult: 1.05, goal: clampGoal(arena.startZone.cx, arena.startZone.cz) };
-      return { hold: true, speedMult: 1.0, goal: null };
-    }
-
-    if (cmd === 'A_HEAL' || cmd === 'A_TOW_OR_ESCORT' || cmd === 'A_TOW_ALLY') {
-      const ally = sensorCtx.nearestHurtAlly ?? sensorCtx.nearestAlly;
-      if (ally && ally.dist > 2.6) {
-        return { hold: false, speedMult: 1.05, goal: { x: ally.x, z: ally.z } };
-      }
-      return { hold: true, speedMult: 1.0, goal: null };
-    }
-
-    if (cmd === 'A_RESUPPLY_ALLY') {
-      const ally = sensorCtx.nearestLowAmmoAlly ?? sensorCtx.nearestAlly;
-      if (ally && ally.dist > 2.6) {
-        return { hold: false, speedMult: 1.05, goal: { x: ally.x, z: ally.z } };
-      }
-      return { hold: true, speedMult: 1.0, goal: null };
-    }
-
-    if (cmd === 'A_INTERACT' || cmd === 'A_RECOVER_CORE') {
-      if (sensorCtx.objectivePos && dist2D(bot.x, bot.z, sensorCtx.objectivePos.x, sensorCtx.objectivePos.z) > 1.8) {
-        return { hold: false, speedMult: 1.0, goal: sensorCtx.objectivePos };
-      }
-      return { hold: true, speedMult: 1.0, goal: null };
-    }
-
-    if (bot.goal) {
-      return { hold: false, speedMult: 1.0, goal: bot.goal };
-    }
-
-    if (cmd === 'A_FIRE' && enemyPos) {
-      const wDef = bot.activeWeaponId ? getWeapon(bot.activeWeaponId) : null;
-      const optimalRange = wDef?.optimalRange ?? 16;
-      const maxRange = wDef?.maxRange ?? optimalRange;
-      if (sensorCtx.nearestEnemyDist > maxRange) {
-        return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true };
-      }
-      const canIndirectFire = Boolean(wDef?.indirectArc) && sensorCtx.nearestEnemyDist <= optimalRange * 0.95;
-      if ((sensorCtx.hasLos && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) || canIndirectFire) {
-        return { hold: true, speedMult: 1.0, goal: null };
-      }
-      return { hold: false, speedMult: 1.0, goal: enemyPos };
-    }
-
-    // A_MOVE / A_TAUNT / A_SHIELD / A_OVERLOAD / F_* / default
-    const tempo = params.tempo;
-    const speedMult = tempo === 'Vorsichtig' ? 0.72 : tempo === 'Sprint' ? 1.28 : 1.0;
-
-    if (intent.rowSensors?.some((s) => s.chipId === 'S_OBJECTIVE') && sensorCtx.objectivePos) {
-      return { hold: false, speedMult, goal: sensorCtx.objectivePos };
-    }
-    if (enemyPos) {
-      if (sensorCtx.nearestEnemyDist > 3.5) {
-        return { hold: false, speedMult, goal: enemyPos };
-      }
-      return { hold: true, speedMult, goal: null };
-    }
-    if (sensorCtx.objectivePos && dist2D(bot.x, bot.z, sensorCtx.objectivePos.x, sensorCtx.objectivePos.z) > 2.5) {
-      return { hold: false, speedMult, goal: sensorCtx.objectivePos };
-    }
-    return { hold: true, speedMult, goal: null };
-  }
-
-  function computeLeadTargetPos(bot, target, weaponDef) {
-    if (!bot || !target) return null;
-    const tx = target.x ?? target.pos?.x ?? 0;
-    const ty = target.y ?? target.pos?.y ?? 0;
-    const tz = target.z ?? target.pos?.z ?? 0;
-    if (!weaponDef?.leadTarget) {
-      return { x: tx, y: ty, z: tz };
-    }
-    const isDeployed = Boolean(bot.deployed || bot.stance === 'HALTEN');
-    const baseSpeed = weaponDef.projectile?.speed || 18;
-    const speedMult = (isDeployed && weaponDef.deploy?.speedMultiplier) ? weaponDef.deploy.speedMultiplier : 1.0;
-    const effSpeed = Math.max(0.1, baseSpeed * speedMult);
-    const dist = Math.hypot(tx - (bot.x ?? 0), tz - (bot.z ?? 0));
-    const minFlight = weaponDef.minFlightSec ?? MORTAR_BALLISTICS_CONFIG.minFlightSecDefault;
-    const flightTime = Math.max(minFlight, dist / effSpeed);
-    const vx = target.vel?.x ?? target.vx ?? 0;
-    const vy = target.vel?.y ?? target.vy ?? 0;
-    const vz = target.vel?.z ?? target.vz ?? 0;
-    return {
-      x: tx + vx * flightTime,
-      y: Math.max(0, ty + vy * flightTime),
-      z: tz + vz * flightTime,
-    };
+  function notifyLowWallFlattened(gx, gz) {
+    return notifyTileChanged(gx, gz, TILE.FLOOR);
   }
 
   function evaluateGroupSync(groupBots, allBots, ctx) {
+    const env = ctx.environmentSystem ?? null;
+    const arenaMeta = arena
+      ? { width: arena.width, height: arena.height, startZone: arena.startZone ?? null }
+      : null;
+
     for (const bot of groupBots) {
       if (bot.hp <= 0 || bot.isPlayerControlled) continue;
-      applyEnvironmentalReflex(bot, ctx.environmentSystem);
-
       const sensorCtx = buildSensorContext(bot, allBots, ctx);
-      const ammoRatio = bot.ammoRatio ?? 1;
-      const botChips = Array.isArray(bot.chips) && bot.chips.length > 0 ? bot.chips : (bot.chipStack ?? []);
-      const unitView = {
-        id: bot.id,
-        chassisId: bot.chassisId,
-        hpRatio: bot.maxHp > 0 ? bot.hp / bot.maxHp : 1,
-        ammoRatio,
-        sightRange: sensorCtx.sightRange,
-        shieldActive: Boolean(bot.aegisShieldActive || (bot.shieldHits ?? 0) > 0),
-        roe: bot.roe ?? 'FEUER_FREI',
-        rank: bot.fragCount ?? 0,
-        chips: botChips,
-        overrideChipSlot: bot.overrideChipSlot,
-        overrideExpiresAt: bot.overrideExpiresAt,
-        lastFiredChipId: bot.lastFiredChipId,
-        lastFiredChipIdx: bot.lastFiredChipIdx,
-        lastChipSwitchAt: bot.lastChipSwitchAt,
-      };
+      const envMeta = buildEnvMeta(bot, env);
+      const unitPayload = buildUnitEvalPayload(bot, sensorCtx, envMeta);
 
-      const intent = evaluateUnitChips(unitView, sensorCtx, simTime);
+      const intent = evaluateUnitFullIntent(unitPayload, sensorCtx, {
+        nowSec: simTime,
+        arenaMeta,
+        envMeta,
+      });
 
-      // Overclock synergy check (+10%)
-      const chipIds = [];
-      for (const c of botChips) {
-        if (c?.chipId) chipIds.push(c.chipId);
-        if (Array.isArray(c?.conditions)) {
-          for (const cid of c.conditions) {
-            if (cid) chipIds.push(cid);
-          }
-        }
-      }
-      const syn = checkOverclockSynergy(chipIds);
-      if (syn.active) {
-        intent.overclockBonus = syn.bonus;
-      }
+      const resolvedGoal = intent.resolvedGoal;
+      delete intent.resolvedGoal;
 
-      if (intent.chipFiredId !== bot.lastFiredChipId) {
-        bot.lastFiredChipId = intent.chipFiredId;
-        bot.lastFiredChipIdx = intent.chipFiredIdx;
-        bot.lastChipSwitchAt = simTime;
-      }
-
-      const resolved = resolveActionGoal(bot, intent, sensorCtx);
-      const env = ctx.environmentSystem ?? null;
-      const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'interceptor_drone' || bot.chassisId === 'cargo_drone';
-      const envSpeedMult = isDrone
-        ? (env?.getDroneWindMultiplier?.(bot.yaw ?? 0) ?? 1.0)
-        : (env?.getSpeedMultiplierAt?.(bot.x, bot.z) ?? 1.0);
-      const weather = env?.getWeather?.() ?? 'CLEAR';
-      const isSlippery = Boolean(!isDrone && (env?.isOnIce?.(bot.x, bot.z) || weather === 'RAIN_HEAVY' || weather === 'BLIZZARD'));
-      bot.envSpeedMult = envSpeedMult;
-      bot.isSlippery = isSlippery;
-      intent.seq = ++intentSeq;
-      intent.holdPosition = Boolean(resolved.hold);
-      intent.speedMult = (resolved.speedMult ?? 1.0) * envSpeedMult;
-      intent.isSlippery = isSlippery;
-      intent.hasLos = sensorCtx.hasLos;
-      const activeWDef = bot.activeWeaponId ? getWeapon(bot.activeWeaponId) : null;
-      const weaponMaxRange = activeWDef?.maxRange ?? activeWDef?.optimalRange ?? Infinity;
-      if (intent.actionCmd === 'A_FIRE' && sensorCtx.nearestEnemyDist > weaponMaxRange) {
-        intent.holdFire = true;
-        intent.canFire = false;
-      } else {
-        intent.holdFire = false;
-      }
-      if (activeWDef?.leadTarget && sensorCtx.nearestEnemyX !== undefined && sensorCtx.nearestEnemyZ !== undefined) {
-        const leadPos = computeLeadTargetPos(
-          bot,
-          {
-            x: sensorCtx.nearestEnemyX,
-            y: sensorCtx.nearestEnemyY ?? 0,
-            z: sensorCtx.nearestEnemyZ,
-            vx: sensorCtx.nearestEnemyVx ?? 0,
-            vy: sensorCtx.nearestEnemyVy ?? 0,
-            vz: sensorCtx.nearestEnemyVz ?? 0,
-          },
-          activeWDef,
-        );
-        intent.leadTargetPos = leadPos;
-        bot.leadTargetPos = leadPos;
-      } else {
-        bot.leadTargetPos = null;
-      }
-      intent.aimDelay = getWeaponAimDelay(bot.activeWeaponId);
-      bot.aimDelay = intent.aimDelay;
-
-      if (!resolved.hold && resolved.goal && flatGrid && arena) {
-        const isVeh = CHASSIS_STATS[bot.chassisId]?.unitClass === 'Vehicle';
-        const path = findPath2DBFS(flatGrid, arena.width, arena.height, bot.x, bot.z, resolved.goal.x, resolved.goal.z, {
+      if (!intent.holdPosition && resolvedGoal && flatGrid && arena) {
+        const cid = bot.chassisId;
+        const avoidIndoor = cid === 'siege_tank' || cid === 'light_apc' || cid === 'heavy_mortar_walker' || cid === 'mortar';
+        const path = findPath2DBFS(flatGrid, arena.width, arena.height, bot.x, bot.z, resolvedGoal.x, resolvedGoal.z, {
           sectorGraph,
-          vehicle: isVeh,
+          vehicle: unitPayload.isVehicle,
+          avoidIndoor,
+          indoorMask: avoidIndoor ? indoorMask : null,
         });
         if (path.length > 0) {
           intent.path = path.slice(0, 12);
           intent.moveX = path[0].x;
           intent.moveZ = path[0].z;
         }
-        intent.goalX = resolved.goal.x;
-        intent.goalZ = resolved.goal.z;
+        intent.goalX = resolvedGoal.x;
+        intent.goalZ = resolvedGoal.z;
       }
 
-      bot.activeChipLabel = `P${intent.prio}: ${intent.conditions?.length ? `${intent.conditions[0]} → ` : ''}${intent.chipFiredId}`;
-
-      lastIntents.set(bot.id, intent);
-      const diag = chipDiagnostics.get(bot.id) ?? { firedCounts: {}, lastErr: 'OK' };
-      diag.firedCounts[intent.chipFiredId] = (diag.firedCounts[intent.chipFiredId] ?? 0) + 1;
-      diag.lastErr = intent.chipErrCode;
-      chipDiagnostics.set(bot.id, diag);
+      applyEvaluatedIntent(bot, intent, env);
     }
   }
 
   function evaluateGroupWorker(groupBots, allBots, groupIndex, ctx) {
-    const snap = new Float32Array(groupBots.length * UNIT_SNAPSHOT_STRIDE);
+    const env = ctx.environmentSystem ?? null;
+    const eligible = groupBots.filter((b) => b && b.hp > 0 && !b.isPlayerControlled);
+    if (eligible.length === 0) return;
+
+    const snap = new Float32Array(eligible.length * UNIT_SNAPSHOT_STRIDE);
     const unitsPayload = [];
-    for (let i = 0; i < groupBots.length; i += 1) {
-      const b = groupBots[i];
+    for (let i = 0; i < eligible.length; i += 1) {
+      const b = eligible[i];
       const off = i * UNIT_SNAPSHOT_STRIDE;
       const sensorCtx = buildSensorContext(b, allBots, ctx);
+      const envMeta = buildEnvMeta(b, env);
+      const unitPayload = buildUnitEvalPayload(b, sensorCtx, envMeta);
       snap[off + 0] = i;
       snap[off + 1] = TEAM_CODE_MAP[b.team] ?? 0;
       snap[off + 2] = b.x;
       snap[off + 3] = b.z;
       snap[off + 4] = b.yaw ?? 0;
-      snap[off + 5] = b.maxHp > 0 ? b.hp / b.maxHp : 1;
-      snap[off + 6] = b.ammoRatio ?? 1;
+      snap[off + 5] = unitPayload.hpRatio;
+      snap[off + 6] = unitPayload.ammoRatio;
       snap[off + 7] = b.isBurrowed ? 1 : 0;
       snap[off + 8] = sensorCtx.sightRange;
-      const botChips = Array.isArray(b.chips) && b.chips.length > 0 ? b.chips : (b.chipStack ?? []);
-      unitsPayload.push({
-        id: b.id,
-        chassisId: b.chassisId,
-        x: b.x,
-        z: b.z,
-        roe: b.roe ?? 'FEUER_FREI',
-        chips: botChips,
-        sensorCtx,
-        goalX: b.goal?.x ?? sensorCtx.nearestEnemyX,
-        goalZ: b.goal?.z ?? sensorCtx.nearestEnemyZ,
-        isVehicle: CHASSIS_STATS[b.chassisId]?.unitClass === 'Vehicle',
-      });
+      unitsPayload.push(unitPayload);
     }
     worker.postMessage(
       {
         type: 'TICK_BATCH',
         groupIndex,
+        mapRevision,
         units: unitsPayload,
         snapshotFloat32: snap,
         nowSec: simTime,
@@ -847,7 +674,23 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     activeBus = ctx.bus ?? ctx.eventBus ?? defaultEventBus;
     arena = ctx.arena ?? null;
     flatGrid = flattenArenaGrid(arena);
+    indoorMask = null;
+    if (arena?.ceilingMask && arena.width > 0 && arena.height > 0) {
+      indoorMask = new Uint8Array(arena.width * arena.height);
+      for (let gz = 0; gz < arena.height; gz += 1) {
+        const row = arena.ceilingMask[gz];
+        if (!row) continue;
+        for (let gx = 0; gx < arena.width; gx += 1) {
+          if (row[gx] === 1) indoorMask[gz * arena.width + gx] = 1;
+        }
+      }
+    }
     sectorGraph = flatGrid && arena ? buildSectorGraph(flatGrid, arena.width, arena.height) : null;
+    mapRevision += 1;
+    staleBatchesDiscarded = 0;
+    lastBotsById.clear();
+    lastEnvSystem = null;
+    if (worker) postInitMapToWorker();
     simTime = 0;
     tickAccum = 0;
     currentGroupIndex = 0;
@@ -960,6 +803,8 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     simTime += dt;
 
     const allBots = ctx.bots ?? [];
+    lastEnvSystem = ctx.environmentSystem ?? null;
+    lastBotsById = new Map(allBots.map((b) => [b.id, b]));
     for (const b of allBots) {
       if (b && (b.flareCooldown ?? 0) > 0) b.flareCooldown = Math.max(0, b.flareCooldown - dt);
     }
@@ -1000,6 +845,7 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     return {
       simTime,
       usingWorker,
+      mapRevision,
       clusters: clusters.map((c) => ({ ...c, botIds: c.botIds.slice() })),
       clusterLinks: clusterLinks.map((l) => ({ ...l })),
       disconnectedSlots: Array.from(disconnectedSlots),
@@ -1009,6 +855,7 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
   function importState(s) {
     if (!s || typeof s !== 'object') return;
     if (Number.isFinite(s.simTime)) simTime = s.simTime;
+    if (Number.isFinite(s.mapRevision)) mapRevision = s.mapRevision;
     clusters = Array.isArray(s.clusters) ? s.clusters.map((c) => ({ ...c })) : [];
     clusterLinks = Array.isArray(s.clusterLinks) ? s.clusterLinks.map((l) => ({ ...l })) : [];
     disconnectedSlots = new Set(Array.isArray(s.disconnectedSlots) ? s.disconnectedSlots : []);
@@ -1018,13 +865,17 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     worker?.terminate?.();
     worker = null;
     workerReady = false;
+    workerFailed = false;
     usingWorker = false;
+    lastBotsById.clear();
+    lastEnvSystem = null;
     clusters = [];
     clusterLinks = [];
     lastIntents.clear();
     chipDiagnostics.clear();
     arena = null;
     flatGrid = null;
+    sectorGraph = null;
   }
 
   return {
@@ -1039,9 +890,12 @@ export function createBotManager({ bus = defaultEventBus } = {}) {
     synthesizeDoctrineSquad,
     setSlotDisconnected,
     isSlotDisconnected: (slotId) => disconnectedSlots.has(slotId),
+    notifyTileChanged,
     notifyLowWallFlattened,
     enforceUnitSpacing,
     computeLeadTargetPos,
+    getMapRevision: () => mapRevision,
+    getStaleBatchesDiscarded: () => staleBatchesDiscarded,
     getClusters: () => clusters.slice(),
     getClusterLinks: () => clusterLinks.slice(),
     getIntent: (botId) => lastIntents.get(botId) ?? null,

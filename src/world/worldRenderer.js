@@ -839,6 +839,10 @@ export function createWorldRenderer({
       chunkRoot.name = 'tw_chunks';
       scene.add(chunkRoot);
     }
+    if (chunkRoot) chunkRoot.visible = true;
+    if (botsRoot) botsRoot.visible = true;
+    if (propsRoot) propsRoot.visible = true;
+    if (poolsRoot) poolsRoot.visible = true;
 
     createWorldMaterials();
     buildPrototypeGeometries();
@@ -1039,6 +1043,13 @@ export function createWorldRenderer({
         cx = Math.max(minX, Math.min(maxX, cx));
         cz = Math.max(minZ, Math.min(maxZ, cz));
       }
+    } else if (ny > 0.5) {
+      // Floor surface: keep decals flat horizontally at y=0.018 and inside bounds
+      cy = 0.018;
+      if (arena?.width && arena?.height) {
+        cx = Math.max(half, Math.min(arena.width - half, cx));
+        cz = Math.max(half, Math.min(arena.height - half, cz));
+      }
     }
     return { x: cx, y: cy, z: cz };
   }
@@ -1178,6 +1189,8 @@ export function createWorldRenderer({
   const HEAVY_EXPLOSION_CHASSIS = new Set(['siege_tank', 'light_apc', 'heavy_mortar_walker', 'awacs_rover', 'juggernaut']);
 
   function spawnBotExplosion({ x, y = 0, z, color = '#4d5b68', radius = 0.6, chassisId = null, hitPoint = null } = {}) {
+    const safeRadius = Math.max(0.25, Number(radius) || 0.55);
+    const sizeFactor = Math.max(0.35, Math.min(4.5, Math.pow(safeRadius / 0.55, 1.35)));
     if (chassisId && HEAVY_EXPLOSION_CHASSIS.has(chassisId)) {
       // Stage 1 (t = 0.0s): Bright spark/metal burst at hit point + short dry bang
       const hx = hitPoint?.x ?? x;
@@ -1188,7 +1201,7 @@ export function createWorldRenderer({
         x: hx,
         y: hy,
         z: hz,
-        radius: 0.75,
+        radius: 0.6 * Math.min(1.8, Math.sqrt(sizeFactor)),
         age: 0,
         ttl: 0.14,
         color: '#fff3b0',
@@ -1197,21 +1210,22 @@ export function createWorldRenderer({
         x: hx,
         y: hy,
         z: hz,
-        count: 14,
+        count: Math.max(8, Math.min(28, Math.round(10 * Math.sqrt(sizeFactor)))),
         color: '#ffe082',
-        speed: 7.5,
-        size: 0.75,
+        speed: 6.2 + Math.min(3.5, sizeFactor * 0.9),
+        size: 0.65 * Math.min(1.8, Math.pow(sizeFactor, 0.45)),
         fallSec: 0.55,
         sinkAfterSec: 0.75,
       });
       defaultEventBus.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_hit' });
-      // Schedule Stage 2 (t = 0.25s): Main fireball explosion + debris + deep blast + 22.5s smoke plume
+      // Schedule Stage 2 (t = 0.25s): Main fireball explosion + debris + deep blast + smoke coupled to wreck decay
       pendingExplosions.push({
         delay: 0.25,
         x,
         y,
         z,
-        radius: Math.max(1.1, radius),
+        radius: Math.max(0.85, safeRadius * Math.pow(sizeFactor, 0.35)),
+        sizeFactor,
         color,
       });
       return;
@@ -1220,34 +1234,35 @@ export function createWorldRenderer({
     if (explosionFlashes.length >= MAX_EXPLOSION_FLASHES) explosionFlashes.shift();
     explosionFlashes.push({
       x,
-      y: y + 0.7,
+      y: y + 0.45 + 0.25 * Math.min(2.0, sizeFactor),
       z,
-      radius: Math.max(0.45, radius),
+      radius: Math.max(0.32, safeRadius * (0.75 + 0.35 * Math.min(2.5, sizeFactor))),
       age: 0,
-      ttl: 0.22,
+      ttl: 0.20,
       color: '#ff9e22',
     });
-    const debrisCount = 8 + Math.floor(Math.random() * 7); // 8–14 pieces
+    const debrisCount = Math.max(4, Math.min(28, Math.round((6 + Math.floor(Math.random() * 5)) * Math.pow(sizeFactor, 0.65))));
     spawnDebrisBurst({
       x,
-      y: y + 0.65,
+      y: y + 0.55,
       z,
       count: debrisCount,
       color,
-      speed: 5.4,
-      size: 1.5,
+      speed: 4.0 + Math.min(4.8, sizeFactor * 1.4),
+      size: Math.max(0.55, Math.min(2.6, 1.05 * Math.pow(sizeFactor, 0.5))),
       fallSec: WRECK_DECAY_CONFIG.small.fallSec,
       sinkAfterSec: WRECK_DECAY_CONFIG.small.sinkAfterSec,
     });
     spawnSmokeCloud({
       x,
-      y: y + 0.45,
+      y: y + 0.4,
       z,
-      count: 8,
+      count: Math.max(4, Math.min(20, Math.round(6 * Math.pow(sizeFactor, 0.65)))),
       color: '#464e59',
-      spread: 0.85,
-      riseSpeed: 1.9,
-      ttl: 1.45,
+      spread: Math.max(0.45, Math.min(2.0, 0.65 * Math.pow(sizeFactor, 0.5))),
+      riseSpeed: 1.5 + Math.min(1.4, sizeFactor * 0.4),
+      size: Math.max(0.45, Math.min(1.6, 0.62 * Math.pow(sizeFactor, 0.45))),
+      ttl: Math.min(2.6, 1.2 + sizeFactor * 0.3),
     });
   }
 
@@ -2291,10 +2306,15 @@ export function createWorldRenderer({
           windFactor: 0.8,
         });
         if (Math.random() < 0.25 && arena && lx > 1 && lz > 1 && lx < arena.width - 1 && lz < arena.height - 1) {
-          spawnDecal({ x: lx, y: 0.025, z: lz }, { x: 0, y: 1, z: 0 }, {
+          spawnDecal({
+            x: lx,
+            y: 0.018,
+            z: lz,
+            nx: 0,
+            ny: 1,
+            nz: 0,
             color: leafColors[Math.floor(Math.random() * leafColors.length)],
             scale: 0.55,
-            clampToTile: false,
           });
         }
       }
@@ -2303,24 +2323,29 @@ export function createWorldRenderer({
       if (envWeather === 'RAIN_HEAVY' && arena && Math.random() < 0.35) {
         const px = Math.max(1, Math.min(arena.width - 1, cx + (Math.random() - 0.5) * 22));
         const pz = Math.max(1, Math.min(arena.height - 1, cz + (Math.random() - 0.5) * 22));
-        spawnDecal({ x: px, y: 0.02, z: pz }, { x: 0, y: 1, z: 0 }, {
+        spawnDecal({
+          x: px,
+          y: 0.018,
+          z: pz,
+          nx: 0,
+          ny: 1,
+          nz: 0,
           color: '#263849',
           scale: 1.4,
-          clampToTile: false,
         });
       }
 
-      // THERMAL_VENT rising steam/smoke plumes
+      // THERMAL_VENT rising steam/smoke plumes (capped #9)
       for (const gz of (environmentSystem.getActiveGroundZones?.() ?? [])) {
         if (gz.type === 'THERMAL_VENT') {
           spawnSmokeCloud({
             x: gz.x + (Math.random() - 0.5) * 2.0,
             y: 0.3,
             z: gz.z + (Math.random() - 0.5) * 2.0,
-            count: 2,
+            count: 1,
             color: '#FFE0B2',
-            riseSpeed: 4.5,
-            ttl: 1.4,
+            riseSpeed: 3.8,
+            ttl: 1.1,
           });
         }
       }
@@ -2647,25 +2672,27 @@ export function createWorldRenderer({
           ttl: 0.30,
           color: '#ffd54f',
         });
+        const peSf = Math.max(0.5, Math.min(4.5, pe.sizeFactor ?? 1.0));
+        const wreckSinkSec = WRECK_DECAY_CONFIG.large?.sinkAfterSec ?? 12;
         spawnDebrisBurst({
           x: pe.x,
           y: pe.y + 0.8,
           z: pe.z,
-          count: 24,
+          count: Math.max(12, Math.min(36, Math.round(18 * Math.pow(peSf, 0.45)))),
           color: pe.color || '#3a424d',
-          speed: 8.5,
-          size: 2.0,
+          speed: 7.2 + Math.min(3.5, peSf * 0.9),
+          size: Math.max(1.0, Math.min(2.8, 1.55 * Math.pow(peSf, 0.4))),
           fallSec: 2.2,
-          sinkAfterSec: WRECK_DECAY_CONFIG.large?.sinkAfterSec ?? 12,
+          sinkAfterSec: wreckSinkSec,
         });
         spawnDebrisBurst({
           x: pe.x,
           y: pe.y + 0.75,
           z: pe.z,
-          count: 12,
+          count: Math.max(6, Math.min(18, Math.round(9 * Math.pow(peSf, 0.45)))),
           color: '#ff8f00',
-          speed: 6.8,
-          size: 1.0,
+          speed: 6.0 + Math.min(2.5, peSf * 0.7),
+          size: Math.max(0.65, Math.min(1.6, 0.9 * Math.pow(peSf, 0.35))),
           fallSec: 1.4,
           sinkAfterSec: 1.8,
         });
@@ -2674,9 +2701,10 @@ export function createWorldRenderer({
           x: pe.x,
           y: pe.y + 0.55,
           z: pe.z,
-          remainingSec: 22.5,
+          remainingSec: Math.max(2.0, wreckSinkSec - 2.0),
           accum: 0,
-          rate: 4.5,
+          rate: 3.5,
+          sizeFactor: peSf,
         });
       }
     }
@@ -2691,19 +2719,20 @@ export function createWorldRenderer({
       em.accum += dt * em.rate;
       while (em.accum >= 1) {
         em.accum -= 1;
+        const emSf = Math.max(0.5, Math.min(3.0, em.sizeFactor ?? 1.0));
         spawnSmokeCloud({
           x: em.x,
           y: em.y,
           z: em.z,
           count: 1,
           color: '#2c3138',
-          spread: 0.75,
-          riseSpeed: 2.9,
-          ttl: 8.2,
-          size: 0.95,
+          spread: 0.65 * Math.pow(emSf, 0.4),
+          riseSpeed: 2.6,
+          ttl: Math.min(3.2, Math.max(1.2, em.remainingSec)),
+          size: 0.78 * Math.pow(emSf, 0.35),
           windAmp: 0.85,
           windFreq: 1.4,
-          growScale: 2.6,
+          growScale: 2.2,
           fadeAlpha: true,
         });
       }

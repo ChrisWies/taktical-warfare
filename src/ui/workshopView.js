@@ -32,6 +32,54 @@ import {
   hasClusterCycle as checkClusterCycle,
 } from './chipEditor.js';
 
+export const WORKSHOP_BOOTCAMP_REQUIREMENTS = Object.freeze({
+  unitTiers: Object.freeze({
+    Start: 0,
+    T1: 1,
+    T2: 3,
+    'T2+': 5,
+    T3: 6,
+    'T3+': 8,
+  }),
+  gadget: 3,
+  weaponUpgrade: 3,
+});
+
+export function isTesterModeEnabled(meta) {
+  return Boolean(meta?.userSettings?.gameplay?.testerMode || meta?.userSettings?.gameplay?.testerUnlockAll);
+}
+
+export function getWorkshopPurchaseGate(meta, { kind = 'unit', itemId = '' } = {}) {
+  const completedStages = Array.isArray(meta?.onboardingState?.bootcampCompleted)
+    ? meta.onboardingState.bootcampCompleted.filter(Boolean).length
+    : 0;
+
+  if (isTesterModeEnabled(meta)) {
+    return { allowed: true, reason: 'tester_mode', requiredStages: 0, completedStages };
+  }
+  if (Boolean(meta?.onboardingState?.bootcampSkipped)) {
+    return { allowed: true, reason: 'bootcamp_skipped', requiredStages: 0, completedStages };
+  }
+
+  let requiredStages = 0;
+  if (kind === 'unit') {
+    const tier = CHASSIS_STATS[itemId]?.unlockTier ?? 'Start';
+    requiredStages = WORKSHOP_BOOTCAMP_REQUIREMENTS.unitTiers[tier] ?? 0;
+  } else if (kind === 'gadget') {
+    requiredStages = WORKSHOP_BOOTCAMP_REQUIREMENTS.gadget;
+  } else if (kind === 'weaponUpgrade') {
+    requiredStages = WORKSHOP_BOOTCAMP_REQUIREMENTS.weaponUpgrade;
+  }
+
+  const allowed = completedStages >= requiredStages;
+  return {
+    allowed,
+    reason: allowed ? 'unlocked' : 'bootcamp_locked',
+    requiredStages,
+    completedStages,
+  };
+}
+
 const SHOP_TABS = [
   { id: 'units', label: `Einheiten (${CHASSIS_IDS.length})` },
   { id: 'weapons', label: 'Waffen-Upgrades (Lv 1–5)' },
@@ -327,26 +375,39 @@ export function createWorkshopView() {
       return CHASSIS_IDS.map((id) => {
         const u = CHASSIS_STATS[id];
         const owned = (sq.unlockedUnits ?? []).includes(id);
+        const gate = owned ? { allowed: true } : getWorkshopPurchaseGate(meta, { kind: 'unit', itemId: id });
+        const disabled = owned || !gate.allowed;
+        const label = owned
+          ? 'FREIGESCHALTET'
+          : gate.allowed
+            ? `Freischalten (${u.scrapCost ?? u.baseCost} Scrap)`
+            : `Gesperrt (Bootcamp M${gate.requiredStages})`;
         return `
           <div class="tw-card">
             <div class="tw-card-title">${u.name ?? id}</div>
             <div class="tw-card-desc">${u.shortDesc ?? ''}</div>
             <div>HP ${u.hp} | Speed ${u.speed} | Kosten ${u.baseCost}</div>
-            <button type="button" class="tw-btn ${owned ? 'tw-btn-ok' : 'tw-btn-primary'}" data-buy-unit="${id}" ${owned ? 'disabled' : ''}>
-              ${owned ? 'FREIGESCHALTET' : `Freischalten (${u.scrapCost ?? u.baseCost} Scrap)`}
+            <button type="button" class="tw-btn ${owned ? 'tw-btn-ok' : 'tw-btn-primary'}" data-buy-unit="${id}" ${disabled ? 'disabled' : ''}>
+              ${label}
             </button>
           </div>
         `;
       }).join('');
     }
     if (activeShopTab === 'gadgets' || activeShopTab === 'night') {
-      return Object.values(GADGETS_CATALOG).map((g) => `
+      return Object.values(GADGETS_CATALOG).map((g) => {
+        const gate = getWorkshopPurchaseGate(meta, { kind: 'gadget', itemId: g.id });
+        const label = gate.allowed
+          ? `Kaufen (${g.scrapCost ?? 150} Scrap)`
+          : `Gesperrt (Bootcamp M${gate.requiredStages})`;
+        return `
         <div class="tw-card">
           <div class="tw-card-title">${g.id}</div>
           <div class="tw-card-desc">${g.shortDesc ?? ''}</div>
-          <button type="button" class="tw-btn tw-btn-primary" data-buy-gadget="${g.id}">Kaufen (${g.scrapCost ?? 150} Scrap)</button>
+          <button type="button" class="tw-btn tw-btn-primary" data-buy-gadget="${g.id}" ${gate.allowed ? '' : 'disabled'}>${label}</button>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
     if (activeShopTab === 'blackmarket') {
       const offers = meta.blackMarketStock?.offers?.length
@@ -376,16 +437,23 @@ export function createWorkshopView() {
     }
     if (activeShopTab === 'weapons') {
       const upgrades = sq.weaponUpgrades ?? {};
+      const gate = getWorkshopPurchaseGate(meta, { kind: 'weaponUpgrade' });
       return Object.values(WEAPONS_REGISTRY).slice(0, 12).map((w) => {
         const lv = Math.max(1, Math.min(5, upgrades[w.id] ?? 1));
         const segments = Array.from({ length: 5 }, (_, i) => `<i class="tw-upg-seg${i < lv ? ' is-filled' : ''}"></i>`).join('');
+        const disabled = lv >= 5 || !gate.allowed;
+        const label = lv >= 5
+          ? 'MAX LEVEL'
+          : gate.allowed
+            ? `Upgrade auf Lv.${lv + 1} (100 Scrap)`
+            : `Gesperrt (Bootcamp M${gate.requiredStages})`;
         return `
           <div class="tw-card">
             <div class="tw-card-title">${w.name ?? w.id} <span class="tw-badge is-info">Lv ${lv}/5</span></div>
             <div class="tw-card-desc">DMG ${w.damage} | CD ${w.cooldown}s | Range ${w.range}m</div>
             <div class="tw-upg-bar">${segments}</div>
-            <button type="button" class="tw-btn" data-upgrade-wpn="${w.id}" ${lv >= 5 ? 'disabled' : ''}>
-              ${lv >= 5 ? 'MAX LEVEL' : `Upgrade auf Lv.${lv + 1} (100 Scrap)`}
+            <button type="button" class="tw-btn" data-upgrade-wpn="${w.id}" ${disabled ? 'disabled' : ''}>
+              ${label}
             </button>
           </div>
         `;
@@ -453,13 +521,12 @@ export function createWorkshopView() {
         render();
         return;
       }
-      // TODO: TEST_OVERRIDE - vor Release zurücksetzen (alle Einheiten & Upgrades ohne Bootcamp-Sperre kaufbar)
       const buyUnitBtn = e.target.closest?.('[data-buy-unit]');
       if (buyUnitBtn) {
         const unitId = buyUnitBtn.getAttribute('data-buy-unit');
         const u = CHASSIS_STATS[unitId];
         const meta = getMeta();
-        if (meta?.squadState && u) {
+        if (meta?.squadState && u && getWorkshopPurchaseGate(meta, { kind: 'unit', itemId: unitId }).allowed) {
           const unlocked = meta.squadState.unlockedUnits ?? (meta.squadState.unlockedUnits = []);
           const cost = u.scrapCost ?? u.baseCost ?? 0;
           if (!unlocked.includes(unitId) && (meta.squadState.scrap ?? 0) >= cost) {
@@ -492,7 +559,7 @@ export function createWorkshopView() {
         const gId = buyGadgetBtn.getAttribute('data-buy-gadget');
         const g = GADGETS_CATALOG[gId];
         const meta = getMeta();
-        if (meta?.squadState && g) {
+        if (meta?.squadState && g && getWorkshopPurchaseGate(meta, { kind: 'gadget', itemId: gId }).allowed) {
           const cost = g.scrapCost ?? 150;
           if ((meta.squadState.scrap ?? 0) >= cost) {
             meta.squadState.scrap -= cost;
@@ -521,7 +588,7 @@ export function createWorkshopView() {
       if (upgBtn) {
         const wId = upgBtn.getAttribute('data-upgrade-wpn');
         const meta = getMeta();
-        if (meta?.squadState) {
+        if (meta?.squadState && getWorkshopPurchaseGate(meta, { kind: 'weaponUpgrade', itemId: wId }).allowed) {
           meta.squadState.weaponUpgrades = meta.squadState.weaponUpgrades ?? {};
           const cur = meta.squadState.weaponUpgrades[wId] ?? 1;
           if (cur < 5 && (meta.squadState.scrap ?? 0) >= 100) {

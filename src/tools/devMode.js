@@ -4,7 +4,7 @@
  * Zero per-rAF DOM manipulation: refreshes UI at PERF_CONFIG.devModeRefreshHz (4 Hz) when visible.
  */
 
-import { PERF_CONFIG, STORAGE_KEYS } from '../config/balanceConfig.js';
+import { PERF_CONFIG, STORAGE_KEYS, TEST_STARTING_SCRAP } from '../config/balanceConfig.js';
 import { audioEngine as defaultAudioEngine } from '../audio/audioEngine.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { state as defaultState } from '../core/state.js';
@@ -91,14 +91,27 @@ export function createDevMode({
   function toggleTesterMode() {
     const meta = activeState?.getSlice('meta');
     if (!meta?.userSettings?.gameplay) return;
-    const next = !meta.userSettings.gameplay.testerMode;
+    const next = !(meta.userSettings.gameplay.testerMode || meta.userSettings.gameplay.testerUnlockAll);
+    const nextSquad = meta.squadState
+      ? {
+          ...meta.squadState,
+          scrap: next
+            ? Math.max(Number(meta.squadState.scrap) || 0, TEST_STARTING_SCRAP)
+            : meta.squadState.scrap,
+        }
+      : meta.squadState;
     activeState.updateSlice(
       'meta',
       {
         ...meta,
+        squadState: nextSquad,
         userSettings: {
           ...meta.userSettings,
-          gameplay: { ...meta.userSettings.gameplay, testerMode: next },
+          gameplay: {
+            ...meta.userSettings.gameplay,
+            testerMode: next,
+            testerUnlockAll: next,
+          },
         },
       },
       'dev_tester_mode',

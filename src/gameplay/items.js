@@ -8,6 +8,7 @@
 import { CORE_ITEMS, CRATE_LOOT_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
+import { simRng } from '../core/rng.js';
 import { TILE } from '../world/arenaRegistry.js';
 
 export const P1_BASIS_ITEMS = Object.freeze([
@@ -18,8 +19,10 @@ export const P1_BASIS_ITEMS = Object.freeze([
   'FRAG_GRENADE',
 ]);
 
-export function createItemsSystem({ bus = defaultEventBus } = {}) {
+export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) {
   let activeBus = bus;
+  let activeRng = rng;
+  let defaultOnTileChanged = null;
   let drops = [];
   let activeGrenades = [];
   let activeDomes = [];
@@ -60,7 +63,7 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
     return max > 0 ? cur / max : 1;
   }
 
-  function spawnCrateLoot(x, z, openerBot = null, rng = Math.random) {
+  function spawnCrateLoot(x, z, openerBot = null, rng = activeRng.next) {
     const hpRatio = openerBot && openerBot.maxHp > 0 ? openerBot.hp / openerBot.maxHp : 1;
     const ammoRatio = getBotAmmoRatio(openerBot);
     const shieldHits = openerBot?.shieldHits ?? 0;
@@ -203,7 +206,7 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
           if (tile === TILE.LOW_WALL || tile === TILE.CRATE) {
             arena.grid[gz][gx] = TILE.FLOOR;
             worldRenderer?.updateTile?.(gx, gz, TILE.FLOOR);
-            onTileChanged?.(gx, gz, TILE.FLOOR, tile);
+            (onTileChanged ?? defaultOnTileChanged)?.(gx, gz, TILE.FLOOR, tile);
             if (tile === TILE.CRATE) {
               spawnCrateLoot(gx + 0.5, gz + 0.5);
             }
@@ -240,6 +243,8 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
     if (ctx.worldRenderer) worldRenderer = ctx.worldRenderer;
     if (ctx.textureAtlas) textureAtlas = ctx.textureAtlas;
     if (ctx.arena) arena = ctx.arena;
+    if (ctx.rng) activeRng = ctx.rng;
+    defaultOnTileChanged = ctx.onTileChanged ?? null;
     drops = [];
     activeGrenades = [];
     resupplyCooldowns.clear();
@@ -261,7 +266,7 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
     if (ctx.arena) arena = ctx.arena;
     const bots = ctx.bots ?? [];
     const onDamage = ctx.onDamage ?? null;
-    const onTileChanged = ctx.onTileChanged ?? null;
+    const onTileChanged = ctx.onTileChanged ?? defaultOnTileChanged;
 
     // Update timers & resupply cooldowns
     for (const [k, v] of resupplyCooldowns.entries()) {
@@ -458,10 +463,10 @@ export function createItemsSystem({ bus = defaultEventBus } = {}) {
     return mine;
   }
 
-  function applyHeavyRainMineDudCheck(chance = 0.2) {
+  function applyHeavyRainMineDudCheck(chance = 0.2, rng = activeRng.next) {
     for (const m of activeMines) {
       if (m.type === 'ROLLING_MINE') continue; // immune to rain
-      if (!m.dud && Math.random() < chance) m.dud = true;
+      if (!m.dud && rng() < chance) m.dud = true;
     }
   }
 

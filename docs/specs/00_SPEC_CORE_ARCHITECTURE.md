@@ -1,6 +1,6 @@
 # 00_SPEC_CORE_ARCHITECTURE.md — KERN-ARCHITEKTUR, DETERMINISMUS, SAVE & AUDIO (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P1..P5/P7] · [DEFERRED P6/P8] · [NON-GOAL]
-# OWNS_FILES: src/main.js, src/core/eventBus.js, src/core/state.js, src/core/keybindManager.js, src/core/assetLoader.js, src/gameplay/inputRouter.js, src/storage/saveManager.js, src/storage/backupVault.js, src/audio/audioEngine.js, src/audio/adaptiveSynthScore.js, src/tools/devMode.js [PLANNED P1: src/core/rng.js]
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P2..P5/P7] · [DEFERRED P6/P8] · [NON-GOAL]
+# OWNS_FILES: src/main.js, src/core/eventBus.js, src/core/state.js, src/core/keybindManager.js, src/core/assetLoader.js, src/core/rng.js, src/core/fixedStep.js, src/gameplay/inputRouter.js, src/storage/saveManager.js, src/storage/backupVault.js, src/audio/audioEngine.js, src/audio/adaptiveSynthScore.js, src/tools/devMode.js
 # EXPORTS_SOT: BRANDING, STORAGE_KEYS, PERF_CONFIG, USER_SETTINGS_DEFAULTS, NET_CONFIG, AUDIO_REGISTRY, AUDIO_KEYS
 # INVARIANTS: Module contract (init/update/exportState/importState/dispose) | FLOORS=1 | Zero Magic Numbers | Save schemaVersion="1.4-final" additiv | Epilepsy caps <=0.10s / <=1Hz
 # TESTS: tests/configIntegrity.test.js, tests/inputRouter.test.js, tests/keybinds.test.js, tests/saveMigration.test.js
@@ -30,25 +30,25 @@
 1. `STAGGERED_AI`: `4` Gruppen (max `25`/Gruppe), `0.2s`-Tick, `0.6s` Hysterese.
 2. `RAYCAST_PREFILTER`: Distanz- + Sichtkegel-Vorfilter vor `Voxel-DDA` (`>85%` Ersparnis).
 3. `GPU_BATCHING`: `16x16` Chunked `InstancedMesh`, Frustum-/Distanz-Culling (`60/70/75/95m`), `standard` = `Zero Real-Time Shadows` (`MeshLambertMaterial`).
-4. `WEB_WORKER`: Ab `workerThreshold=30` (`aiWorker.js`). *(Siehe §4.10 Paritäts-Fix `[PLANNED P1]`.)*
+4. `WEB_WORKER`: Ab `workerThreshold=30` (`aiWorker.js` + `chipEvaluatorCore.js`, volle Sync/Worker-Parität & `mapRevision` `[IMPLEMENTED v1.7-P1]`).
 5. `ONE_DRAW_CALL_POOLS`: Decals, Debris, Smoke, Tracers, Muzzle-Flashes, Explosion-Flashes, Blob-Shadows, Beacons, Domes (`worldRenderer.js`).
 6. `THROTTLED_SYSTEMS`: Cluster `1x/s`; Sky-Lerp `0.5s`; `combatHud` `0.12s` (~8.3 Hz); Replay `0.25s`.
 7. `HIERARCHICAL_BFS`: `16x16` Sektor-Graph ab `>=160x160` (`>40m` Distanz).
 8. `MEMORY_HYGIENE`: Striktes `dispose()` bei Szenen-/Arena-Wechsel; `1` Tooltip-DOM-Element.
 9. **`[PLANNED P4]` `EPILEPSY_SAFETY` (Kritik #12)**: Optische Blitze/Flashes strikt **`<= 0.10s`**; Lampen-Flackern / Fadenkreuz-Pulsieren strikt **`<= 1 Hz`**; Bloom nur `ultra` (opt. `high`).
-10. **`[PLANNED P1]` `DETERMINISM`, `CONFIG_SPLIT` & `MAP_REVISION` (Kritik #3, #5, #6)**:
-    - **`FIXED_DT = 1/60`** Akkumulator (`maxSubSteps = 4`) in `src/main.js` (ersetzt variablen `rAF`-`dt` für Simulation).
-    - **`src/core/rng.js` *(neu)***: Seeded PRNG (`mulberry32`/`sfc32`); **`Math.random()` in `src/gameplay/` verboten** (Betroffen: `weapons.js`, `possession.js`, `items.js`, `careerManager.js`, `spawnUtils.js` Default). Kosmetisches `Math.random()` in `worldRenderer.js`/`audioEngine.js` erlaubt.
-    - **`balanceConfig.js` 5er-Split** mit unverändertem Barrel-Re-Export: `unitsConfig.js` | `chipsConfig.js` | `worldEnvConfig.js` | `metaProgressionConfig.js` | `uiAudioConfig.js` (+ bestehendes `weaponsRegistry.js`).
-    - **`mapRevision`-Zähler**: Jede Grid-Änderung (`notifyLowWallFlattened`, `mutateTile`) inkrementiert `mapRevision++` -> invalidiert veraltete Worker-Intents & Sektor-Graph.
-    - **`TEST_OVERRIDE`-Bereinigung**: `TEST_STARTING_SCRAP=9999` & offene Shop-Freischaltung in `workshopView.js` sauber hinter `userSettings.gameplay.testerMode` kapseln.
+10. **`[IMPLEMENTED v1.7-P1]` `DETERMINISM`, `CONFIG_SPLIT` & `MAP_REVISION` (Kritik #3, #5, #6)**:
+    - **`FIXED_DT = 1/60`** Akkumulator (`src/core/fixedStep.js`, `maxSubSteps = 4`) in `src/main.js` (Simulation entkoppelt von variablem `rAF`-`dt`; Kamera-/Pause-Guard für Drohne & >60Hz).
+    - **`src/core/rng.js`**: Seeded PRNG (`mulberry32`/`sfc32`, `createRng`, `simRng`, `simRandom`, `resetSimRng`, Module Contract); **0x `Math.random()` in `src/gameplay/`** (auch `environmentSystem.js` & `main.js` auf `simRng`). Kosmetisches `Math.random()` in `worldRenderer.js`/`audioEngine.js` bleibt erlaubt.
+    - **`balanceConfig.js` 5er-Split** mit 100 % unverändertem Barrel-Re-Export: `unitsConfig.js` | `chipsConfig.js` | `worldEnvConfig.js` | `metaProgressionConfig.js` | `uiAudioConfig.js` (+ `weaponsRegistry.js`).
+    - **`mapRevision`-Zähler**: Jede Grid-Änderung (`notifyTileChanged`, `notifyLowWallFlattened`, `weapons.js`, `items.js`, `sapperSystem.js`, `environmentSystem.js`) inkrementiert `mapRevision++` -> invalidiert veraltete Worker-Intents & Sektor-Graph.
+    - **`testerMode`-Gate**: `TEST_STARTING_SCRAP=9999` (`main.js`, `devMode.js`, `settingsModal.js`) & Shop-Freischaltung (`workshopView.js` `getWorkshopPurchaseGate`) sauber hinter `userSettings.gameplay.testerMode` / Bootcamp gekapselt.
 11. **`[DEFERRED P6]` `XXL_SCALING` (Kritik #7, #8)**: `4x4m` Spatial Hash Grid (`>300` Einheiten), A*-Heuristik im Sektor-/Feingrid (`>350x350`), vorallokierter `Float32Array`-Ringbuffer in `replayRecorder.js` (0 Bytes GC während 50v50).
 
 ## 5. MODULE INTERFACE CONTRACT (STRICT, `[IMPLEMENTED v1.6]`)
 - Alle Laufzeitmodule exportieren `init(ctx?)` | `update(dt, ctx)` | `exportState()` | `importState(s)` | `dispose()`.
 - Alle Konstanten ausschließlich aus `src/config/balanceConfig.js` & `src/config/weaponsRegistry.js` (nach P1 über Sub-Configs mit identischem Barrel).
 
-## 6. ACTUAL DIRECTORY TREE (`src/` = 46 JS-Dateien, ~39.2k LOC)
+## 6. ACTUAL DIRECTORY TREE (`src/` = 54 JS-Dateien, ~39.9k LOC)
 ```text
 taktical-warfare/
 ├── index.html                    # Canvas, Combat-HUD, Crosshair, Scope, Shell
@@ -60,18 +60,24 @@ taktical-warfare/
 │   ├── icons/chips-sprite.svg    # 62 Chip-Symbole + 7 Kat + 8 Emblem
 │   ├── models/                   # Optional Drop-In *.glb
 │   └── sounds/                   # Optional Drop-In Audio + manifest.json
-├── tests/                        # 22 Node-Test-Suiten (node --test)
+├── tests/                        # 23 Node-Test-Suiten (node --test, 99/99 PASS)
 └── src/
     ├── main.js                   # (1192 LOC) Bootstrap, Loop, Abort, F4, Inspection
     ├── config/
-    │   ├── balanceConfig.js      # (2144 LOC) SOT-Barrel -> [PLANNED P1: 5 Sub-Configs]
+    │   ├── balanceConfig.js      # (24 LOC)   SOT-Barrel (100 % abwärtskompatibel)
+    │   ├── unitsConfig.js        # (848 LOC)  PERF, 17 Chassis, Items, §12 Combat-Configs
+    │   ├── chipsConfig.js        # (298 LOC)  62 Chips, Overclock, DEFAULT_CHIP_CONFIGS
+    │   ├── worldEnvConfig.js     # (178 LOC)  Sektoren, Wetter, Events, Prefabs
+    │   ├── metaProgressionConfig.js # (369 LOC) Branding, Save, Ökonomie, Ränge, Net
+    │   ├── uiAudioConfig.js      # (472 LOC)  Grafik, Keybinds, 120 AUDIO_REGISTRY Keys
     │   └── weaponsRegistry.js    # (740 LOC)  20 Waffen + WEAPON_UPGRADE_CONFIG
     ├── core/
     │   ├── eventBus.js           # (178 LOC)  Pub/Sub Bus
     │   ├── state.js              # (399 LOC)  6-Slice Store + testAllWeapons
     │   ├── keybindManager.js     # (384 LOC)  Kontext-Keybinds, Presets, Konflikt-Check
     │   ├── assetLoader.js        # (179 LOC)  Drop-In Loader (sounds/icons/models)
-    │   └── [PLANNED P1] rng.js   # Seeded PRNG für deterministische Simulation
+    │   ├── rng.js                # (211 LOC)  Seeded PRNG (mulberry32/sfc32)
+    │   └── fixedStep.js          # (61 LOC)   FIXED_DT=1/60 Akkumulator (maxSubSteps=4)
     ├── world/
     │   ├── arenaRegistry.js      # (725 LOC)  17+ TILE.*, kuratierte Maps, Hex bunker_hof
     │   ├── mazeGenerator.js      # (731 LOC)  semi/open/rooms/hex (<=400x400), Sackgassen-Pass
@@ -86,8 +92,9 @@ taktical-warfare/
     │   ├── playerController.js   # (1308 LOC) PointerLock, Drohne (3–50m), Scope, F5, Wheel
     │   ├── possession.js         # (1196 LOC) 6-Slot-Uplink, Direct-Cmds, Home-Recharge, P1-AI*
     │   ├── weapons.js            # (1542 LOC) Voxel-DDA, Ricochet, Mortar-Ballistik, Muzzle-Origins
-    │   ├── botManager.js         # (1053 LOC) Staggered AI, Cluster, Doktrinen, Lead, 1m-Spacing
-    │   ├── aiWorker.js           # (498 LOC)  Web Worker (>=30) + Hierarchische 2D-BFS
+    │   ├── chipEvaluatorCore.js  # (550 LOC)  Shared Core (Sync/Worker-Parität, schlanke Imports)
+    │   ├── botManager.js         # (891 LOC)  Staggered AI, mapRevision, Cluster, Doktrinen, 1m-Spacing
+    │   ├── aiWorker.js           # (364 LOC)  Web Worker (>=30), mapRevision + Hierarchische 2D-BFS
     │   ├── items.js              # (588 LOC)  Items, Minen, DOME_SHIELD, CARGO_DRONE, Recon
     │   ├── wreckSystem.js        # (269 LOC)  3-Phasen-Wracks, Core-Recovery, Tow-Cable
     │   ├── sapperSystem.js       # (356 LOC)  MOLE_SAPPER Tunnel, C4, 4 seismische Konter
@@ -99,7 +106,7 @@ taktical-warfare/
     ├── net/ [DEFERRED P8]        # Noch nicht implementiert (nur UI-Skelett + CommandFrame!)
     │   └── webrtcDuel.js / commsManager.js / leaderboardSync.js / asyncCloudAdapter.js
     ├── audio/
-    │   ├── audioEngine.js        # (1140 LOC) 114 Registry + 6 v1.5 Keys, Trim, MG-Cap 4
+    │   ├── audioEngine.js        # (1034 LOC) 120 offizielle AUDIO_REGISTRY Keys, Trim, MG-Cap 4
     │   └── adaptiveSynthScore.js # (215 LOC)  3-Stufen prozeduraler Synth-Score
     ├── storage/
     │   ├── saveManager.js        # (464 LOC)  IndexedDB tactical_warfare_db_v1, Migration
@@ -138,7 +145,7 @@ taktical-warfare/
 ## 10. INDEXEDDB SCHEMA (`tactical_warfare_db_v1`, `schemaVersion: "1.4-final"`)
 - Stores: `profile` (`main`), `replays` (`10`), `battleLogs` (`100`), `statsRuns` (`100`/Bot), `customMaps`.
 - Additiv erweiterbare Felder (Migration-Chain `1.4 -> 1.4-addon1..15 -> 1.4-final`, abwärtskompatibel):
-  - `squadState.unlockedUnits`: `[PLANNED P1]` angleichen auf `['scout','hunter','aegis','mule','mortar']` (5 Starter).
+  - `squadState.unlockedUnits`: `[IMPLEMENTED v1.7-P1]` `['scout','hunter','aegis','mule','mortar']` (5 Starter).
   - `[PLANNED P5]` `roster[].battleScars` (max 3).
   - `[PLANNED P7]` `squadState.botUpgrades` (`{ [botId]: { hp, speed, armor, ... } }`, Boss ausgeschlossen).
   - `[DEFERRED P6]` `runState.actProgress`.
@@ -147,8 +154,7 @@ taktical-warfare/
 - 1-Klick-Export/Restore aller IndexedDB-Stores als `TACTICAL_WARFARE_BACKUP_YYYY-MM-DD.twarfare.bak` (gzip/plain JSON + Checksum, Migration-Hook, doppelte Reset-Bestätigung).
 
 ## 12. AUDIO ENGINE (`audioEngine.js` & `adaptiveSynthScore.js`)
-- **`[IMPLEMENTED v1.6]`**: `114` Keys in `AUDIO_REGISTRY` (`balanceConfig.js`) + `6` v1.5 Keys in `PAKET_B_AUDIO_ENTRIES` (`audioEngine.js`: `bot_explode`, `cmd_wait`, `cmd_follow`, `cmd_guard`, `cmd_flank`, `cmd_retreat`). Vollständige Liste -> `01C_SPEC_WORLD_META_UI_AUDIO.md` §6.
-- **`[PLANNED P1]`**: Alle 6 v1.5 Keys offiziell in `AUDIO_REGISTRY` aufnehmen (**120 Keys**), `PAKET_B_AUDIO_ENTRIES` entfernen, `tests/configIntegrity.test.js` (`114 -> 120`) anpassen.
+- **`[IMPLEMENTED v1.7-P1]`**: Alle **`120`** Keys offiziell in `AUDIO_REGISTRY` (`src/config/uiAudioConfig.js`, re-exportiert über `balanceConfig.js`), inkl. der 6 v1.5 Keys (`bot_explode`, `cmd_wait`, `cmd_follow`, `cmd_guard`, `cmd_flank`, `cmd_retreat`). `PAKET_B_AUDIO_ENTRIES` & `LOCAL_AUDIO_*` aus `audioEngine.js` entfernt; `tests/configIntegrity.test.js` auf `120` aktualisiert. Vollständige Liste -> `01C_SPEC_WORLD_META_UI_AUDIO.md` §6.
 - Drop-In-Kette: `specific file -> category file -> procedural Web Audio synth`; Auto-Trim (`0.02`), `mg`-Cap `4`, Threat-Crossfade (`3.0s`), 4 Slider + `N` Mute, `ADAPTIVE_SYNTH_SCORE` (3 Stufen, 0 KB).
 
 ## 13. ASSET DROP-IN LOADER (`assetLoader.js`, `[IMPLEMENTED v1.6]`)
@@ -156,4 +162,4 @@ taktical-warfare/
 
 ## 14. AKTIVE PHASEN-ROADMAP (`P0`–`P8`)
 *Verbindlicher Live-Tracker, Gemini-Modell-Empfehlungen & Startprompts -> **`docs/ROADMAP_PROGRESS.md`**.*
-- `P0` Specs/Index/Changelog (`DONE`) -> `P1` Determinismus/Config-Split/Audio-120/Worker-Parität (`NEXT`) -> `P2` Bugfix-Welle A (#1,#2,#3,#6,#9,#14,#15) -> `P3` Bewegung/KI-Fix-Welle B (#4,#7,#8,#10,#11,#12,#13 + Possession-Split) -> `P4` Spinnenbein-IK (#5) + Live-Fadenkreuz (#16) + `B1–B5`/`A6`/`A7` -> `P5` TTK/Pacing, Uplink-CD, `TAB 0.20x`, `FREE_LOOK`, `HITZONE`, `battleScars`, `G1–G8`/`K4` -> `P7` Bot-Upgrades (`J1/J3–J8`, harte Caps) & 3-Säulen-Fokus -> `[DEFERRED P6]` Destructible Cover `F1–F7` & XXL-Skalierung -> `[DEFERRED P8]` WebRTC-Multiplayer, Editor `I1–I5`, Atmosphäre `D1–D4`.
+- `P0` Specs/Index/Changelog (`DONE`, `c8cf593`) -> `P1` Determinismus/Config-Split/Audio-120/Worker-Parität (`DONE`, `7e17dc4`) -> `P2` Bugfix-Welle A (`NEXT`) (#1,#2,#3,#6,#9,#14,#15) -> `P3` Bewegung/KI-Fix-Welle B (#4,#7,#8,#10,#11,#12,#13 + Possession-Split) -> `P4` Spinnenbein-IK (#5) + Live-Fadenkreuz (#16) + `B1–B5`/`A6`/`A7` -> `P5` TTK/Pacing, Uplink-CD, `TAB 0.20x`, `FREE_LOOK`, `HITZONE`, `battleScars`, `G1–G8`/`K4` -> `P7` Bot-Upgrades (`J1/J3–J8`, harte Caps) & 3-Säulen-Fokus -> `[DEFERRED P6]` Destructible Cover `F1–F7` & XXL-Skalierung -> `[DEFERRED P8]` WebRTC-Multiplayer, Editor `I1–I5`, Atmosphäre `D1–D4`.

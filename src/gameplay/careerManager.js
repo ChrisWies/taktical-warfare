@@ -25,6 +25,7 @@ import {
   TROPHY_CABINET_MILESTONES,
   VETERAN_RANKS_CONFIG,
 } from '../config/balanceConfig.js';
+import { simRng } from '../core/rng.js';
 import { evaluateMissionRank } from './modeManager.js';
 
 const WEEKLY_SKIN_REWARDS = ['DESERT_CAMO', 'ARCTIC_WHITE', 'NIGHT_CARBON', 'GOLD_ACE'];
@@ -68,7 +69,8 @@ function computeVeteranRank(kills = 0) {
   return matched;
 }
 
-export function createCareerManager() {
+export function createCareerManager({ rng = simRng } = {}) {
+  let activeRng = rng;
   let ctxRef = {};
   let lastBlackboxReport = null;
 
@@ -349,7 +351,7 @@ export function createCareerManager() {
     // 2. Black Market refresh on Victory or every 5 survival waves
     const shouldRefreshBlackMarket = isWin || (mode === 'endless_survival' && (report.wave ?? 0) % 5 === 0);
     const blackMarketOffers = shouldRefreshBlackMarket
-      ? [...BLACK_MARKET_MOD_IDS].sort(() => Math.random() - 0.5).slice(0, 3)
+      ? activeRng.shuffle(BLACK_MARKET_MOD_IDS).slice(0, 3)
       : (meta.blackMarketStock?.offers ?? []);
 
     // 3. Apply state updates
@@ -574,6 +576,7 @@ export function createCareerManager() {
 
   function init(ctx = {}) {
     ctxRef = ctx;
+    if (ctx.rng) activeRng = ctx.rng;
     ensureContracts();
   }
 
