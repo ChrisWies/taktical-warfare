@@ -1,11 +1,13 @@
-# 01B_SPEC_CHIPS_AI_DATA.md — 62 CHIPS, DEFAULT-STACKS, OVERCLOCK & KI-DATEN (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P3/P5] · [DEFERRED P6]
+# 01B_SPEC_CHIPS_AI_DATA.md — 62 CHIPS, DEFAULT-STACKS (LIVE b4391ac), OVERCLOCK & KI-DATEN
+# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/b4391ac] · [PLANNED P5] · [DEFERRED P6]
 # OWNS_FILES: src/config/chipsConfig.js, src/config/balanceConfig.js, src/gameplay/chipEvaluatorCore.js, src/gameplay/aiWorker.js, src/gameplay/botManager.js
 # EXPORTS_SOT: CHIP_CATALOG, CHIP_COSTS, CHIP_IDS, CHIP_CATEGORY_COLORS, OVERCLOCK_SYNERGIES, ENV_REFLEX_MODES, DEFAULT_CHIP_CONFIGS, getDefaultChipStack, TRAINING_POWER_MATCH_BAND, AI_DOCTRINES, CLUSTER_TEMPLATES
-# INVARIANTS: Exakt 62 eindeutige Chips (15 SENSOR / 26 AKTION / 15 BEDINGUNG / 6 FUNK) | Alle 17 Chassis mit 5-Prio-DEFAULT_CHIP_CONFIGS | S_OPTIMAL_RANGE bleibt strikt auf optimalRange
-# TESTS: tests/configIntegrity.test.js, tests/chipsAiWorker.test.js, tests/chipEditorBattleplan.test.js
+# INVARIANTS: Exakt 62 eindeutige Chips (15 SENSOR / 26 AKTION / 15 BEDINGUNG / 6 FUNK; +F1 A_DUCK/C_DUCKING [DEFERRED P6] -> 64) | Alle 17 Chassis mit 5-Prio-DEFAULT_CHIP_CONFIGS (Live-Sync b4391ac) | S_OPTIMAL_RANGE bleibt strikt auf optimalRange
+# TESTS: tests/configIntegrity.test.js, tests/chipsAiWorker.test.js, tests/chipEditorBattleplan.test.js, tests/phase1DeterminismAndParity.test.js, tests/phase4RegressionFixes.test.js
 
 ## 1. MASTER CHIP CATALOG (`CHIP_COSTS` — ALLE 62 EINDEUTIGEN CHIPS, `[IMPLEMENTED v1.6]`)
+*Hinweis Konsolidierung:* Frühere Add-on-Header nannten `57` Chips; im Spec-Körper und Code existieren `62` eindeutige IDs (inkl. `A_BURROW_MINE`, `A_RECOVER_CORE`, `A_TOW_ALLY`, `C_LOW_VISIBILITY`, `F_REQUEST_SUPPLY`) -> alle `62` verbindlich enthalten.
 Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26`) | `BEDINGUNG=#FFC400` (`15`) | `FUNK=#D500F9` (`6`) | `FEHLER=#FF1744`.
 
 ### 1.1 SENSOR (15, blau `#00D8FF`)
@@ -23,7 +25,7 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 | `S_DANGER_ZONE` | 1 | Scrap `100` | Hazards/Minen/Granaten/Geysire | Warnt vor Boden-Gefahren im Umfeld. | Erhöht Überlebensrate bei `AIRSTRIKE`/`THERMAL_VENT`. |
 | `S_ROLE` | 1 | Scrap `100` | `front/mid/back/flank` | Liest abgeleitete Cluster-Rolle aus. | Erlaubt universelle Chip-Builds für alle Formationen. |
 | `S_CHOKEPOINT` | 2 | Scrap `120` | Engstelle `<3m` | Erkennt schmale Durchgänge für Hinterhalte. | Ideal mit `A_MINE` oder `A_OVERLOAD` kombinierbar. |
-| `S_OPTIMAL_RANGE` | 1 | `[P1]` | Waffen-`optimalRange` *(NICHT `maxRange`!)* | Prüft ideale Kampfdistanz (spart Ammo). | Teil des `Ghost`-Overclock-Synergie-Sets. |
+| `S_OPTIMAL_RANGE` | 1 | `[P1]` | Waffen-`optimalRange` *(NICHT `maxRange`! `R2`)* | Prüft ideale Kampfdistanz (spart Ammo). | Teil des `Ghost`-Overclock-Synergie-Sets. |
 | `S_CROWD_COUNT` | 1 | Scrap `120` | `>=N(2/3/5)` in `5/10/15m` | Zählt Feindansammlungen im Radius. | Perfekter Auslöser für `A_OVERLOAD` & `A_GRENADE`. |
 | `S_SUPPRESSED` | 1 | Scrap `120` | `10m` Cluster unter `SPERRFEUER` | Erkennt aktives gegnerisches Sperrfeuer. | Löst `A_SMOKE_COVER` oder `A_DOME_SHIELD` aus. |
 
@@ -60,11 +62,11 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 ### 1.3 BEDINGUNG (15, gelb `#FFC400` — Tags unter Aktionskarten)
 | ID | Pkt | Unlock | Parameter | shortDesc | proTip |
 |---|---:|---|---|---|---|
-| `C_HP_BELOW` | 1 | `[P1]` | `20/40/60%` (auch `25/30%`) | Wahr unter eingestellter HP-Schwelle. | Prio-5-Anker für Rückzug, Naniten oder Overload. |
+| `C_HP_BELOW` | 1 | `[P1]` | `20/40/60%` (auch `18/25/30/35%`) | Wahr unter eingestellter HP-Schwelle. | Prio-5-Anker für Rückzug, Naniten oder Overload. |
 | `C_HP_ABOVE` | 1 | Scrap `100` | `40/60/80%` | Wahr über eingestellter HP-Schwelle. | Sperrt riskante Sturm-Aktionen bei Verletzung. |
 | `C_NO_LOS` | 1 | Scrap `100` | — | Wahr ohne Sichtlinie zum Ziel. | Standard-Trigger für `A_FLANK` oder `A_MORTAR`. |
 | `C_HAS_LOS` | 1 | `[P1]` | — | Wahr bei freier Sichtlinie. | Spart Munition, verhindert Wand-Dauerfeuer. |
-| `C_ENEMY_NEAR` | 1 | `[P1]` | `5/10/15m` | Wahr wenn Gegner im Nahbereich. | Gut für `A_GROUND_SLAM` oder `A_RETREAT`. |
+| `C_ENEMY_NEAR` | 1 | `[P1]` | `5/10/15m` (auch `8/12/18/20m`) | Wahr wenn Gegner im Nahbereich. | Gut für `A_GROUND_SLAM` oder `A_RETREAT`. |
 | `C_NO_ENEMY` | 1 | Scrap `100` | `10/20m` | Wahr wenn Umgebung feindfrei ist. | Optimal für sicheres `A_HEAL` oder `A_RESUPPLY_ALLY`. |
 | `C_AMMO_LOW` | 1 | `[P1]` | `25/50%` | Wahr bei knapper Munition. | Löst `F_REQUEST(Ammo)` oder `F_REQUEST_SUPPLY` aus. |
 | `C_AMMO_EMPTY` | 0 | `[P1]` | `0` Schuss | Wahr bei komplett leerer Munition. | Kostenlos — sollte in jedem Bot auf Prio 5 liegen. |
@@ -92,14 +94,16 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
   - `engi`: `S_ALLY + C_SHIELD_ACTIVE + A_HEAL` -> `+10% Repair-Speed`
   - `hunter`: `S_COVER + C_IN_COVER + A_PEEK` -> `+10% Reload`
   - `mole_sapper`: `A_BURROW + A_PLANT_C4` -> `Tunnel-Range 18m -> 26m`
-- `ENV_REFLEX_MODES` (`0` Pkt): `AUTO_TACTICAL` (Default) | `AGGRESSIVE_LIGHTS` | `STEALTH_DARK`.
+- `ENV_REFLEX_MODES` (`0` Pkt, oben rechts im Chip-Editor): `AUTO_TACTICAL` (Default: `Scout`/`Ghost` Licht aus nachts, Panzer an; bei Sturm/Nebel auf Sichtweite vorrücken) | `AGGRESSIVE_LIGHTS` (immer an) | `STEALTH_DARK` (nachts immer aus).
 
-## 3. `DEFAULT_CHIP_CONFIGS` — ALLE 17 CHASSIS (`[IMPLEMENTED v1.5]`, `getDefaultChipStack(chassisId)`)
+## 3. `DEFAULT_CHIP_CONFIGS` — ALLE 17 CHASSIS (EXAKTER LIVE-SYNC `src/config/chipsConfig.js` @ `b4391ac`)
+*Hinweis:* Verifiziert direkt gegen `src/config/chipsConfig.js:138-258` (`[IMPLEMENTED v1.7-P4/b4391ac]`).
+
 | Chassis | Prio 5 | Prio 4 | Prio 3 | Prio 2 | Prio 1 |
 |---|---|---|---|---|---|
 | `scout` | `C_HP_BELOW(30%) -> A_RETREAT` | `S_RADAR + C_ENEMY_NEAR(15m) -> F_MARK` | `C_NO_LOS & C_ENEMY_NEAR(15m) -> A_FLANK` | `S_SOUND + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
 | `hunter` | `C_HP_BELOW(30%) -> A_RETREAT` | `S_COVER + C_UNDER_FIRE -> A_PEEK` | `S_OPTIMAL_RANGE + C_HAS_LOS -> A_FIRE` | `S_COVER + C_NO_LOS -> A_MOVE` | `S_OBJECTIVE -> A_MOVE` |
-| `aegis` | `C_HP_BELOW(25%) -> A_RETREAT` | `C_UNDER_FIRE -> A_SHIELD` | `C_ENEMY_NEAR(12m) -> A_TAUNT` | `S_COVER + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
+| `aegis` | `C_HP_BELOW(25%) -> A_RETREAT` | `C_UNDER_FIRE -> A_SHIELD` | `C_ENEMY_NEAR(12m) -> A_TAUNT` | **`S_THREAT` + `C_HAS_LOS -> A_FIRE`** | `S_OBJECTIVE -> A_MOVE` |
 | `mule` | `C_HP_BELOW(35%) -> A_RETREAT` | `S_ALLY + C_NO_ENEMY -> A_RESUPPLY_ALLY` | `S_OBJECTIVE + C_ALLY_DOWN -> A_RECOVER_CORE` | `S_ALLY + C_AMMO_LOW -> F_REQUEST` | `S_OBJECTIVE -> A_MOVE` |
 | `mortar` | `C_ENEMY_NEAR(10m) -> A_RETREAT` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_TARGET_MARKED -> A_FIRE` | `S_OBJECTIVE + C_NO_LOS -> A_FIRE` | `S_OPTIMAL_RANGE -> A_MOVE` |
 | `mine_dog` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(8m) -> A_RETREAT` | `S_CHOKEPOINT + C_NO_ENEMY -> A_PLACE_MINE` | `S_SOUND + C_ENEMY_NEAR(20m) -> A_MOVE` | `S_OBJECTIVE -> A_MOVE` |
@@ -108,21 +112,27 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 | `spotter_drone` | `C_HP_BELOW(35%) -> A_RETREAT` | `C_ENEMY_NEAR(12m) -> A_RETREAT` | `S_RADAR + C_HAS_LOS -> F_MARK` | `S_DANGER_ZONE + C_NO_LOS -> A_MOVE` | `S_OBJECTIVE -> A_MOVE` |
 | `interceptor_drone` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(15m) -> A_FIRE` | `S_CROWD_COUNT + C_HAS_LOS -> A_FIRE` | `S_THREAT + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
 | `ghost` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(10m) -> A_RETREAT` | `S_OPTIMAL_RANGE + C_TARGET_MARKED -> A_FIRE` | `S_OPTIMAL_RANGE + C_HAS_LOS -> A_FIRE` | `S_COVER -> A_MOVE` |
-| `awacs_rover` | `C_HP_BELOW(35%) -> A_RETREAT` | `C_ENEMY_NEAR(12m) -> A_RETREAT` | `S_RADAR + C_NO_ENEMY -> F_MARK` | `S_THREAT + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
-| `juggernaut` | `C_HP_BELOW(20%) -> A_OVERLOAD` | `C_HP_BELOW(40%) -> A_RETREAT` | `C_UNDERGROUND_NEAR -> A_GROUND_SLAM` | `S_COVER + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
+| `awacs_rover` | **`C_HP_BELOW(25%) -> A_RETREAT`** | **`S_RADAR -> F_MARK`** *(ohne `C_NO_ENEMY`!)* | **`S_THREAT + C_HAS_LOS -> A_FIRE`** | **`S_ALLY -> A_MOVE`** | `S_OBJECTIVE -> A_MOVE` |
+| `juggernaut` | `C_HP_BELOW(20%) -> A_OVERLOAD` | **`C_UNDERGROUND_NEAR -> A_GROUND_SLAM`** | **`S_THREAT + C_HAS_LOS -> A_FIRE`** | **`C_HP_BELOW(18%) -> A_RETREAT`** | `S_OBJECTIVE -> A_MOVE` |
 | `heavy_mortar_walker` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_ENEMY_NEAR(10m) -> A_RETREAT` | `C_TARGET_MARKED -> A_FIRE` | `S_OBJECTIVE + C_NO_LOS -> A_FIRE` | `S_OPTIMAL_RANGE -> A_MOVE` |
 | `light_apc` | `C_HP_BELOW(30%) -> A_RETREAT` | `C_UNDER_FIRE -> A_SMOKE_COVER` | `S_ALLY + C_ALLY_DOWN -> A_TOW_ALLY` | `C_ENEMY_NEAR(18m) -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
-| `siege_tank` | `C_HP_BELOW(25%) -> A_RETREAT` | `C_UNDERGROUND_NEAR -> A_GROUND_SLAM` | `S_ALLY + C_NO_ENEMY -> A_TOW_ALLY` | `S_OBJECTIVE + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
+| `siege_tank` | `C_HP_BELOW(25%) -> A_RETREAT` | `C_UNDERGROUND_NEAR -> A_GROUND_SLAM` | **`S_ALLY + C_ALLY_DOWN -> A_TOW_ALLY`** *(`b4391ac`!)* | `S_OBJECTIVE + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
 | `mole_sapper` | `C_HP_BELOW(25%) -> A_SAPPER_DETONATE` | `C_HP_BELOW(40%) -> A_RETREAT` | `C_UNDERGROUND_NEAR -> A_BURROW_MINE` | `S_OBJECTIVE + C_NO_LOS -> A_BURROW` | `S_OBJECTIVE -> A_PLANT_C4` |
+
+*(Hinweis: Im `juggernaut` hat Prio 5 `C_HP_BELOW(20%) -> A_OVERLOAD` Vorrang vor Prio 2 `C_HP_BELOW(18%) -> A_RETREAT` — ggf. beim Stufe-2/P5-KI-Review prüfen.)*
 
 ## 4. `AI_DOCTRINES`, `CLUSTER_TEMPLATES` & `TRAINING_POWER_MATCH_BAND` (`[IMPLEMENTED v1.6]`)
 - `TRAINING_POWER_MATCH_BAND=[0.92, 1.08]`.
 - `AI_DOCTRINES` (`botManager.js`): `EISENFAUST` (`SPERRFEUER`: `siege_tank`, `juggernaut`, `heavy_mortar_walker`, `aegis`) | `PHANTOM_ZELLE` (`FEUER_ERWIDERN`: `ghost`, `mole_sapper`, `leech`, `hunter`) | `BLITZ_SCHWARM` (`FEUER_FREI`: `scout`, `mine_dog`, `spotter_drone`, `light_apc`).
 - `CLUSTER_TEMPLATES`: `Speerspitze` (`rot=0,hdg=0,FEUER_FREI,front`) | `Geist-Flanke` (`rot=90,hdg=45,FEUER_ERWIDERN,flank`) | `Feuerschutz` (`rot=0,hdg=0,SPERRFEUER,back`) | `Pendel-Logistik` (`rot=180,hdg=0,FEUER_ERWIDERN,pendulumMode=true,back`).
 
-## 5. GEPLANTE KI-PARAMETER (`[PLANNED P3/P5]`, `[DEFERRED P6]`)
-- `[PLANNED P3]` **`MORTAR_RANGE_BAND` (#12)**: `[minRange + 2.0m, maxRange - 3.0m]` (bei `< minRange` Rückzug/Seitenschritt sofern begehbar, sonst Sekundärwaffe/Feuer halten).
-- `[PLANNED P3]` **`STUCK_DEADLOCK` (#7)**: `stuckNetProgressMin=0.15m / 0.5s` (gemessen *nach* Separation!).
-- `[PLANNED P5]` **`RANGE_KEEPING_BASE` (`G1/G2`)**: Ring `[minRange + margin, maxRange - margin]` mit **`±1.5m` Hysterese-Totband**; Nahkampf (`CLUB`, `FLAMETHROWER`) ausgenommen; `S_OPTIMAL_RANGE` bleibt **strikt** auf `optimalRange`.
-- `[PLANNED P5]` **`K4` Search & Secure**: Automatische Wrack-/Loot-/Minensicherung nur wenn `C_NO_ENEMY` wahr.
-- `[DEFERRED P6]` **`SPATIAL_HASH_CELL_M=4.0`**: 4x4m Raster für `>300` Einheiten.
+## 5. UMUGESETZTE & GEPLANTE KI-PARAMETER (`[IMPLEMENTED v1.7-P3]`, `[PLANNED P5]`, `[DEFERRED P6]`)
+- **`[IMPLEMENTED v1.7-P3]` `MORTAR_RANGE_BAND` (#12)**: `[minRange + 2.0m, maxRange - 3.0m]` (bei `< minRange` Rückzug/Seitenschritt sofern begehbar, sonst Sekundärwaffe/Feuer halten).
+- **`[IMPLEMENTED v1.7-P3]` `STUCK_DEADLOCK` (#7)**: `stuckNetProgressMin=0.15m / 0.5s` (gemessen *nach* Separation!).
+- **`[PLANNED P5]` `RANGE_KEEPING_BASE` (`G1/G2`, `Kritik #18`)**: Ring `[minRange + margin, maxRange - margin]` mit **`±1.5m` Hysterese-Totband**; Chips überschreiben Basis-Reichweite **nur mit `rangeOverride: true`**; Nahkampf (`CLUB`, `FLAMETHROWER`) ausgenommen; **`S_OPTIMAL_RANGE` bleibt strikt auf `optimalRange` (`R2`)**.
+- **`[PLANNED P5]` `K4` Search & Secure (`Kritik #18`)**: Automatische Wrack-/Loot-/Minensicherung nur wenn `C_NO_ENEMY` wahr.
+- **`[DEFERRED P6]` `F1` Geplante Zusatz-Chips (`A_DUCK` / `C_DUCKING`)**:
+  - `A_DUCK` (Aktion): Sniper/Infanterie duckt sich hinter Deckung (kleinere Trefferfläche, schwerer treffbar).
+  - `C_DUCKING` (Bedingung): Wahr, wenn die Einheit aktuell geduckt ist.
+  - *Hinweis Zählung:* Kernkatalog ist aktuell verbindlich `62` Chips; bei Umsetzung von `F1` wächst der Katalog explizit auf `64` Chips (`+1A/+1C`).
+- **`[DEFERRED P6]` `SPATIAL_HASH_CELL_M=4.0` (`Kritik #8`)**: `4x4m` Raster für `>300` Einheiten.

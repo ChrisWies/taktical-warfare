@@ -1,83 +1,155 @@
-# 02_SPEC_ARENA_WORLD_RENDERER.md — 3D-WELT, RENDERER, ATLAS, UMWELT & VFX (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6] · [PLANNED P2..P4] · [DEFERRED P6/P8] · [NON-GOAL]
+# 02_SPEC_ARENA_WORLD_RENDERER.md — 3D-WELT, RENDERER, ATLAS, UMWELT & VFX
+# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4] · [PLANNED P5/P7] · [DEFERRED P6/P8] · [NON-GOAL]
 # OWNS_FILES: src/world/worldRenderer.js, src/world/arenaRegistry.js, src/world/mazeGenerator.js, src/world/textureAtlas.js, src/world/environmentSystem.js, src/gameplay/spawnUtils.js
 # EXPORTS_SOT: TILE, TILE_PROPERTIES, ARENA_THEMES, SEASON_PALETTES, ATLAS_SLOTS, getHexVerticesWorld, computeReachableMask, isSpawnSpotClear, findHomeSpawn
-# INVARIANTS: 16x16 Chunks | Zero Real-Time Shadows in standard | FLOORS=1 | Decals plan auf Oberfläche | Rauch endet mit Trümmern | TILE.WALL=Decal / TILE.CORE_WALL=Ricochet
-# TESTS: tests/arenaGenerator.test.js, tests/propBuilders.test.js, tests/environmentSystem.test.js, tests/tacticalBatchFixes.test.js, tests/visualRadarAudioFixes.test.js
+# INVARIANTS: 16x16 Chunks | Zero Real-Time Shadows in standard | FLOORS=1 | Decals plan auf Oberfläche | Rauch endet mit Trümmern | TILE.WALL=Decal / TILE.CORE_WALL=Ricochet | Testmodus Cap=200x200
+# TESTS: tests/arenaGenerator.test.js, tests/propBuilders.test.js, tests/environmentSystem.test.js, tests/tacticalBatchFixes.test.js, tests/visualRadarAudioFixes.test.js, tests/phase4RegressionFixes.test.js
 
-*Numeric refs -> `01A` / `01C` | Bot-Blueprints & Comic-Outlines -> `07_SPEC_VISUAL_ART_DIRECTION.md`.*
+*Numeric refs -> `01A` / `01C` | Bot-Blueprints, Comic-Outlines & `v1.5`-Referenztheme -> `07_SPEC_VISUAL_ART_DIRECTION.md`.*
 
 ## 1. THREE.JS RENDERER & GRAFIK-FEINTUNING (`[IMPLEMENTED v1.6]`)
-- WebGL2, `antialias` (aus in `performance`), `pixelRatio <= preset.maxPixelRatio`, sRGB, ACESFilmicToneMapping (`high`/`ultra`).
-- Presets (`01C` §4.1): `performance`/`low` | `standard` *(iGPU-Default: `MeshLambertMaterial`, `128px`, `shadows=false`, `cullDist=70m`)* | `high` (`MeshStandardMaterial`, `256px`, `4x` Aniso, `75m`) | `ultra` (`512px`, `PCFSoftShadowMap`, Bloom, `95m`).
+- **Renderer**: WebGL2, `antialias` (aus in `performance`), `pixelRatio <= preset.maxPixelRatio`, sRGB ColorSpace, ACESFilmicToneMapping (optional `high`/`ultra`).
+- **Presets (`01C` §4.1)**: `performance` (Alias `low`) | `standard` *(iGPU-Default: `MeshLambertMaterial`, `128px`, `shadows=false`, `cullDist=70m`)* | `high` (`MeshStandardMaterial` PBR, `256px`, Anisotropy `4x`, gepoolte dyn. Lights, `75m`) | `ultra` (`512px`, `PCFSoftShadowMap`, subtiler Bloom, `95m`).
+- **Live Fine-Tuning (Settings Tab 1)**: `particleDensity` (`0.5|1.0`) | `shadows` (`Aus|Weich`) | `bloom` (`An|Aus`) | `cullDist` (`60m..95m`) | `screenShakeScale` (`0.0..1.0`) | `colorblind` (`STANDARD|DEUTERANOPIA|PROTANOPIA|TRITANOPIA` live auf Atlas, Visiere, `DOME_SHIELD`, Team-Emissives).
 - **12:00-Uhr-Mittagslicht (`SKY_RIG_PRESETS.DAY` in `environmentSystem.js`)**: `sky=0x9ec9f2`, `ground=0x5c6e84`, `sun=0xfff8eb`, `sunInt=1.75`, `hemiInt=1.15`, `fog=0x8ca6c2`, `fogDens=0.005` (`MORNING/EVENING/NIGHT` + `WEATHER_FOG_OVERRIDES`: `DENSE_FOG=0.055`, `SANDSTORM=0.048`, `BLIZZARD=0.045`, `ION_STORM=0.032`, `RAIN_HEAVY=0.026`, `RAIN_LIGHT=0.018`).
 
-## 2. GEOMETRY BATCHING & 1-DRAW-CALL POOLS (`worldRenderer.js`, `[IMPLEMENTED v1.6]`)
-- **`16x16` Chunked `InstancedMesh`**: Boden, `WALL`, `LOW_WALL` (inkl. `tw_barricade_outline_hull` in `chunk.outlineMeshes`), `HIGH_WALL`, `BREACH_WALL`, `EMBRASURE`, `SILL`, `WINDOW`, `CEILING` (ausgeblendet in Top-Down `T` / Drohne).
-- **Pool-Kapazitäten (IST v1.6)**:
+## 2. GEOMETRY BATCHING & 1-DRAW-CALL POOLS (`worldRenderer.js`, `[IMPLEMENTED v1.6/P2/P4]`)
+- **`16x16` Chunked `InstancedMesh`**: Boden, `WALL`, `LOW_WALL` (inkl. `tw_barricade_outline_hull` in `chunk.outlineMeshes`), `HIGH_WALL`, `BREACH_WALL`, `EMBRASURE`, `SILL`, `WINDOW`-Rahmen/Glas, `CEILING` (Top-Down `T` / Drohne blendet `CEILING` aus). Chunks außerhalb `cullDist` + Frustum -> `visible=false` (kritisch für `200x200` XXL).
+- **Pool-Semantik (Zero-Loss):**
+  - `entitySolidPool`: `InstancedMesh`-Pools pro Chassis-Baugruppe (Rumpf, Turm, Räder/Beine, Bohrkopf) & Wracks.
+  - `entityGlowPool`: Flackernde Bunker-Lampen (`<=1 Hz` `[IMPLEMENTED v1.7-P4]`), Scheinwerfer-Kegel (Nacht, ohne Echtzeit-Schatten in `standard`), `FLARE`-Glühkugeln, `DOME_SHIELD` (`SphereGeometry(4.0, 24, 16)` + Hex-Muster), EMP-Bodenwellen-Ring (`GROUND_SURGE`), `REPLAY_LASER_PING`-Strahl.
+  - **1-Draw-Call Wall-Decal-Atlas**: Einschusslöcher, Ruß, Treffer-Marken (`+1` Draw Call).
+  - **1-Draw-Call Debris/Shatter-Pool**: `WINDOW` Glass-Shatter (`18–26` Shards); kleine Wracks (`4–6` Teile, `1.5s` Fall, sinkt nach `8.0s`).
+  - **1-Draw-Call Partikel-Pool**: Regen, Schnee, Laub (`AUTUMN`), Sandsturm-Staub, `MOLE_SAPPER` Erdbrocken- & Staubspur, Rauchwolken (`SMOKE`/`THERMAL_VENT`/Wrackbrand), Funken (`<30% HP`). Im `performance`-Preset stark reduziert/deaktiviert.
+  - *Pool-Regel (`R3`):* Zielring-/Tracer-Pools wiederverwenden (kein neuer Pool in `standard`).
+- **Pool-Kapazitäten (IST v1.6/v1.7)**:
   `MAX_BOT_INSTANCES=256` | `MAX_BLOB_SHADOW_INSTANCES=150` | `MAX_DROP_INSTANCES=128` | `MAX_WRECK_INSTANCES=128` | `MAX_DECAL_INSTANCES=256` | `MAX_DEBRIS_INSTANCES=384` | `MAX_TRACER_INSTANCES=64` | `MAX_MUZZLE_INSTANCES=32` | `MAX_EXPLOSION_FLASHES=24` | `MAX_SMOKE_INSTANCES=512` | `MAX_MORTAR_ARC_POINTS=32` | `MAX_BEACON_INSTANCES=32` | `MAX_DOME_INSTANCES=12` | `MAX_ENV_PARTICLES=180`.
-- **Neue v1.5/v1.6 VFX-Pools**:
-  - `glowPool.muzzleFlashes`: `OctahedronGeometry`, `MeshBasicMaterial`, `0.05s` an Laufmündung (`getBotMuzzleOrigin`).
+- **v1.5/v1.6/P4 VFX-Pools**:
+  - `glowPool.muzzleFlashes`: `OctahedronGeometry`, `MeshBasicMaterial`, `MUZZLE_FLASH_CONFIG` (`<=0.08s`, `[IMPLEMENTED v1.7-P4]`) an Laufmündung (`getBotMuzzleOrigin`).
   - `glowPool.explosionFlashes` + `pendingExplosions`: **Zweistufige schwere Explosion** (`HEAVY_EXPLOSION_CHASSIS`: `t=0.0s` Funkenblitz + `t=0.25s` Hauptfeuerball + `24` Trümmer + `12` Glut + `wreckSmokeEmitters`).
   - `solidPool.smoke`: Auftrieb, Winddrift, Skalierung & Alpha->0 (`smokeAlphaAttr`).
   - `glowPool.teamMarkers`: Dünne 3D-Team-HP-Balken über sichtbaren Einheiten (`camera`-Billboard).
-  - `mortarArcLine` (`MAX_MORTAR_ARC_POINTS=32`): 3D-Zielparabel + Boden-Aufprallring bei aktivem Mörser / fliegenden `activeProjectiles`.
+  - `mortarArcLine` (`MAX_MORTAR_ARC_POINTS=32`): 3D-Zielparabel + Boden-Aufprallring bei aktivem Mörser / fliegenden drehenden 3D-Granaten (`[IMPLEMENTED v1.7-P4]`, Rauchspur).
   - **Flammenwerfer-Kegel** (`spawnFlamethrowerCone`), EMP-Kettenblitze (`spawnEmpChainArc`), `WeatherParticlePool` (Regen/Schnee/Laub/Sand/Ionen), `GroundSurgeRing`, `FlareOrb`, `HeadlightCone`, `TowCable`.
-- **Clean `dispose()`**: Alle Geometrien, Materialien, `CanvasTexture`s, Instanced-Buffer & RenderTargets freigeben.
+- **Kampffeld-Atmosphäre (`[DEFERRED P8]`, `D1–D4`)**: `D1` Zusatz-Decals (Ketten-Spuren, Öl, Blatt-/Schneeverwehung; max `200`, älteste überschreiben) | `D2` Notlicht (rot), Warnleuchten bei Events (`<=1 Hz`) | `D3` Warnschilder, Bodenmarkierungen, Sektor-Nummern, Gefahrenstreifen | `D4` Dampf, Funken, Staub in Lichtkegeln.
+- **Clean `dispose()`**: Bei Arena-/Szenen-Wechsel alle Geometrien, Materialien, `CanvasTexture`s, Instanced-Buffer & RenderTargets explizit freigeben.
 
-## 3. PROCEDURAL `textureAtlas.js` (`128–512px`, `[IMPLEMENTED v1.6]`)
-- `4x4` Grid (`16` `ATLAS_SLOTS`); `ARENA_THEMES` (Live-Umschalter in Settings Tab 1):
-  - **`ARMY_BLUE`** *(Default über `SEASON_PALETTES.INDUSTRIAL`)*: `floor=#4B5F78`, `wall=#5C7390`, `lowWall=#6B83A1`, `fog=#6D85A3`
-  - **`TACTICAL_SLATE`**: `floor=#647082`, `wall=#788292`, `lowWall=#788292`, `fog=#94A3B8`
-  - **`DESERT_SAND`**: `floor=#9E8262`, `wall=#7D6448`, `lowWall=#8E7355`, `fog=#B59B7A`
-  - **`ARCTIC_ICE`**: `floor=#8CA3B5`, `wall=#627B91`, `lowWall=#7690A6`, `fog=#A6BED1`
-- Prozedurale Spezialtexturen: `ARMOR_DETAIL_TEX` (`#EEF2F6` neutral für saubere Team-Multiplikation), `BULLET_HOLE_TEX` (`alphaTest: 0.02`, 8 Risse, Schmauchhof), `BLOB_SHADOW_TEX`, `BREACH_WALL_TEX`, `CAMO_TINTS` (`6`), `BATTLE_SCARS`, `SQUAD_EMBLEM`, `DYNAMIC_SCORCH_DECALS` (`stampExplosionScorch`).
+## 3. PROCEDURAL `textureAtlas.js` (`128px–512px` `<canvas>`, `[IMPLEMENTED v1.6]`)
+- **Kachelbare Tile-Texturen (`4x4` Grid, `16` `ATLAS_SLOTS`)**: Beton/Stahl, `LOW_WALL`, `HIGH_WALL`, `BREACH_WALL` (Riss-Overlay), `BUSH`, `MUD`, `ICE`, `EMBRASURE`, `CRATE`, `EXTRACTION`, `START_ZONE`, `HEX`-Schildmuster. Im `high`/`ultra` zusätzlich prozedurale Normal-/Roughness-Maps.
+- **Wählbare `ARENA_THEMES` (Live-Umschalter Settings Tab 1)**:
+  - **`ARMY_BLUE`** *(Live-Default über `SEASON_PALETTES.INDUSTRIAL`)*: `floor=#4B5F78`, `wall=#5C7390`, `lowWall=#6B83A1`, `fog=#6D85A3`.
+  - **`TACTICAL_SLATE`**: `floor=#647082`, `wall=#788292`, `lowWall=#788292`, `fog=#94A3B8`.
+  - **`DESERT_SAND`**: `floor=#9E8262`, `wall=#7D6448`, `lowWall=#8E7355`, `fog=#B59B7A`.
+  - **`ARCTIC_ICE`**: `floor=#8CA3B5`, `wall=#627B91`, `lowWall=#7690A6`, `fog=#A6BED1`.
+  - *Hinweis `07 v1.5`-Referenz:* `INDUSTRIAL` Taktik-Schiefer (`#8C96A6`) als `OPTION_A_V1_5_REFERENCE` in `07` §2.3 archiviert.
+- **Saison-Paletten (`SEASONS_CONFIG`)**: Beim Arena-Load (0 Laufzeit-Overhead): `SUMMER` (trocken Beton/Sand) | `AUTUMN` (rostrot/ocker `BUSH`) | `WINTER` (Schnee + `25%` offene Fläche als `TILE.ICE`) | `INDUSTRIAL` (Standard).
+- **Tarn-Lackierungen (`CAMO_SKINS_CATALOG`)**: `DESERT_CAMO`, `ARCTIC_WHITE`, `NIGHT_CARBON`, `GOLD_ACE`, `OBSIDIAN_COMMAND`, `BASTION_CAMO` — prozedural gemischt auf Unit-UV-Kacheln.
+- **Veteranen-Sterne & Kampfspuren (`BATTLE_SCARS`)**: Rang 0 (sauber) | Rang 1 (`1` Leucht-Stern, leichter Ruß/Kratzer) | Rang 2 (`2` Sterne, gold-glühende Visier-Umrandung, Kerben) | Rang 3 (`3` Sterne, Veteranen-Streifen auf Turm/Schulter).
+- **Prozedurales `SQUAD_EMBLEM` (`12` Formen x `8` Symbole + `2` Farben)**: Auf Panzer-Türme, Schulterplatten & `2v2v2`-Lobby-Banner gebacken.
+- **`DYNAMIC_SCORCH_DECALS` (`stampExplosionScorch`)**: Schwere Mörser-, `C4`-, `AIRSTRIKE`- & `AMMO_RACK_DETONATION`-Explosionen stempeln Brandkrater (auf `TILE.ICE`/`WINTER`: dunkle Schmelzwasser-Flecken) direkt auf den Boden-Atlas (persistiert bis Match-Ende & im Team-Replay-Kino).
+- **Spezialtexturen**: `ARMOR_DETAIL_TEX` (`#EEF2F6` neutral für unverfälschte Team-Multiplikation), `BULLET_HOLE_TEX` (`alphaTest: 0.02`, 8 Risse, Schmauchhof), `BLOB_SHADOW_TEX`, `BREACH_WALL_TEX`.
+- **Colorblind-Recolor**: Paletten-Wechsel aktualisiert Emissive-Slots, Schild-Tints & Minimap-Symbole **ohne Neu-Erstellen der Geometrien**.
 
 ## 4. LOW-POLY-EINHEITEN, ANIMATION & `.glb` DROP-IN
-*Vollständige Blueprints (18 Modelle), 2-Bone-IK, Panzerketten, Aim-Lock & Farben Option A -> **`07_SPEC_VISUAL_ART_DIRECTION.md`**.*
+*Vollständige Blueprints (18 Modelle), 2-Bone-IK, Panzerketten, Aim-Lock, `v1.5`-Referenz & Farben Option A -> **`07_SPEC_VISUAL_ART_DIRECTION.md`**.*
 
-## 5. STUFENLOSE 3D-BEWEGUNG & KOLLISION
-- **`[IMPLEMENTED v1.6]`**: Stufenlose 3D-Position `(x,y,z)` auf `2D`-Nav-Raster.
-- **`[PLANNED P3]` #11 Echter Kollisionsradius**: Aktuell schrumpft `possession.js:529` den Wand-Kollisionsradius auf `Math.min(0.26, ...)` -> Panzerketten/Walker-Beine ragen in Wände! Fix: echten `CHASSIS_STATS[id].radius` (+ Ketten-/Fuß-Clearance) mit 8-Punkt-Kreis-Check gegen Wände + sanftes Herausdrücken aus Wandnormalen & BFS-Neuberechnung bei Ecken-Verkeilung.
-- **`[PLANNED P3]` #10 Reale Delta-Bewegung**: `worldRenderer.js` übergibt/berechnet `actualSpeed = Δdist/dt` & `actualTurnVel = Δyaw/dt` -> Beine, Räder & Ketten animieren **ausschließlich** bei echter Bewegung/Drehung (`>0.08 m/s`).
+## 5. STUFENLOSE 3D-BEWEGUNG (`CONTINUOUS_3D_LOCOMOTION`), KOLLISION & `C5`-VERTRAG
+- **`[IMPLEMENTED v1.6]`**: Alle Einheiten bewegen sich völlig stufenlos (`x, y, z` @ 60 FPS) mit Beschleunigung, Bremsen und Drehgeschwindigkeit. Das 2D-Quadrat-/Waben-Grid dient ausschließlich als unsichtbares Navigations- (`2D-BFS`) und Bau-Raster. Substeps bei hoher Geschwindigkeit/Knockback, Perimeter-Clamp.
+- **`[IMPLEMENTED v1.7-P3]` #11 Echter Kollisionsradius**: `0.26m`-Clamp ersetzt durch echten `CHASSIS_STATS[id].radius` (+ Ketten-/Fuß-Clearance) mit 8-Punkt-Kreis-Check gegen Wände + sanftes Herausdrücken aus Wandnormalen & BFS-Neuberechnung bei Ecken-Verkeilung (`getBotCollisionRadius`).
+- **`[IMPLEMENTED v1.7-P3]` #10 Reale Delta-Bewegung**: `worldRenderer.js` / `unitBuilders.js` animieren Beine, Räder & Ketten **ausschließlich** bei echter Bewegung (`actualSpeed = Δdist/dt > 0.08 m/s`) bzw. echter Drehung (`actualTurnVel = Δyaw/dt`).
+- **`[PLANNED P5]` `C5` Simulations-→-Renderer-Vertrag**: Simulation liefert explizite Felder (`aimYaw`, `trackSpeedL/R`, `spinUpProgress`, `actualSpeed`, `actualTurnVel`); Renderer **liest nur** (keine eigene Bewegungs-/Ziel-Berechnung im Render-Loop).
 
-## 6. COMPLETE TILE, HAZARD & NEUTRAL OBJECT MATRIX (`[IMPLEMENTED v1.6]`)
-| Tile | LOS | Projektil | Begehbar | Mechanik / Konter |
-|---|---|---|---|---|
-| `TILE.WALL` | blockt | blockt | nein | **Unzerstörbar (`Infinity`)**, Perimeter/Blöcke — **`[IMPLEMENTED v1.7-P2]` #15: Einschussloch, kein Standard-Ricochet!** |
-| `TILE.CORE_WALL` | blockt | blockt | nein | Unzerstörbar, blockt `A_BURROW` — **`[IMPLEMENTED v1.7-P2]` #15: Reflektierende Panzerwand (1x Ricochet, `skipDecal:true`)!** |
-| `TILE.FLOOR` / `CEILING` | frei / — | frei / Decke | ja / — | `CEILING` ausgeblendet in Top-Down `T` / Drohne; nimmt Decken-Decals an |
-| `TILE.SILL` / `WINDOW` | blockt / blockt | frei / blockt | nein | `WINDOW` 1. Treffer -> `18–26` Glasscherben -> `SILL` |
-| `TILE.CRATE` | blockt | blockt | nein | `CLUB`-zerbrechbar -> `CRATE_LOOT_CONFIG` |
-| `TILE.LOW_WALL` | frei | blockt | nein* | Überrennbar (`juggernaut`/`siege_tank`); zerstörbar (`SHOTGUN`/`MORTAR`/`ROCKET`/`TANK_CANNON`/`OVERLOAD`/`AIRSTRIKE`) |
-| `TILE.HIGH_WALL` | blockt | blockt | nein | Konter: `MORTAR`/Granate/`ROCKET`/Umweg/`MOLE_SAPPER` |
-| `TILE.BREACH_WALL` | blockt | blockt | nein | Nur `C4`/`ROCKET`/`TANK_CANNON`/`OVERLOAD`/`EARTHQUAKE` -> `3m` Bresche + Staub |
-| `TILE.JAMMER` | frei | frei | nein | `120 HP`, `10m` Drohnen-Block (max `2`/Sektor) |
-| `TILE.MUD` / `ICE` / `BUSH` | frei | frei | ja | `MUD=0.65x` (EMP-Leiter); `ICE` rutschig; `BUSH` Concealment |
-| `TILE.EMBRASURE` / `SWITCH` / `GATE` / `INVULNERABLE_GATE` | einseitig / — / zu / blockt | einseitig / — / zu / blockt | nein / — / zu=nein / nein | Scharte / Taktik-Schott / Missions-Tor (nur untergrabbar) |
-| `TILE.START_ZONE` / `EXTRACTION` / `COLUMN_SPAWN` / `PEDESTAL` / `RESUPPLY` | frei | frei | ja / ja / nein / nein / nein | Aufstellung, Ziel, zerstörbare Säule, Interaktion, Nachschub |
-- Hazards: `MINE_PROX`, `MINE_C4`, `MINE_ACID`, `MINE_GLUE`, `MINE_SMOKE`, `ROLLING_MINE`, `ACID_PUDDLE`, `ALARM`, `CHARGE_PAD`, `TIMING_LASER`, `FLICKER_FOG`, `ACID_FLASK`, `GLUE_TRAP`, `SMOKE`.
-- Neutrale: `AUTO_TURRET`, `ROGUE_TANK`, `EMP_PYLON`, `FORWARD_RELAY`, `NEUTRAL_HARDPOINTS`.
+## 6. COMPLETE TILE, HAZARD & NEUTRAL OBJECT MATRIX
+### 6.1 Tiles (alle 17 `TILE.*` + `FLOOR`/`CEILING`/`PEDESTAL` + Sonder-Blocker, Zero-Loss)
+| Tile | LOS | Projektil | Begehbar | Mechanik / Konter | Phase |
+|---|---|---|---|---|---|
+| `TILE.WALL` | blockt | blockt | nein | **Unzerstörbar (`Infinity`)**, Perimeter/Blöcke — **`[IMPLEMENTED v1.7-P2]` #15: Einschussloch, kein Standard-Ricochet!** | P0 / P2 |
+| `TILE.CORE_WALL` | blockt | blockt | nein | Unzerstörbar, blockt `A_BURROW` — **`[IMPLEMENTED v1.7-P2]` #15: Reflektierende Panzerwand (1x Ricochet, `skipDecal:true`)!** | P2 |
+| `TILE.FLOOR` | frei | frei | ja | Standard-Boden (`SUMMER`/`AUTUMN`/`WINTER`/`INDUSTRIAL`) | P0 |
+| `TILE.CEILING` | — | Decke | — | Ausgeblendet in Top-Down (`T`) / Drohne; nimmt Decken-Decals an. *`F8` Decken-HP/Loch = `[NON-GOAL]`* | P0 |
+| `TILE.SILL` | blockt | frei | nein | Unzerstörbar; entsteht als halbe Höhe nach `WINDOW`-Bruch | P0 |
+| `TILE.WINDOW` | blockt | blockt | nein | 1. Treffer -> Glas zerbricht (`18–26` Shards) -> halbe `SILL`; Bots sehen durch | P0 |
+| `TILE.CRATE` | blockt | blockt | nein | `CLUB`-zerbrechbar; physischer Loot-Drop (`CRATE_LOOT_CONFIG`) | P0 |
+| `TILE.LOW_WALL` (~1m) | frei | blockt | nein* | *Überrennbar durch `juggernaut`/`siege_tank` (-> `FLOOR`); Konter: Peek/`SHOTGUN`/`MORTAR`/`ROCKET`/`OVERLOAD`/`AIRSTRIKE` *(HP-Stufen in `[DEFERRED P6]` `F2`)* | P0 |
+| `TILE.START_ZONE` | frei | frei | ja | Aufstellungszone (`25–30%` Hälfte) | P0 |
+| `TILE.EXTRACTION` | frei | frei | ja | Zielpunkt am Gegenrand | P0 |
+| `TILE.COLUMN_SPAWN` | frei | frei | nein | Zerstörbar -> wird zu `TILE.RESUPPLY`-Punkt | P0 |
+| `TILE.RESUPPLY` | frei | frei | ja | Nachschub-Punkt (Munition/HP) | P0 |
+| `TILE.PEDESTAL` | frei | frei | nein | Interaktion via `A_INTERACT` (`2s`) / `[E]` (`<2.5m`) | P0 |
+| `TILE.BREACH_WALL` | blockt | blockt | nein | Sollbruchstelle: unempfindlich gg. Handwaffen (`c4Only`); sprengbar durch `C4`/`ROCKET`/`TANK_CANNON`/`OVERLOAD`/`EARTHQUAKE` -> `3m` Bresche + `2s` Staub (`SMOKE`) | P2 |
+| `TILE.JAMMER` | frei | frei | nein | `120 HP`; blockt Drohnen-Sensorik in `10m` (max `2`/Sektor); Konter: `AWACS` Sweep / Zerstören | P2 |
+| `TILE.MUD` | frei | frei | ja (`0.5–0.65x`) | Option / Starkregen / `SINKHOLE_MUD`; EMP-Kettenblitz-Leiter | P2 |
+| `TILE.ICE` | frei | frei | ja (rutschig) | Option / `WINTER` (`25%`) / `BLIZZARD`; Schmelzwasser-Decals | P2 |
+| `TILE.HIGH_WALL` (2–3m) | blockt | blockt | nein | Konter: `MORTAR`/Granate/`ROCKET`/Umweg/`MOLE_SAPPER` *(HP-Stufen in `[DEFERRED P6]` `F2`)* | P4 |
+| `TILE.BUSH` | frei (Tarnung) | frei | ja (langsam) | Concealment; Konter: Flanke/`FLAMETHROWER`/`S_SOUND`/Granate | P4 |
+| `TILE.EMBRASURE` | einseitig | einseitig | nein | Schießscharte; Konter: Flanke/Ricochet/`ROCKET` | P4 |
+| `TILE.SWITCH` / `TILE.GATE` | `GATE` blockt (zu) | `GATE` blockt (zu) | `GATE` zu=nein | Taktisches Schott per `A_INTERACT`; Anker-Freigabe gilt für gekoppelte Cluster | P4 |
+| *Sonder:* `INVULNERABLE_GATE` | blockt | blockt | nein | Missions-Tor (`BUNKER_BREACH`), nur untergrabbar | P4 |
+| *Sonder:* **`TILE.WATER` / Säure-Graben** | frei | frei | nein | **Blockiert `MOLE_SAPPER` `A_BURROW` unterirdisch** *(zusammen mit `TILE.CORE_WALL`)* | P2 |
 
-## 7. `Voxel-DDA`, DECAL-FIX, RAUCH, EXPLOSIONEN & `CORE_WALL`
-- **`[IMPLEMENTED v1.6]`**: Prefilter + `Voxel-DDA` + `DOME_SHIELD` Kugel-Schnitt + `Aegis` `110°` + Wall-Decal-Kantenclamp + Decken-Decals (`TILE.CEILING`) + `LASER` `3x Ricochet` (`selfHitOnBounce:true`).
-- **`[IMPLEMENTED v1.7-P2]` #6 Boden-Decals plan waagerecht**:
-  - Signatur-Bug in `worldRenderer.js:2294,2306` fixen (`spawnDecal({ x, y, z, nx:0, ny:1, nz:0, ... })` als **1 Objekt** statt 3 Argumenten).
-  - Boden-Treffer in `weapons.js` / `clampWallDecal` mit `(nx=0, ny=1, nz=0)` plan auf `y=0.018` ausrichten (`PlaneGeometry` flach via `nx/ny/nz`-Quaternion + Roll um Welt-Y, Boden-Tile-Clamp).
-- **`[IMPLEMENTED v1.7-P2]` #9 Rauchwolken enden mit Trümmern**: `wreckSmokeEmitters.remainingSec` hart an `sinkAfterSec - 2.0s` koppeln (keine `22.5s` Geister-Rauchfahnen nach Verschwinden der Wracks/Trümmer!); Scorch-Zonen-Rauch (`L2316`) zeitlich deckeln.
-- **`[IMPLEMENTED v1.7-P2]` #14 Explosionen & Rauch nach Bot-Größe**: Stufenlose Skalierung über `sizeFactor = Math.pow(radius / 0.55, 1.35)` (`radius` aus `CHASSIS_STATS`) für Feuerball, Schockwelle, Trümmer & Rauch (Drohne/Scout klein -> Hunter/Aegis mittel -> APC/Walker/Siege-Tank groß).
-- **`[IMPLEMENTED v1.7-P2]` #15 Wand-Einschusslöcher vs. reflektierende Wände**: `weapons.js:919-924` umbauen — Standard-Munition schlägt in **`TILE.WALL`**, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke normal mit Einschussloch ein (`bounces=0` für Standard-Ammo auf Normalwänden); **1x ballistischer Abpraller + Funken + `skipDecal:true` nur an `TILE.CORE_WALL` / `reflectsBallistic:true`** (`LASER` behält 3x Ricochet).
-- **`[DEFERRED P6]` Zerstörbare Deckung (`F2–F7`, ohne `F8`)**: `COVER_HP_CONFIG` (`WALL=Infinity`, `LOW_WALL=100`, `HIGH_WALL=300`, `BREACH_WALL=c4Only`, `CRATE=40`), Debris bei `70/40/10%`, Bruchkanten-Decal aus Atlas (kein Mesh-Swap), Einsturz ab `3/4` beschädigten Wänden (`80 DMG`, `6m`), atomare **`arenaGridMutation(gx, gz, newTile)`** (`mapRevision++` + `flatGrid` + `sectorGraph` + Worker-Sync + Chunk-Update).
+### 6.2 Hazards (`items.js` / `worldRenderer.js`, `[IMPLEMENTED v1.6]`)
+`MINE_PROX` | `MINE_C4` | `MINE_ACID` | `MINE_GLUE` | `MINE_SMOKE` | `ROLLING_MINE` | `ACID_PUDDLE` | `ALARM` | `CHARGE_PAD` *(taut auch `BLIZZARD`-Eis auf)* | `TIMING_LASER` | `FLICKER_FOG` *(Option)* | `ACID_FLASK` | `GLUE_TRAP` | `SMOKE` (`6m`, `5s`, `windVec`-Drift).
 
-## 8. ARENA-QUELLEN, HEX, GROSS-ARENEN & `spawnUtils.js` (`[IMPLEMENTED v1.6]`)
-- **Kuratierte Maps**: `bunker_courtyard` (`40x40`, **4-Tile-Bunkertüren**, **6-eckig `shape:'hex'`**), `hex_fortress`, `semi_default`, `firing_range` (`30x30`), `bootcamp_01..10`.
-- **Generator (`mazeGenerator.js`)**: `semi`, `open`, `rooms`, `hex` (`getHexVerticesWorld`, `hexVoidMask`); bis **`400x400`** im Testmodus (`width >= 90`: bis `72` Blöcke, `260` `LOW_WALL`, `24` Säulen, `48` Kisten, `4` Pedestals; `width < 90` bleibt exakt `3..5` Blöcke / `10..15` Cover für `arenaGenerator.test.js`); automatischer **Sackgassen-Pass**; 3–4 Tiles breite Portale.
-- **`[IMPLEMENTED v1.7-P2]` #1 Hex im Testmodus**: Default-Layout im Testmodus (`modeManager.js:557` **und** `ui.js:2234`) von `'semi'`/`'semi_default'` auf **`'hex'`/`'hex_fortress'`** umstellen.
+### 6.3 Neutrale Objekte, Hardpoints & Missions-Ziele (Zero-Loss aus Upload `02`)
+- **Neutrale Objekte**: `AUTO_TURRET` (`180 HP`, `BURST`/`MG`, 360°, hackbar) | `ROGUE_TANK` (Patrouillen-Loop, unhackbar, Bonus-Scrap) | `EMP_PYLON` (`20s` CD, `10m` EMP, hackbar) | **`NEUTRAL_SPAWN`** (Archetyp-Pool + Power-Budget + Trigger) | `FORWARD_RELAY` (Mittel-Relais, `3.0s` Capture, Depot auf XXL).
+- **`NEUTRAL_HARDPOINTS` (`2–4` Bunker auf `160–200` XXL, `4.0s` Capture, Ego-bemannbar)**: **Sensor-Turm** | **Schwere Mörser-Batterie** | **Schild-Generator**.
+- **Missions-Ziele**: `VIP_CELL` | `SHIELD_GENERATOR_NODE` (`250 HP` / `3s` Sprengsatz) | `CONVOY_WAYPOINTS` | `TRIANGULATION_RELAYS` (`Alpha`/`Beta`/`Gamma`) | `DATA_MODULE` (Blackbox-Drop) | `ENERGY_NODES` (3x `DEFUSE_PROTOCOL`).
+
+## 7. `Voxel-DDA` LOS, BALLISTIK, SCHILD-SCHNITT & `F2–F7` DECKUNG
+- **`[IMPLEMENTED v1.6]`**:
+  - **Vorfilter**: Distanz- + Sichtkegel-Check vor jedem DDA-Check (`>85%` Ersparnis).
+  - **Abbruch**: Erster LOS-/Projektil-Blocker beendet Strahl (Durchgang durch `BUSH`, `SILL` für Projektile, `EMBRASURE` einseitig).
+  - **`WINDOW`-Shatter**: 1. Treffer sprengt Glas (`18–26` Shards), halbe `SILL` bleibt bestehen.
+  - **`DOME_SHIELD` Kugel-Schnitt**: Rein mathematischer Strahl-Kugel-Schnitt (`distanceToCenter <= 4.0m`), **0 Mesh-Raycasts**. Blockt beidseitig (außer `RAILGUN` mit `50%` Durchschlag); innerer Projektor-Kern (`50 HP`) zerstörbar.
+  - **`Aegis`-110°-Frontkegel**: Normal/Forward-Dot-Product-Check (`cos(55°)`), Funken + `aegis_deflect`; Seite/Rücken = voller Schaden.
+  - **`3x Ricochet` + Preview + Self-Hit**: Reflexion für `LASER` an `WALL`/`HIGH_WALL`/`LOW_WALL` bis `bounces=3`; Vorschau-Linie in Ego; ab `bounces>=1` Self-Hit aktiv.
+- **`[IMPLEMENTED v1.7-P2]` #6 Boden-Decals plan waagerecht**: `spawnDecal({ x, y, z, nx:0, ny:1, nz:0, ... })` als **1 Objekt** (3-Arg-Bug in `worldRenderer.js` behoben); Boden-Treffer in `weapons.js` / `clampWallDecal` plan auf `y=0.018` ausgerichtet (`nx/ny/nz`-Quaternion + Roll um Welt-Y, Boden-Tile-Clamp).
+- **`[IMPLEMENTED v1.7-P2]` #9 Rauchwolken enden mit Trümmern**: `wreckSmokeEmitters.remainingSec = Math.max(2.0, sinkAfterSec - 2.0)` (keine `22.5s` Geister-Rauchfahnen); Thermal-Vent-/Scorch-Rauch zeitlich gedeckelt.
+- **`[IMPLEMENTED v1.7-P2]` #14 Explosionen & Rauch nach Bot-Größe**: Stufenlose Skalierung über `sizeFactor = Math.pow(radius / 0.55, 1.35)` (`radius` aus `CHASSIS_STATS`) für Feuerball, Schockwelle, Trümmer & Rauch.
+- **`[IMPLEMENTED v1.7-P2]` #15 Wand-Einschusslöcher vs. reflektierende Wände**: Standard-Munition schlägt in **`TILE.WALL`**, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke normal mit Einschussloch ein (`bounces=0`); **1x ballistischer Abpraller + Funken + `skipDecal:true` nur an `TILE.CORE_WALL` / `reflectsBallistic:true`** (`LASER` behält `3x` Ricochet).
+- **`[DEFERRED P6]` Zerstörbare Deckung & Apparaturen (`F2–F7`, OHNE `F8` `[NON-GOAL]`)**:
+  - `F2` `COVER_HP_CONFIG` (`WALL=Infinity`, `LOW_WALL=100`, `HIGH_WALL=300`, `BREACH_WALL=c4Only`, `CRATE=40`, `weaponDamage`-Tabelle) — Spec-Änderung binär->HP dokumentiert (`R5`).
+  - `F3` Debris bei Schadens-Schwellen `70/40/10%`, Bresche bei `0%`.
+  - `F4` Bruchkante als Decal (Atlas-Kachel, kein Mesh-Swap).
+  - **`F5` Apparaturen-VFX**: `AUTO_TURRET`/`EMP_PYLON`/`JAMMER`/`RELAY`/`DOME_SHIELD` zeigen Blitz, Funken & Rauch über bestehende Pools.
+  - **`F6` Gebäude `<= 3.5m`**: Drohnen (`y=4.0m`) fliegen darüber hinweg, `FLOORS=1` bleibt erhalten.
+  - `F7` Einsturz ab `3/4` beschädigten Wänden (`80 DMG`, `6m`, Debris, Staub, Shake).
+  - Atomare **`arenaGridMutation(gx, gz, newTile)`** (`mapRevision++` + `flatGrid` + `sectorGraph` + Worker-Sync + Chunk-Update).
+  - *`F8` Decken-HP (`TILE.CEILING 80 HP`, Loch `1.5m`) = **`[NON-GOAL]`** (`Kritik #15`).*
+
+## 8. ARENA-QUELLEN, BIENENWABE, SEKTOREN & XXL
+- **Kuratierte Maps (`arenaRegistry.js`)**: `bunker_courtyard` (`40x40`, **4-Tile-Bunkertüren**, **6-eckig `shape:'hex'`**), **`Bunker-Hof`**, **`Brückenkopf`**, **`Panzer-Ebene`**, **`Fabrikhalle`**, `hex_fortress`, `semi_default`, **`FIRING_RANGE` (`30x30`)**, **`BOOTCAMP_ARENAS` (`bootcamp_01..10`)**, plus Custom Maps (`.arena.json`).
+- **Generator (`mazeGenerator.js`)**:
+  - `generateArena({mode, seed, size, startEdge, extractionFixed, layout})`:
+    - `semi` (Default Standard): Perimeter; `3–5` nicht-überlappende Blöcke (`5x5..10x10`, nicht am Startrand); `10–15` `LOW_WALL`; Extraktion am Gegenrand; `2–3` `COLUMN_SPAWN`.
+    - `open`: Perimeter + Cover-Cluster (Fahrzeuge/Sniper).
+    - `rooms`: Räume `10x10..15x15` mit breiten Durchgängen (keine Fahrzeuge).
+    - `hex` (Bienenwabe): Unzerstörbare Außenmauer als regelmäßiges Sechseck **auf dem 2D-Quadrat-Grid** (`getHexVerticesWorld`, `hexVoidMask`; keine toten Ecken; `16x16` Chunks/`Voxel-DDA`/`2D-BFS` unverändert).
+    - **Return-Signatur**: `{grid, startZone, extractionPoint, coverTiles, columnSpawns, tacticalGates, seed}`.
+  - Groß-Arenen (`width >= 90`): bis `72` Blöcke, `260` `LOW_WALL`, `24` Säulen, `48` Kisten, `4` Pedestals (`width < 90` bleibt exakt `3..5` Blöcke / `10..15` Cover für `arenaGenerator.test.js`); automatischer **Sackgassen-Pass**; `3–4` Tiles breite Portale.
+  - `generateTrainingArena({focus, seed, playerSquad, difficulty})` -> `6` Templates (`01C` §3).
+- **`[IMPLEMENTED v1.7-P2]` #1 Hex im Testmodus & `200x200`-Cap**: Default-Layout im Testmodus = **`'hex'`/`'hex_fortress'`** (`modeManager.js` & `ui.js`); Testmodus-Größe hart auf **`50..200`** (`200x200`) gedeckelt *(v1.5 erlaubte `400x400`)*.
+- **Tiefe Aufstellungszonen**: Vordere `25–30%` der eigenen Hälfte (Spawn-Mindestabstand gegen Verkantung). In `2v2`/`2v2v2` halbiert in `WING_LEFT` / `WING_RIGHT` an `2` bzw. `3` Waben-Kanten (`TEAM_BLUE`/`TEAM_RED`/`TEAM_GOLD`).
+- **Geteilte Arena-Hälften (`.sector.json`)**: Eigene Deckungen/Fallen + feste neutrale Mittelzone („Niemandsland“, `12–16m`, unbebaubar) + Merge-Hash-Check.
+- **XXL (`160x160`–`200x200`)**: Chunk-Culling aktiv + hierarchische `16x16`-Sektor-BFS (`04` §5).
 - **Spawning (`spawnUtils.js`)**: `computeReachableMask`, `isSpawnSpotClear`, `findClearSpawnNear`, `findRandomClearSpawn`, `findHomeSpawn` (prüft BFS-Erreichbarkeit, vollen Chassis-Radius, `hexVoidMask`, Bot-Abstand).
 
 ## 9. `environmentSystem.js` — TAGESZEIT, WETTER, `windVec` & EVENTS (`[IMPLEMENTED v1.6]`)
-- 24h-Uhr (`STATIC`/`REALTIME`/`60x`/`96x`/`TIMELAPSE`), 4 Seasons, `EXTREME_WEATHER` (`RAIN_LIGHT`, `RAIN_HEAVY`, `DENSE_FOG`, `SANDSTORM`, `BLIZZARD`, `ION_STORM`), dynamischer `windVec` (Rauch, Fallschirm, Drohnen `-25%/+20%`), 5 Air-Events (`T-6s/T-2s/T=0s`), 4 Ground-Events (`T-4s`).
-- Tor-Zyklen (`[DEFERRED P8]` `H3`) müssen zwingend über `simDt` in der Simulation laufen (nicht im Render-Loop!).
+- **3-Stufen-Licht-Rig + `THREE.FogExp2`**: `HemisphereLight` + `DirectionalLight` (Mond/Sonne) + `AmbientLight`; Interpolation alle **`0.5s`**.
+- **Tageszeit-Uhr (`00:00..24:00`)**: Presets `STATIC`/`REALTIME`/`TACTICAL_CYCLE (60x)`/`EXPEDITION_CYCLE (96x)`/`TIMELAPSE_MATCH_CLOCK` (bis `06:00`). Phasen-Werte -> `01C` §2.
+- **Nacht-Licht**: Scheinwerfer als günstige Emissive-Kegel (`25m` Sicht / `60m` sichtbar; aus = `10m`); `FLARE_GRENADE`/`ILLUMINATION_MORTAR` spawnen lokale Helligkeits-Zonen (ohne Shadow-Maps). `DAZZLE_BLIND` (`2s`, `-20%` Präzision); `MUZZLE_FLASH_REVEAL` (`2.5s` Ping ohne `SILENCER_MOD`).
+- **`windVec`-Physik**: Globaler Windvektor (Kompass-Pfeil im HUD; statisch oder dynamisch drehend). Treibt `SMOKE`/`SMOKE_GRENADE`/`MINE_SMOKE` (`pos += windVec * dt`); Fallschirm-Abdrift (`CARGO_DRONE`, `ILLUMINATION_MORTAR`, `1–2m` leicht / `8–12m` Sturm); Drohnen-Gegenwind `-25%` / Rückenwind `+20%`.
+- **Regen/Extremwetter**: Regen-Übergang `FLOOR -> MUD` (Starkregen), Säure-Neutralisation (`2s`), Minen-Blindgänger (`20%`/`10%` alle `10s`), EMP-Kettenblitz (`3m`, max `2`), Schilde `-20%` Dauer. `DENSE_FOG`/`SANDSTORM`/`BLIZZARD`/`ION_STORM` -> `FogExp2`-Farbe/Dichte + Partikel-Pool.
+- **Air Events (`5`)**: `T-6.0s` (Sound + Boden-Schatten + Schneise Minimap/`TAB`), `T-2.0s` (Zielkreis/Fallschirm), `T=0s` (Einschlag/Landung).
+- **Ground Events (`4`)**: `T-4.0s` Boden-Warnindikator -> `EARTHQUAKE` (Kamera-Shake * `screenShakeScale`, Wand-Schaden, Minen), `THERMAL_VENT`, `GROUND_SURGE` (expandierender Ring `0->45m`), `SINKHOLE_MUD` (temporäres `MUD`-Tile-Overlay `25s`).
+- **Tor-Zyklen (`[PLANNED P7]` `H3`)**: `20s` zu / `50s` offen müssen zwingend über `simDt` in der Simulation laufen (**nicht** im Render-Loop, `R9`).
 
-## 10. SPECIAL 3D VIEWS & KAMERAS (`[IMPLEMENTED v1.6]`)
-- Live-3D-Hangar (`setHangarMode(true)` blendet `poolsRoot` aus, 12 Trophäen-Podeste), `unitGalleryModal.js` (Offscreen-WebGLRenderer), `POST_MATCH_MVP`, `HANGAR_PHOTO_MODE`, `SPECTATOR_DIRECTOR`, `REPLAY_LASER_PING`, Top-Down (`T`, `14–18m`, blendet `CEILING` aus).
+## 10. SPECIAL 3D VIEWS & CAMERAS (`[IMPLEMENTED v1.6/P4]`)
+- **Live-3D-Hangar (Ebene 1)**: Zeigt aktives Squad, Tarn-Skins, `SQUAD_EMBLEM`, Veteranen-Sterne, `TROPHY_CABINET` (`12` leuchtende Hologramm-Exponate im Hintergrund; ab Rang 8 animiertes Holo-Podest, Rang 10 `APEX_COMMANDER`-Holo). `setHangarMode(true)` blendet `poolsRoot` aus.
+- **`unitGalleryModal.js`**: Geteilter Offscreen-WebGLRenderer, 2-Reihen-Grid (`9x2`) ohne Scrollen/Podest (`[IMPLEMENTED v1.7-P4]`).
+- **`POST_MATCH_MVP` Podium**: Beleuchtetes 3D-Podium (`mvp_spotlight_hum`) mit den 3 Top-Bots (`KRIEGSHELD`, `RETTER DES TAGES`, `EISERNER KERN`) samt Kill-Sternen & Kampfspuren.
+- **`HANGAR_PHOTO_MODE` (`[KAMERA / SHOWCASE]`)**: Blendet HUD aus, freie Orbit-/Zoom-Kamera, Kulissen-Umschalter (`Hangar` | `Nacht` | `Schnee` | `Abendstunde`), speichert sauberes PNG (`shutter_snap`).
+- **`SPECTATOR_DIRECTOR` (`director_cam_whoosh`)**: `3` Kamera-Modi: `AUTO_ACTION_DIRECTOR` (weicher Schwenk auf Explosion/Mole-Auftauchen/Overdrive/Kernbergung) | `FREE_DRONE_CAM` (`WASD`+Maus + X-Ray aller 3 Teams) | `PLAYER_EGO_FOLLOW` (Live-Schulterblick inkl. Possession).
+- **`REPLAY_LASER_PING`**: Im pausierten Koop-/All-Hands-Replay projiziert Mausklick farbigen 3D-Laserstrahl + Zielkreis (`replay_laser_ping`) für alle synchronisierten Teilnehmer.
+- **Top-Down-Snippet (`T`, Legacy `V`)**: Hebt Kamera `14–18m` über aktive Einheit, blendet `CEILING` aus, zeigt Bot-Marker (`WASD` bleibt aktiv).

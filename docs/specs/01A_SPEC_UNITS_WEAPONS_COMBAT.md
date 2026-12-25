@@ -1,21 +1,22 @@
-# 01A_SPEC_UNITS_WEAPONS_COMBAT.md — EINHEITEN, WAFFEN, ITEMS & KAMPF-CONFIGS (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1] · [PLANNED P2..P5/P7] · [DEFERRED P6] · [NON-GOAL]
-# OWNS_FILES: src/config/weaponsRegistry.js, src/config/unitsConfig.js, src/config/balanceConfig.js
-# EXPORTS_SOT: FLOORS, ELEVATION_EXCEPTIONS, PERF_CONFIG, DIFFICULTY, POWER_BRACKETS, POWER_SCORE_WEIGHTS, CRATE_LOOT_CONFIG, RADAR_WEIGHTS, ARENA_SCALING, CHASSIS_STATS, STARTER_BOTS, STARTER_UNLOCKED_UNITS, TEST_STARTING_SCRAP, VIP_UNIT_STATS, ELITE_ANKER, WEAPONS_REGISTRY, WEAPON_IDS, WEAPON_UPGRADE_CONFIG, WEAPON_UPGRADE_RULES, CORE_ITEMS, MINES_CATALOG, GADGETS_CATALOG, CARGO_DRONE_CONFIG, BLACK_MARKET_PROTOTYPES_CATALOG, CHASSIS_SPECIALIZATIONS, COMMAND_UPGRADES, CAMO_SKINS_CATALOG, WRECK_DECAY_CONFIG, OVERHEAT_CONFIG, ARMOR_CONFIG, HITZONE_CONFIG, AEGIS_SHIELD_CONFIG, DOME_SHIELD_CONFIG, TIME_ZONE_CONFIG, SMOKE_CONFIG, ACID_CONFIG, AIM_DELAY_BY_WEAPON, SUPPRESSION_CONFIG, PEEK_CONFIG, TERRAIN_MOD_CONFIG, WEAPON_RANGE_CONFIG, WEAPON_HUD_RULES, WEAPON_DESC_TEMPLATE, SOLAR_HARVESTER_CONFIG, OVERCHARGED_CAPACITOR_CONFIG, MORTAR_BALLISTICS_CONFIG
-# INVARIANTS: 0 Magic Numbers außerhalb src/config/ | 17 Chassis | 20 Waffen | 6 Black-Market-Mods | FLOORS=1 | E4/F8/K1/J2=[NON-GOAL]
-# TESTS: tests/configIntegrity.test.js, tests/voxelDdaWeapons.test.js, tests/muzzleOrigins.test.js, tests/sapperWreckGadgets.test.js
+# 01A_SPEC_UNITS_WEAPONS_COMBAT.md — EINHEITEN, WAFFEN, ITEMS, PHASE-4-CONFIGS & UPGRADES
+# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/b4391ac] · [PLANNED P5/P7] · [DEFERRED P6/P8] · [NON-GOAL]
+# OWNS_FILES: src/config/weaponsRegistry.js, src/config/unitsConfig.js, src/config/uiAudioConfig.js (P4 combat configs), src/config/balanceConfig.js
+# EXPORTS_SOT: FLOORS, ELEVATION_EXCEPTIONS, PERF_CONFIG, DIFFICULTY, POWER_BRACKETS, POWER_SCORE_WEIGHTS, CRATE_LOOT_CONFIG, RADAR_WEIGHTS, ARENA_SCALING, CHASSIS_STATS, STARTER_BOTS, STARTER_UNLOCKED_UNITS, TEST_STARTING_SCRAP, VIP_UNIT_STATS, ELITE_ANKER, WEAPONS_REGISTRY, WEAPON_IDS, WEAPON_UPGRADE_CONFIG, WEAPON_UPGRADE_RULES, CORE_ITEMS, MINES_CATALOG, GADGETS_CATALOG, CARGO_DRONE_CONFIG, BLACK_MARKET_PROTOTYPES_CATALOG, CHASSIS_SPECIALIZATIONS, COMMAND_UPGRADES, CAMO_SKINS_CATALOG, WRECK_DECAY_CONFIG, OVERHEAT_CONFIG, ARMOR_CONFIG, HITZONE_CONFIG, AEGIS_SHIELD_CONFIG, DOME_SHIELD_CONFIG, TIME_ZONE_CONFIG, SMOKE_CONFIG, ACID_CONFIG, AIM_DELAY_BY_WEAPON, SUPPRESSION_CONFIG, PEEK_CONFIG, TERRAIN_MOD_CONFIG, WEAPON_RANGE_CONFIG, WEAPON_HUD_RULES, WEAPON_DESC_TEMPLATE, SOLAR_HARVESTER_CONFIG, OVERCHARGED_CAPACITOR_CONFIG, MORTAR_BALLISTICS_CONFIG, EPILEPSY_SAFETY_CONFIG, MUZZLE_FLASH_CONFIG, COMBAT_FEEDBACK_CONFIG
+# INVARIANTS: 0 Magic Numbers außerhalb src/config/ | 17 Chassis | 20 Waffen | 6 Black-Market-Mods | FLOORS=1 | E4/F8/K1/J2=[NON-GOAL] | Testmodus Cap=200x200
+# TESTS: tests/configIntegrity.test.js, tests/voxelDdaWeapons.test.js, tests/muzzleOrigins.test.js, tests/sapperWreckGadgets.test.js, tests/phase4VisualFeedback.test.js
 
 ## 1. GLOBAL, PERFORMANCE, POWER-SCORE & LOOT CONSTANTS (`[IMPLEMENTED v1.6]`)
 - `FLOORS=1` | `ELEVATION_EXCEPTIONS`: `spotter_drone=4.0m`; `interceptor_drone=4.0m`; `cargo_drone=6.0m`; `cargo_drone_low=2.5m` (Spieler-Drohne manuell `DRONE_MIN_Y=3.0m .. DRONE_MAX_Y=50.0m`, `DRONE_BORDER_MARGIN=8.0m` in `playerController.js`).
 - `PERF_CONFIG`: `staggerGroups=4`; `maxBotsPerGroup=25`; `aiTickSec=0.2`; `hysteresisSec=0.6`; `workerThreshold=30`; `clusterEvalSec=1.0`; `skyLerpSec=0.5`; `chunkSize=16`; `replaySampleSec=0.25`; `maxSavedReplays=10`; `maxBattleLogs=100`; `maxStatsRunsPerBot=100`; `maxRosterBots=25`; `maxSavedClusters=10`; `aimDelayRange=[0.6,0.9]s`; `stuckTimerSec=0.8`; `lowHpSparksRatio=0.30`; `lowAmmoPistolDmg=5`; `lowAmmoPistolCd=2.0s`; `mgVoiceCap=4`; `audioTrimThreshold=0.02`; `threatDecaySec=3.0`; `devModeRefreshHz=4`; `maxFrameDtSec=0.1`; `fixedTickHz=60`; `fixedDtSec=1/60`; `maxSubSteps=4`; `interpolationBufferMs=50`; `cullDistByPreset={performance:60, low:60, standard:70, high:75, ultra:95}`.
 - `DIFFICULTY`: `easy=0.85` | `normal=1.0` | `hard=1.25` (skaliert Gegner-HP/Schaden).
-- `POWER_SCORE_FORMULA`: `chassisBaseCost + weaponUpgradeLv * 40 + moduleCost + chipCost * 15` (`POWER_SCORE_WEIGHTS`: `weaponUpgradeFactor=40`, `chipCostFactor=15`; Fahrzeuge belegen Multi-Slots).
+- `POWER_SCORE_FORMULA`: `chassisBaseCost + weaponUpgradeLv * 40 + moduleCost + chipCost * 15` (`POWER_SCORE_WEIGHTS`: `weaponUpgradeFactor=40`, `chipCostFactor=15`; Fahrzeuge belegen Multi-Slots; `[PLANNED P7]` zzgl. `botUpgrades` bis max `+200 PS/Bot`, Boss ausgeschlossen).
 - `POWER_BRACKETS`: `BRONZE=[0,500]` | `SILBER=[501,1200]` | `GOLD=[1201,2500]` | `HEAVY=[2501,Infinity]`.
 - `CRATE_LOOT_CONFIG`: `ammo=0.50` (`x2` if `<25%` ammo) | `medkit=0.30` (`x2` if `<35%` HP) | `shield=0.20` (`x1.5` if `0` shield).
 - `RADAR_WEIGHTS`: `impact=0.35` | `robustness=0.30` | `efficiency=0.20` | `reliability=0.15` (user-editable).
-- `ARENA_SCALING`: `solo_std=50x50,8x8,3-5 Slots,2 Kolonnen,1 Ziel,0-1 Resupply,3 Cluster` | `solo_large=80x80,8x8,4-6 Slots,4-5 Kolonnen(Elite-Anker),2-3 Ziele,1-2 Resupply,5 Cluster` | `squad_vs_squad=60x60,8x8,3-6 Slots,0 Kolonnen,1 Ziel,0 Resupply,3 Cluster` | `mass_warfare=90x90..120x120,12x12,15-50 Slots,0 Kolonnen,1 Ziel,2-3 Resupply,10 Cluster` | `testarena=20x20..40x40,4x4..12x12,1-8 Slots,konf,5 Cluster` | `firing_range=30x30` | `xxl=160x160..200x200` (bis `10` Cluster; Testmodus erlaubt bis `400x400`).
+- `ARENA_SCALING`: `solo_std=50x50,8x8,3-5 Slots,2 Kolonnen,1 Ziel,0-1 Resupply,3 Cluster` | `solo_large=80x80,8x8,4-6 Slots,4-5 Kolonnen(Elite-Anker),2-3 Ziele,1-2 Resupply,5 Cluster` | `squad_vs_squad=60x60,8x8,3-6 Slots,0 Kolonnen,1 Ziel,0 Resupply,3 Cluster` | `mass_warfare=90x90..120x120,12x12,15-50 Slots,0 Kolonnen,1 Ziel,2-3 Resupply,10 Cluster` | `testarena=20x20..40x40,4x4..12x12,1-8 Slots,konf,5 Cluster` | `firing_range=30x30` | `xxl=160x160..200x200` (bis `10` Cluster) | **`test_mode` (`[IMPLEMENTED v1.7-P2]`): `50x50..200x200`-Cap** *(historisch `v1.5` bis `400x400`, in P2 in `modeManager.js` & `ui.js` auf `200x200` begrenzt)*.
 
-## 2. MASTER UNIT CATALOG (`CHASSIS_STATS` — ALLE 17 EINHEITEN, `[IMPLEMENTED v1.6]`)
+## 2. MASTER UNIT CATALOG (`CHASSIS_STATS` — ALLE 17 EINHEITEN, `[IMPLEMENTED v1.6/b4391ac]`)
 `radius` in m; `grid` = Cluster-Raster-Footprint; `baseCost` = Power-Score-Basiswert.
 
 | # | ID | Name | Klasse | Slots | Grid | Radius | HP | Speed | Sicht | Standard-Waffe(n) | Unlock / Scrap | baseCost | Fähigkeit / Besonderheit | shortDesc | proTip |
@@ -28,7 +29,7 @@
 | 6 | `mine_dog` | Minen-Hund | Bot | 1 | 1x1 | 0.40 | 40 | 1.40x | 15m | keine/`PISTOL` | T1 / `200` | 65 | `A_PLACE_MINE` (`3` Minen; kein `A_MINE`!); Jäger-Paket `+20%` Speed (`1.7x`) | Flinker Minenleger mit 3 Bauch-Minen. | Markiere Ziele mit Spotter-Drone, damit der Minen-Hund schneller anstürmt. |
 | 7 | `engi` | Techniker | Bot | 1 | 1x1 | 0.50 | 85 | 1.00x | 18m | `PISTOL`/`SMG` | T2 / `350` | 90 | Baut `LOW_WALL`/Turret; `A_HEAL` (`+30%`, `2s`); entschärft Minen & C4 (`2.5s`); hackt Turret; `A_RECOVER_CORE` | Pionier für Reparatur, Bau, Hack und Entschärfung. | Mit `A_TOW_OR_ESCORT` hält er deinen Siege-Tank dauerhaft am Leben. |
 | 8 | `leech` | Squad-Leech | Bot | 1 | 1x1 | 0.48 | 70 | 1.10x | 18m | `EMP`/Klau | T2 / `350` | 95 | Saugt Ammo/Energie; Stun; sabotiert Turret/Relais (`8s`) | Elektronischer Störer gegen Fahrzeuge und Relais. | Nutze ihn bei Regen oder Matsch für EMP-Kettenblitze. |
-| 9 | `spotter_drone` | Spotter-Drone | Drohne | 1 | 1x1 | 0.35 | 25 | 1.60x | 35m | Sensor-Pod | T2 / `350` | 80 | Schwebt `y=4.0m` über `LOW_WALL`; Auto-`F_MARK`; Funk `40m` | Fliegendes Auge mit großer Funkreichweite. | Halte Abstand zu MG-Nestern und feindlichen `TILE.JAMMER`-Knoten. |
+| 9 | `spotter_drone` | Spotter-Drone | Drohne | 1 | 1x1 | 0.35 | 25 | 1.60x | 35m | **`POINT_DEFENSE_LASER`** + Sensor-Pod *(`[IMPLEMENTED b4391ac]`, `unitsConfig.js:276`)* | T2 / `350` | 80 | Schwebt `y=4.0m` über `LOW_WALL`; Auto-`F_MARK`; Funk `40m` | Fliegendes Auge mit großer Funkreichweite. | Halte Abstand zu MG-Nestern und feindlichen `TILE.JAMMER`-Knoten. |
 | 10 | `interceptor_drone` | Interceptor-Drone | Drohne | 1 | 1x1 | 0.35 | 35 | 1.80x | 30m | `POINT_DEFENSE_LASER` | T2 / `350` | 90 | Schwebt `y=4.0m`; jagt Drohnen; fängt Mörser/Raketen in `8m` | Schnelle Luftabwehr- und Abfang-Drohne. | Schütze teure Panzer-Verbände gegen feindliches Artilleriefeuer. |
 | 11 | `ghost` | Ghost (Sniper) | Bot | 1 | 1x1 | 0.45 | 50 | 1.15x | 35–48m | `SNIPER_RIFLE`/`RAILGUN` | T2+ / `450` | 120 | Tarnfeld (`>12m` unsichtbar bis Schuss); Glaskanone | Langstrecken-Scharfschütze mit Tarnfeld. | Bleib im `BUSH` und nutze `FLARE`-freie Winkel; im Sandsturm brauchst du `F_MARK`. |
 | 12 | `awacs_rover` | AWACS-Rover | Fahrzeug | 2 | 2x1 | 0.90 | 220 | 1.15x | 25m | `SMG` | T2+ / `450` | 140 | `45m` 360°-Radar durch Wände/Nebel; Funk `35m`; `Sensor-Sweep` (`20s` CD) | Mobiles Radar- und Führungsfahrzeug. | Perfekter Konter gegen Ghost-Tarnung, Nebel, Nacht und verdeckte Minen. |
@@ -45,7 +46,7 @@
 - **`ELITE_ANKER`**: Verstärkter Kommando-`Aegis`/Relais-Bot (`HP=320`, `2.1x` Basis), Drop: Blackbox-Daten-Modul.
 
 ## 3. MASTER WEAPONS CATALOG (`weaponsRegistry.js` — 20 WAFFEN, `[IMPLEMENTED v1.6]`)
-*14 Kern- + 5 Chassis- + 1 Notfall-Fallback-Waffe. `bounces` standard `0` (`selfHitOnBounce` bei `LASER` `true`).*
+*14 Kern- + 5 Chassis- + 1 Notfall-Fallback-Waffe. `bounces` standard `0` (`selfHitOnBounce` bei `LASER` `true`). `optRange` = KI-Wert; `maxRange` = Sicherheitsnetz (NICHT verwechseln, `R4`).*
 
 | ID | Name | Slot | DMG | Pellets | Rate(/s) | Ammo/Mag/Res | Opt/Min/Max (m) | Falloff | Proj | Reload/Spin/Burst/Rech | Spread | Bounce/Pierce | Tracer | Loud | Ph | Extras / v1.6 Felder | shortDesc | proTip |
 |---|---|---|---:|---:|---:|---|---|---|---|---|---:|---|---|---|---|---|---|---|
@@ -67,15 +68,16 @@
 | `AUTO_CANNON` | Autokanone | Chassis | 28 | 1 | 4.0 | 1/24/120 | `30 / 0 / 38` | `lin(0.3)` | `hitscan` | `1.4 / 0 / - / 0` | 0.03 | `0 / no` | `#FFB74D` | yes | 3 | `lightApcPrimary` | Schnelle Fahrzeug-Kanone. | Stark gegen Infanterie und leicht gepanzerte Drohnen. |
 | `TANK_CANNON` | Panzergeschütz | Chassis | 135 | 1 | 0.35 | 1/10/30 | `42 / 0 / 50` | `lin(0.3)` | `hitscan` | `1.4 / 0 / - / 0` | 0.015 | `0 / no` | `#FF3D00` | yes | 3 | `explosive`, `destroysLowWall`, `destroysBreachWall`, `laserDesignatorSynergy` | Hauptgeschütz des Siege-Tanks. | Mit Laser-Designator `+25%` Präzision und `+15m` Reichweite. |
 | `COAX_MG` | Koax-MG | Chassis | 11 | 1 | 10.0 | 1/80/400 | `24 / 0 / 30` | `lin(0.3)` | `hitscan` | `1.4 / 0 / - / 0` | 0.06 | `0 / no` | `#FFE082` | yes | 3 | `siegeTankSecondary` | Nahverteidigung gegen Infanterie/Hunde. | Hält Minen-Hunde und `MOLE_SAPPER` fern. |
-| `POINT_DEFENSE_LASER` | Punkt-Abwehr-Laser | Chassis | 12 | 1 | 5.0 | 0/Inf/Inf | `14 / 0 / 18` | `lin(0.3)` | `beam` | `0 / 0 / - / 0` | 0.01 | `0 / no` | `#76FF03` | yes | 2 | `interceptsProjectiles8m` | Abfang-Laser der Interceptor-Drone. | Parke die Drohne direkt über deiner Artillerie oder deinen Panzern. |
+| `POINT_DEFENSE_LASER` | Punkt-Abwehr-Laser | Chassis | 12 | 1 | 5.0 | 0/Inf/Inf | `14 / 0 / 18` | `lin(0.3)` | `beam` | `0 / 0 / - / 0` | 0.01 | `0 / no` | `#76FF03` | yes | 2 | `interceptsProjectiles8m` | Abfang-Laser der Interceptor- & Spotter-Drone. | Parke die Drohne direkt über deiner Artillerie oder deinen Panzern. |
 | `EMERGENCY_PISTOL` | Notfall-Energiepistole | Fallback | 5 | 1 | 0.5 | 0/Inf/Inf | `12 / 0 / 18` | `lin(0.3)` | `hitscan` | `0 / 0 / - / 0` | 0.05 | `0 / no` | `#90A4AE` | no | 0 | `autoFallback:{enabled:true,cooldownSec:2}` | Automatische Reservewaffe ohne Munitionskosten. | Nur zum Selbstschutz bis `Mule-Bot` oder `AMMO_BOX` eintrifft. |
 
 - **`WEAPON_UPGRADE_CONFIG` (Lv 1..5 pro Waffe im Roster)**: `rangeBonusPerLv=0.10` (`sniperMaxRangeCap=48m`, `maxRangeScales=false`); `spreadReductionPerLv=0.12`; `ammoBonusPerLv=0.20`; `damageBonusPerLv=0.10` (`dotScales=true`); `powerScorePerLv=40`; Kosten: `Lv1->2: 80 | 2->3: 150 | 3->4: 260 | 4->5: 400 Scrap`.
 
-## 4. `v1.6` COMBAT & CONSISTENCY CONFIGS (`balanceConfig.js` §12, `[IMPLEMENTED v1.6]`)
+## 4. `v1.6` COMBAT- & `v1.7-P4` FEEDBACK-/SAFETY-CONFIGS (`unitsConfig.js` & `uiAudioConfig.js`)
+### 4.1 `[IMPLEMENTED v1.6]` Combat & Consistency Configs (`unitsConfig.js` / `balanceConfig.js` §12)
 - `OVERHEAT_CONFIG`: `afterSec=4.0`; `lockoutSec=1.5`.
 - `ARMOR_CONFIG`: Alle Chassis `{flat:0, percent:0}`, außer `juggernaut={flat:0, percent:0.25, upgradedPercent:0.50}`.
-- `HITZONE_CONFIG`: **`enabled=false`** *(Config vorhanden, Runtime `[PLANNED P5]`, siehe §7)*; `head=1.5`; `torso=1.0`; `legs=0.75`.
+- `HITZONE_CONFIG`: **`enabled=false`** *(Config vorhanden, Runtime `[PLANNED P5]`, §7)*; `head=1.5`; `torso=1.0`; `legs=0.75`.
 - `WEAPON_UPGRADE_RULES`: `optRangePerLv=0.10`; `maxRangeScales=false`; `spreadPerLv=-0.12`; `magPerLv=0.20`; `dmgPerLv=0.10`; `dotScales=true`.
 - `AEGIS_SHIELD_CONFIG`: `arcDeg=110`; `heightMin=0`; `heightMax=2.2`.
 - `DOME_SHIELD_CONFIG`: `hp=300`; `coreHp=50`; `coreRadius=0.5`.
@@ -86,11 +88,16 @@
 - `SUPPRESSION_CONFIG`: `minShots=3`; `windowSec=1.0`.
 - `PEEK_CONFIG`: `durationSec=1.5`; `cooldownSec=2.5`.
 - `TERRAIN_MOD_CONFIG`: `mud.speed=0.65`; `ice.slipFactor=1.0`.
-- `WEAPON_RANGE_CONFIG`: `defaultFalloffMin=0.3`; `meleeHardCap=2.5`; **`applyToBots=false`** *(Runtime `[PLANNED P5]` prüfen)*; `applyToHitscan=true`; `applyToProjectile=true`; `applyToExplosive=true`; `falloffCurve='linear'`; `showInCodex=true`; `showInDevOverlay=true`.
+- `WEAPON_RANGE_CONFIG`: `defaultFalloffMin=0.3`; `meleeHardCap=2.5`; **`applyToBots=false`** *(Runtime `[PLANNED P5]` Abgleich mit `RANGE_KEEPING_BASE`)*; `applyToHitscan=true`; `applyToProjectile=true`; `applyToExplosive=true`; `falloffCurve='linear'`; `showInCodex=true`; `showInDevOverlay=true`.
 - `WEAPON_HUD_RULES`: `hudColorEqualsTracer=true` | `WEAPON_DESC_TEMPLATE='Optimal {optRange} m, max {maxRange} m'`.
 - `SOLAR_HARVESTER_CONFIG`: `dayStart='07:00'`; `dayEnd='18:00'`; `dayRegenHp=2`; `dayEnergyBonus=0.15`; `nightRegenHp=1`.
 - `OVERCHARGED_CAPACITOR_CONFIG`: `fireRateBonus=0.20`; `overheatAfterSec=4.0`; `lockoutSec=1.5`.
 - `MORTAR_BALLISTICS_CONFIG`: `gravity=9.8`; `windDriftDefault=0.25`; `impactWarnSec=0.5`; `minFlightSecDefault=0.8`; `arcPeakClamp=20.0`.
+
+### 4.2 `[IMPLEMENTED v1.7-P4]` Phase-4 Safety & Combat-Feedback Configs (`src/config/uiAudioConfig.js`, re-exportiert via `balanceConfig.js`)
+- **`EPILEPSY_SAFETY_CONFIG`**: `maxFlashSec=0.1`; `maxPulseHz=1`; `maxLampFlickerRadPerSec=4`; `maxLedBlinkHz=1`.
+- **`MUZZLE_FLASH_CONFIG` (`A6`)**: `defaultDurationSec=0.06`; `maxDurationSec=0.08`; `epilepsyCapSec=0.1`; `scaleByWeaponClass={default:1, pistol:0.75, smg:0.85, rifle:1, shotgun:1.25, sniper:1.15, railgun:1.35, cannon:1.65, mortar:1.55, minigun:1.1}`.
+- **`COMBAT_FEEDBACK_CONFIG` (`B1–B4`)**: `hitFlashDurationSec=0.1`; `hitMarkerDurationSec=0.18`; `lowHpThreshold=0.3`; `lowAmmoThreshold=0.25`; `directionIndicatorSec=0.85`; `maxCrosshairPulseHz=1`; `screenShakeCap=0.22`; `hitMarkerColors={hit:'#ff3b5c', out_of_range:'#ffc400', shield:'#00d8ff', crit:'#ffd600', miss:'#ffffff'}`.
 
 ## 5. ITEMS, MINEN, GADGETS, SEISMISCHE KONTER & LUFTPOST (`[IMPLEMENTED v1.6]`)
 - **Core Items**: `MEDKIT` (`+30% HP`) | `AMMO_BOX` (`+50% Reserve`) | `SHIELD_WEAK` (`1 Hit`) | `SHIELD_STRONG` (`3 Hits`) | `FRAG_GRENADE` (`30 DMG`, `3m`, Bogen) | `REPAIR_KIT` (`+30% HP`, `2s` Kanal) | `UPLINK_BOOSTER` (`0.5s` Switch, `10s`) | `PORTABLE_SHIELD` (`2m` breit, `10s`) | `DECOY` (Holo-Bot `5s`) | `TIME_SLOW` (`4m`, `5s`, `-50%` Gegner/Projektile) | `TIME_SPEED` (`4m`, `5s`, `+30%` eigene Bots/Rate) | `TIME_STOP` (`1.5m`, `2.5s`, Freeze bricht bei Treffer) | `SMOKE_GRENADE` (`6m`, `5s` LOS-Block, windDrift) | `ACID_FLASK` (`3 DMG/s`, `5s`, durch Regen in `2s` neutralisiert) | `GLUE_TRAP` (`50% Slow`, `4s`).
@@ -120,7 +127,7 @@
 | Luftpost | `DECOY_CRATE` | 15 (+45E) | Sieht echt aus; zündet `MINE_GLUE`+`EMP` | `CARGO_DRONE` | Köder-Kiste als Falle für gierige Feinde. | Wirf sie auf offenes Feld in Sichtlinie deines Snipers. |
 | Luftpost | `TACTICAL_DROP_POD` | 80E | Landekapsel mit Reserve-Bot (Koop/Survival) | `CARGO_DRONE` | Bringt frischen Ersatz aus der Reservebank. | Im Endlos-Survival vor Wellen-Bossen bereit halten. |
 
-- `CARGO_DRONE` Basis: `60 HP`, Normal `y=6.0m` (Fallschirm-Sinkflug `3.0s`, `windVec`-Drift `1–2m` leicht / `8–12m` Sturm), Tiefflug `y=2.5m` (`<1m` Drift, leicht abschießbar).
+- `CARGO_DRONE` Basis: `60 HP` *(Galerie-Preview zeigt `180` als Dummy-Metadata in `unitGalleryModal.js:33` — bei Stufe-2-Audit prüfen)*, Normal `y=6.0m` (Fallschirm-Sinkflug `3.0s`, `windVec`-Drift `1–2m` leicht / `8–12m` Sturm), Tiefflug `y=2.5m` (`<1m` Drift, leicht abschießbar).
 
 ## 6. BLACK MARKET MODS (6), SPEZIALISIERUNGEN, UPGRADES, SKINS & WRECK-DECAY (`[IMPLEMENTED v1.6]`)
 ### 6.1 `BLACK_MARKET_PROTOTYPES_CATALOG` (EXAKT 6)
@@ -150,12 +157,38 @@
 - **`CAMO_SKINS_CATALOG`**: `DESERT_CAMO` (Wochenauftrag) | `ARCTIC_WHITE` (Wochenauftrag) | `NIGHT_CARBON` (Wochenauftrag) | `GOLD_ACE` (Wochenauftrag/Tier-3) | `OBSIDIAN_COMMAND` (Rang 7 `COLONEL`) | `BASTION_CAMO` (`HORDE_BASTION` Welle 5).
 - **`WRECK_DECAY_CONFIG`**: Klein (`small`): `debrisCountRange=[4,6]`, `fallSec=1.5`, `sinkAfterSec=8.0` | Schwer/Veteran (`heavy`): `cookOffEndSec=2.0`, `highAmmoThreshold=0.6`, `highAmmoBonus=0.5`, `burnEndSec=60.0`, `fireDurationSec=15.0`, `sinkAfterSec=60.0`.
 
-## 7. GEPLANTE BALANCE- & CONFIG-CONTRACTS (`[PLANNED]` / `[DEFERRED]` / `[NON-GOAL]`)
-- **`[PLANNED P2]` `EXPLOSION_SCALE_CONFIG` (#9, #14)**: `sizeFactor = Math.pow(radius / 0.55, 1.35)`; skaliert Feuerball-Radius, Trümmeranzahl/-Größe und Rauchdichte stufenlos über `CHASSIS_STATS[id].radius`; Rauch-Emitter stoppt **`2.0s` vor `sinkAfterSec`** der zugehörigen Trümmer/Wracks.
-- **`[PLANNED P2]` `DRONE_CRASH_CONFIG` (#8)**: `gravity=14.0`, `coreRadius=2.5m` (hoher Kernschaden), `outerRadius=5.5m` (leichter Streifschaden mit linearem Falloff).
-- **`[PLANNED P4]` `MUZZLE_FLASH_CONFIG` (`A6`)**: Pro Waffe konfigurierbare Größe/Farbe/Dauer, **strikt `<= 0.08s`** (Epilepsie-Cap `<= 0.10s`).
-- **`[PLANNED P5]` TTK- & Pacing-Uplift (Kritik #9)**: Basis-HP aller Chassis **`+40% .. +60%`** (verhindert <1s-Tod vor AI-Hysterese `0.6s`); Deckungsschutz schärfen; `UPLINK_COOLDOWN_SEC=6..8s` nach manuellem Possession-Wechsel (ausgenommen `EMERGENCY_EJECT` & `test_mode`).
-- **`[PLANNED P5]` `HITZONE_CONFIG` aktivieren (`E1/E2/E3/E5`)**: `enabled=true`, `head=1.5x (+0.5s Stun; Sniper/Railgun Sofort-Kill)`, `torso=1.0x`, `legs=0.75x (-30% Slow 3s)`, `arms=0.6x`, `back=1.25x`; `battleScars`: max `3`/Bot bei `dmg >= 20`, Entfernung nur in Homebase/`FULL_REPAIR`.
-- **`[PLANNED P7]` `BOT_UPGRADE_CONFIG` (`J1/J3–J8`)**: Einzel-Upgrades Lv `1–5` pro Bestands-Attribut, **harte Caps**: `maxSpeedBonus <= +15%` (inkl. `MOD_TURBO_INJECTOR`), `maxHpBonus <= +25%`, `maxTotalArmorReduction <= -35%` (inkl. Juggernaut-Front), `maxPowerScoreDelta <= +200/Bot`, Endboss ausgeschlossen, Respec `50%` Scrap zurück, Save-Feld `botUpgrades` (additiv).
-- **`[DEFERRED P6]` `COVER_HP_CONFIG` (`F2`)**: `WALL=Infinity` (unzerstörbar), `LOW_WALL=100`, `HIGH_WALL=300`, `BREACH_WALL=c4Only`, `CRATE=40`, Debris-Schwellen `70/40/10%`.
-- **`[NON-GOAL]`**: `E4` (Blutung / Traumatischer Schock), `F8` (Decken-HP / Decken-Löcher), `K1` (2-Ebenen), `J2` (12 neue Bot-Attribute).
+## 7. GEPLANTE & UMUGESETZTE COMBAT-/UPGRADE-CONFIGS (`K7`, `J1–J8`, `[NON-GOAL]`)
+### 7.1 Umgesetzte & geplante Config-Bausteine
+- **`[IMPLEMENTED v1.7-P2]` `EXPLOSION_SCALE_CONFIG` (#9, #14)**: `sizeFactor = Math.pow(radius / 0.55, 1.35)`; skaliert Feuerball-Radius, Trümmeranzahl/-Größe und Rauchdichte stufenlos über `CHASSIS_STATS[id].radius`; Rauch-Emitter stoppt **`2.0s` vor `sinkAfterSec`** der zugehörigen Trümmer/Wracks.
+- **`[IMPLEMENTED v1.7-P3]` `DRONE_CRASH_CONFIG` (#8)**: `gravity=14.0`, `coreRadius=2.5m` (`55 DMG`), `outerRadius=5.5m` (`18 DMG`, linearer Falloff).
+- **`[IMPLEMENTED v1.7-P4]` `MUZZLE_FLASH_CONFIG` (`A6`)**: siehe §4.2 (`default=0.06s`, `max=0.08s`, `cap=0.10s`).
+- **`[PLANNED P5]` `MORTAR_PROJECTILE_VISUAL` (`A5`, `K7`)**: Konfiguriert die 3 sichtbaren Mörser-Granat-Typen (`Standard` / `Schwer` / `Leucht`: Mesh-Skala, Emissive-Farbe, Rauchspur-Dichte, Einschlag-Flash `<=0.10s`).
+- **`[PLANNED P5]` TTK- & Pacing-Uplift (`Kritik #9`)**: Basis-HP aller Chassis **`+40% .. +60%`** (verhindert <1s-Tod vor AI-Hysterese `0.6s`); Deckungsschutz schärfen; `UPLINK_COOLDOWN_SEC=6..8s` nach manuellem Possession-Wechsel (ausgenommen `EMERGENCY_EJECT` & `test_mode`).
+- **`[PLANNED P5]` `HITZONE_CONFIG` aktivieren (`E1/E2/E3/E5`, OHNE `E4`)**: `enabled=true`, `head=1.5x (+0.5s Stun; Sniper/Railgun Sofort-Kill)`, `torso=1.0x`, `legs=0.75x (-30% Slow 3s)`, `arms=0.6x`, `back=1.25x`; `battleScars`: max `3`/Bot bei `dmg >= 20`, Entfernung nur in Homebase/`FULL_REPAIR`.
+- **`[DEFERRED P6]` `COVER_HP_CONFIG` (`F2`, `K7`)**: `WALL=Infinity` (unzerstörbar), `LOW_WALL=100`, `HIGH_WALL=300`, `BREACH_WALL=c4Only`, `CRATE=40`, `weaponDamage`-Tabelle (z. B. `MG=10`, `TANK_CANNON=120`), Debris-Schwellen `70/40/10%`.
+- **`[DEFERRED P6/P8]` `BUILDING_CONFIG` (`K7`, `I2`)** & **`[DEFERRED P8]` `BUILDING_PREFAB_CONFIG` (`K7`, `I3`)**: Eigenschaften für Editor-Klötzchen-Gebäude (zerstörbar, Einsturz-Schwelle, Fenster, Farbe) und `4 -> 8+` Prefabs (`05B` §4).
+
+### 7.2 `[PLANNED P7]` `BOT_UPGRADE_CONFIG` (`J1/J3–J8`, OHNE `J2` — VOLLSTÄNDIGE ZERO-LOSS-TABELLE)
+- **Variante (`J3`)**: Einzel-Upgrades `Lv 1–5` wie `WEAPON_UPGRADE_CONFIG` (getrennte Configs! Alternativen: Attribut-Punkte `B` oder Hybrid `C` — später).
+- **Basis-Vorschlag `J1` (10 Bestands-Attribute) + verbindliche Phase-7-Hart-Caps (`Kritik #16` überschreiben Roh-Summen!):**
+
+| Attribut | `J1` Roh-Pro Lv | `J1` Roh-Lv 5 | Basis-Kosten (`Lv1→2 / 2→3 / 3→4 / 4→5`) | Power/Lv | **Verbindliches P7-Hart-Cap (`Kritik #16`)** |
+|---|---|---|---:|---:|---|
+| `HP` | `+10%` | `+50%` | `60 / 120 / 200 / 320` | `+30` | **`maxHpBonus <= +25%`** |
+| `Speed` | `+5%` | `+25%` | `70 / 140 / 230 / 360` | `+35` | **`maxSpeedBonus <= +15%`** *(inkl. `MOD_TURBO_INJECTOR`!)* |
+| `Panzerung` | `+5%` | `+25%` | `80 / 160 / 260 / 400` | `+40` | **`maxTotalArmorReduction <= -35%`** *(inkl. `juggernaut`-Front!)* |
+| `Präzision (Spread)` | `-8%` | `-40%` | `60 / 120 / 200 / 320` | `+30` | Cap in P7-Balancing prüfen |
+| `Krit-Schaden` | `+8%` | `+40%` | `80 / 160 / 260 / 400` | `+40` | Mit Sniper-Krit `1.5x` deckeln |
+| `Reload-Speed` | `-6%` | `-30%` | `50 / 100 / 170 / 270` | `+25` | Cap in P7-Balancing prüfen |
+| `Sichtweite` | `+5%` | `+25%` | `50 / 100 / 170 / 270` | `+25` | Synergie mit `S_RADAR` |
+| `Funk-Reichweite` | `+8%` | `+40%` | `40 / 80 / 140 / 220` | `+20` | Synergie mit `awacs_rover` (`35m`) |
+| `Chip-Slots` | `+1` | `+4` | `150 / 300 / 500 / 800` | `+50` | Synergie mit `[ACE-RESERVE-SLOT]` (`Rang 3`) |
+| `Uplink-Speed` | `-10%` | `-50%` | `60 / 120 / 200 / 320` | `+30` | Synergie mit `UPLINK_BOOSTER` |
+
+- **Kosten & Respec (`J4`)**: Standard-Stufen `Lv1->2: 60 | 2->3: 120 | 3->4: 200 | 4->5: 320 Scrap`; `maxPowerScoreDelta <= +200/Bot`; **Respec: `50%` Scrap zurück** (oder optional `FULL_RESET`-Item).
+- **Synergien (`J5`)**: Speed + `MOD_TURBO_INJECTOR`, Panzerung + `juggernaut`-Frontpanzerung, Krit-Schaden + Sniper-Krit (`1.5x`), Sichtweite + `S_RADAR`, Funk-Reichweite + `awacs_rover`, Chip-Slots + `[ACE-RESERVE-SLOT]`.
+- **Alle 10 Risiko-Guardrails (`J7`)**: (1) `POWER_SCORE_FORMULA` um Attribute erweitern; (2) `POWER_BRACKETS` prüfen; (3) harte Caps durchsetzen; (4) Respec-Exploit (`50%`) verhindern; (5) additive Save-Migration (`squadState.botUpgrades`); (6) **Endboss (`H5`) explizit nicht upgraden**; (7) strikt getrennt von `WEAPON_UPGRADE_CONFIG`; (8) **Attribut-Werte cachen** (nicht pro Tick neu berechnen); (9) Balance gegen Bullet-Sponge-Gefahr; (10) Koop-WebRTC-Sync (`[DEFERRED P8]`).
+- **Umsetzungsreihenfolge (`J8`)**: (1) `BOT_UPGRADE_CONFIG` -> (2) HP/Speed/Panzerung -> (3) Präzision/Krit/Reload -> (4) Sicht/Funk/Chip-Slots -> (5) UI-Panel (`J6`) -> (6) Power-Score + Brackets -> (7) Respec -> (8) Caps + Synergien.
+
+### 7.3 `[NON-GOAL]` (Explizit gestrichen)
+- `E4` (Blutung / Traumatischer Schock), `F8` (Decken-HP / Decken-Löcher), `K1` (2-Ebenen-Vertikalität), `J2` (12 neue Bot-Attribute: *Krit-Chance, Rüstungsdurchdringung, Magazin, Rückstoß-Kontrolle, Hitzebeständigkeit, EMP-Resistenz, Schild-Regeneration, Tarnung, Bergungs-Speed, Funk-Energie-Regen, Bewegungs-Rauschen, Kletter-/Rampen-Speed*).

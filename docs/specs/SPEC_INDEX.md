@@ -1,65 +1,88 @@
-# SPEC_INDEX.md — MASTER-ROUTING & ARCHITEKTUR-KOMPASS (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV | Code IST: v1.7-phase1 (7e17dc4) | Save Schema: 1.4-final
+# SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
+# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 25 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
-1. Lies zuerst **`docs/ROADMAP_PROGRESS.md`** (aktuelle `NEXT`-Phase + offene Punkte).
-2. Schlage in der **Routing-Tabelle (§3)** die 1–2 relevanten Specs + Code-/Test-Dateien nach.
-3. Nach Abschluss jeder Phase: **Pflicht-Update** (`SPEC`-Tags `[PLANNED]` -> `[IMPLEMENTED]`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`, `BUILD_STATUS.md`, `npm test && npm run build`).
+1. Lies zuerst **`docs/ROADMAP_PROGRESS.md`** (aktuelle `NEXT`-Phase, offene Schulden & Copy-Paste-Startprompt).
+2. Schlage in der **Routing-Matrix (§3)** die 1–2 relevanten Specs + Code-/Test-Dateien nach.
+3. Bei Fragen nach Herkunft/Disposition eines Backlog-, Delta-, Kritik- oder Bug-Punktes lies **`docs/specs/BACKLOG_TRACEABILITY.md`**.
+4. Nach Abschluss jeder Phase: **Pflicht-Update** gemäß **Zero-Loss-Vertrag (§2.1)** (`SPEC`-Tags `[PLANNED]` -> `[IMPLEMENTED]`, `BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`, `BUILD_STATUS.md`, automatischer Zero-Loss-Audit, dann nach Freigabe `npm test && npm run build`).
 
 ## 2. GLOBALE INVARIANTEN (HART — NICHT BRECHEN)
-- `FLOORS=1`: Keine 2-Ebenen-/Etagen-Umbauten (`K1`/`F8` = `[NON-GOAL]`). Ausnahmen nur Drohnen (`y=3.0..50.0m` Player / `4.0m` AI, `CARGO_DRONE=6.0m/2.5m`) & `mole_sapper` (`A_BURROW y=-1.2m`).
+- `FLOORS=1`: Keine 2-Ebenen-/Etagen-Umbauten (`K1`/`F8` = `[NON-GOAL]`). Ausnahmen nur Drohnen (`y=3.0..50.0m` Player / `4.0m` AI, `CARGO_DRONE=6.0m/2.5m`) & `mole_sapper` (`A_BURROW y=-1.2m`). Gebäude `<= 3.5m` (`F6` `[DEFERRED P6]`).
 - `SINGLE_SOURCE_OF_TRUTH`: Keine Magic Numbers außerhalb `src/config/*.js` (`[IMPLEMENTED v1.7-P1]` 5er-Split: `unitsConfig.js`, `chipsConfig.js`, `worldEnvConfig.js`, `metaProgressionConfig.js`, `uiAudioConfig.js` + `weaponsRegistry.js` mit unverändertem Barrel `balanceConfig.js`).
+- `EXPLICIT_CONFIG_NAMES (K7)`: `BUILDING_CONFIG` (`[DEFERRED P6/P8]`), `BUILDING_PREFAB_CONFIG` (`[DEFERRED P8]`, `I3`), `MORTAR_PROJECTILE_VISUAL` (`[PLANNED P5]`, `A5`), `MUZZLE_FLASH_CONFIG` (`[IMPLEMENTED v1.7-P4]`, `A6`), `COVER_HP_CONFIG` (`[DEFERRED P6]`, `F2`), `BOT_UPGRADE_CONFIG` (`[PLANNED P7]`, `J1/J3–J8`).
 - `60_FPS_iGPU`: Preset `standard` = `MeshLambertMaterial`, `128px` Atlas, `shadows=false`, `bloom=false`, `16x16` Chunked `InstancedMesh`, 1-Draw-Call-Pools (Decals, Debris, Smoke, Tracers, Muzzle, Explosion, Blob-Shadows).
-- `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | `120` offizielle `AUDIO_REGISTRY` Keys (`[IMPLEMENTED v1.7-P1]`).
-- `EPILEPSY_SAFETY` (`[PLANNED P4]`): Optische Blitze strikt `<= 0.10s`; Flackern/Pulsieren `<= 1 Hz`; Bloom nur `ultra` (opt. `high`).
-- `WALL_DECAL_VS_RICOCHET` (`[PLANNED P2]` #15): Normale/Außenwände (`TILE.WALL`, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke) = **Einschussloch, kein Standard-Abpraller** (`LASER` behält 3x Ricochet); **nur** `TILE.CORE_WALL` / `reflectsBallistic:true` = 1x ballistischer Abpraller (`skipDecal:true`).
-- `LEG_DESIGN` (#5): Beinanzahl aller Chassis bleibt unverändert (`mortar` bleibt 2-beinig!); `[PLANNED P4]` verbessert Gelenk-IK an bestehenden Spinnen-/Walker-Einheiten (`heavy_mortar_walker`, `leech`).
-- `KEYBINDS` (v1.6 fix): `POSSESSION_UPLINK=KeyJ` | `CMD_FLANK_*=KeyF+Digit1..4` | `INTERACT=KeyE` | `RELOAD=KeyR` | `[PLANNED P5] FREE_LOOK=AltLeft`.
+- `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`; wächst erst mit `F1` `A_DUCK`/`C_DUCKING` `[DEFERRED P6]` auf `64`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | **`129` offizielle `AUDIO_REGISTRY`-Keys** (`[IMPLEMENTED v1.7-P4]`: `114` Kern + `6` v1.5 + `9` Phase-4).
+- `EPILEPSY_SAFETY` (`[IMPLEMENTED v1.7-P4]`): `EPILEPSY_SAFETY_CONFIG` (`maxFlashSec=0.10s`, `maxPulseHz=1.0`, `maxLampFlickerRadPerSec=4.0`, `maxLedBlinkHz=1.0`); `MUZZLE_FLASH_CONFIG` (`default 0.06s`, `max 0.08s`, `cap 0.10s`); Bloom nur `ultra` (opt. `high`).
+- `WALL_DECAL_VS_RICOCHET` (`[IMPLEMENTED v1.7-P2]` #15): Normale/Außenwände (`TILE.WALL`, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke) = **Einschussloch, kein Standard-Abpraller** (`LASER` behält `3x` Ricochet); **nur** `TILE.CORE_WALL` / `reflectsBallistic:true` = `1x` ballistischer Abpraller (`skipDecal:true`).
+- `LEG_DESIGN` (`[IMPLEMENTED v1.7-P4]` #5): Beinanzahl aller Chassis bleibt unverändert (`mortar` bleibt **2-beinig**!); `heavy_mortar_walker` (4 Beine) & `leech` (6 Beine) nutzen artikulierte Mehr-Gelenk-2-Bone-IK.
+- `KEYBINDS` (v1.6 fix + P5 konfliktfrei): `POSSESSION_UPLINK=KeyJ` | `CMD_FLANK_*=KeyF+Digit1..4` | `CMD_FORMATIONS=KeyH+Digit1..4` (`[PLANNED P5]`, Toggle / `H+0` auflösen — löst früheren `F+1..4`-Konflikt!) | `INTERACT=KeyE` | `RELOAD=KeyR` | `FREE_LOOK=AltLeft` (`[PLANNED P5]`, `G4`).
 - `TAB_VISOR_SOLO`: IST = `0.0x` Hard-Freeze | `[PLANNED P5]` = **`0.20x` Zeitlupe**.
-- `REJECTED_NON_GOALS`: `E4` (Blutung/Schock), `F8` (Decken-HP/Löcher), `K1` (2-Ebenen), `J2` (12 neue Bot-Attribute).
+- `TEST_MODE_CAP`: Max. Arena-Größe im Testmodus = **`200x200`** (`[IMPLEMENTED v1.7-P2]`; v1.5 hatte historisch `400x400`), Default-Layout = **`hex` / `hex_fortress`**.
+- `ARENA_THEME_DEFAULT`: Live-Code-IST = `ARMY_BLUE` (`#4B5F78`); `INDUSTRIAL` (`#8C96A6`) + dunklere Struktur-Hexes aus Upload `07 v1.5` als `OPTION_A_V1_5_REFERENCE` verlustfrei in `07` §2.3 archiviert.
+- `REJECTED_NON_GOALS`: `E4` (Blutung/Schock), `F8` (Decken-HP/Löcher), `K1` (2-Ebenen), `J2` (12 neue Bot-Attribute), Umbau von `mortar` auf 4 Spinnenbeine.
+
+### 2.1 `ZERO_LOSS_SPEC_GOVERNANCE` — ZERO-LOSS KOMPRIMIERUNGS- & DOKUMENTATIONS-VERTRAG (HART)
+*Verbindlich für ALLE zukünftigen Chats, Agenten & Phasen-Updates — verhindert wiederholte Verluste wie in Phase 0:*
+1. **Regel 1 — Zero Semantic Deletion:** Komprimierung darf **ausschließlich** Füllprosa, Wiederholungen und Deko-Wörter straffen. **NIEMALS** dürfen IDs, Formeln, Zahlenwerte, Grenzwerte, JSON-Schemata, Tabellenzeilen, Trophäen-Bedingungen, Missions-Abläufe, Chip-Semantiken, Editor-Werkzeuge, Audio-Keys, Keybinds, Risiko-Passagen, Kritikpunkte oder Backlog-Anforderungen stillschweigend entfernt oder auf Wildcards (`combat:*`) eingedampft werden.
+2. **Regel 2 — Splitten statt Kürzen:** Überschreitet eine Modul-Spec ~25–30 KB oder droht sie unübersichtlich zu werden, wird sie verlustfrei in Sub-Specs gesplittet (bewährtes Muster: `01 -> 01A/01B/01C`, `05 -> 05A/05B`), **niemals** verlustbehaftet zusammengefasst.
+3. **Regel 3 — Explizite Disposition:** Kein Element darf spurlos verschwinden. Gestrichene oder ersetzte Punkte bleiben **sichtbar** in der jeweiligen Modul-Spec und in `docs/specs/BACKLOG_TRACEABILITY.md` mit `[NON-GOAL]` oder `[SUPERSEDED by ...]` samt kurzer Begründung.
+4. **Regel 4 — Automatisches Zero-Loss-Audit:** Nach jedem größeren Spec-Update erfolgt ein skriptgestützter Abgleich aller Bezeichner (`TILE.*`, `S_*/A_*/C_*/F_*`, `MOD_*`, `T_*`, `*_CONFIG`), der `AUDIO_KEYS` (`129`), aller IndexedDB-Root-Keys (`31`), der 62 Icon-Motive und aller Traceability-IDs (`DELTA v1.5`, `A1–K8`, `R1–R16`, `Kritik #1–#20`, `Bugs #1–#16`). Ziel: **`0` unerklärte Verluste**.
+5. **Regel 5 — Ehrliche Status-Tags (Code-IST zuerst):** `[IMPLEMENTED]` darf **nur** gesetzt werden, wenn der Zustand im aktuellen Code wirklich existiert. Verbleibende Schulden oder Teil-Umsetzungen werden ehrlich als `[OPEN DEBT]` markiert (z. B. `possession.js:879 updateAutonomousBots()`).
 
 ## 3. TASK-TO-SPEC ROUTING-MATRIX (MAX. 1–2 SPECS PRO AUFGABE LADEN)
 | Aufgabentyp | Pflicht-Spec(s) | Primäre `src/` Dateien | Relevante `tests/` |
 |---|---|---|---|
-| **Balance, Chassis, Waffen, Items, Upgrades (`J1–J8`)** | `01A_SPEC_UNITS_WEAPONS_COMBAT.md` | `src/config/balanceConfig.js`, `src/config/weaponsRegistry.js` | `configIntegrity.test.js` |
-| **Waffen-Logik, Ballistik, Mörser, Hit-Zonen, Decals/Ricochet** | `01A` + `03_SPEC_GAMEPLAY_POSSESSION.md` | `src/gameplay/weapons.js`, `src/gameplay/items.js` | `voxelDdaWeapons.test.js`, `muzzleOrigins.test.js` |
-| **Chips (62), `DEFAULT_CHIP_CONFIGS`, KI-Worker, Pathfinding** | `01B_SPEC_CHIPS_AI_DATA.md` + `04_SPEC_CHIPS_AI_WORKER.md` | `src/gameplay/botManager.js`, `src/gameplay/aiWorker.js` | `chipsAiWorker.test.js`, `arenaFramingAndBotAi.test.js` |
-| **3D-Welt, Renderer, Pools, Explosionen, Rauch, Hex-Arena** | `02_SPEC_ARENA_WORLD_RENDERER.md` | `src/world/worldRenderer.js`, `src/world/arenaRegistry.js`, `src/world/mazeGenerator.js`, `src/gameplay/spawnUtils.js` | `arenaGenerator.test.js`, `propBuilders.test.js`, `tacticalBatchFixes.test.js` |
-| **3D-Bot-Modelle, IK-Beine, Ketten, Teamfarben, Props, Texturen** | `07_SPEC_VISUAL_ART_DIRECTION.md` | `src/world/models/unitBuilders.js`, `src/world/models/propBuilders.js`, `src/world/textureAtlas.js` | `unitBuilders.test.js`, `propBuilders.test.js`, `visualRadarAudioFixes.test.js` |
-| **Umwelt, 24h-Clock, Wetter, Wind, Air/Ground-Events** | `01C_SPEC_WORLD_META_UI_AUDIO.md` + `02` (§9) | `src/world/environmentSystem.js`, `src/world/worldRenderer.js` | `environmentSystem.test.js` |
-| **Ego-Steuerung, Drohne, Possession, Befehle, `TAB`-Visier** | `03_SPEC_GAMEPLAY_POSSESSION.md` | `src/gameplay/playerController.js`, `src/gameplay/possession.js`, `src/gameplay/commandPost.js` | `possessionController.test.js`, `commandPost.test.js`, `keybinds.test.js` |
-| **HUD, Fadenkreuz, Hex-Radar, Munitionsbalken, Scope, Test-Env** | `05_SPEC_UI_EDITORS_REPLAY.md` + `08_SPEC_UI_THEME_AND_ICONS.md` | `src/ui/combatHud.js`, `src/ui/minimap.js`, `index.html`, `src/ui/theme.css` | `visualRadarAudioFixes.test.js`, `tacticalBatchFixes.test.js` |
-| **Hauptmenü, Live-Galerie, Chip-Editor, Werkstatt, Editoren** | `05` + `08` | `src/ui/ui.js`, `src/ui/unitGalleryModal.js`, `src/ui/chipEditor.js`, `src/ui/workshopView.js`, `src/tools/editor.js`, `src/tools/arenaTestPanel.js` | `uiEditors.test.js`, `chipEditorBattleplan.test.js`, `testModeAndArenaPanel.test.js` |
-| **Spielmodi, Bootcamp, Missionen, Karriere, Ranglisten, Testmodus** | `06_SPEC_MODES_MULTIPLAYER_META.md` + `01C` | `src/gameplay/modeManager.js`, `src/gameplay/careerManager.js`, `src/main.js` | `p4ModesCareer.test.js`, `testModeAndArenaPanel.test.js` |
-| **Architektur, Determinismus (`rng`/`FIXED_DT`), Save, Audio, WebRTC** | `00_SPEC_CORE_ARCHITECTURE.md` + `01C` (§6) | `src/main.js`, `src/core/*`, `src/storage/*`, `src/audio/*`, `src/gameplay/inputRouter.js` | `inputRouter.test.js`, `saveMigration.test.js`, `configIntegrity.test.js` |
+| **Balance, Chassis, Waffen, Items, Phase-4-Configs, Upgrades (`J1–J8`)** | `01A_SPEC_UNITS_WEAPONS_COMBAT.md` | `src/config/balanceConfig.js`, `src/config/unitsConfig.js`, `src/config/weaponsRegistry.js` | `configIntegrity.test.js`, `phase4VisualFeedback.test.js` |
+| **Waffen-Logik, Ballistik, Mörser (`A4/A5/A8`), Hit-Zonen, Decals/Ricochet** | `01A` + `03_SPEC_GAMEPLAY_POSSESSION.md` | `src/gameplay/weapons.js`, `src/gameplay/items.js` | `voxelDdaWeapons.test.js`, `muzzleOrigins.test.js`, `phase4RegressionFixes.test.js` |
+| **Chips (62/`F1`), `DEFAULT_CHIP_CONFIGS`, KI-Worker, Pathfinding, Cluster** | `01B_SPEC_CHIPS_AI_DATA.md` + `04_SPEC_CHIPS_AI_WORKER.md` | `src/gameplay/chipEvaluatorCore.js`, `src/gameplay/botManager.js`, `src/gameplay/aiWorker.js` | `chipsAiWorker.test.js`, `arenaFramingAndBotAi.test.js`, `phase1DeterminismAndParity.test.js` |
+| **3D-Welt, Renderer, Pools, Explosionen, Rauch, Hex-Arena, Tiles, Events** | `02_SPEC_ARENA_WORLD_RENDERER.md` | `src/world/worldRenderer.js`, `src/world/arenaRegistry.js`, `src/world/mazeGenerator.js`, `src/gameplay/spawnUtils.js` | `arenaGenerator.test.js`, `propBuilders.test.js`, `tacticalBatchFixes.test.js` |
+| **3D-Bot-Modelle, IK-Beine, Ketten, Teamfarben, Props, Texturen, `v1.5` Ref.** | `07_SPEC_VISUAL_ART_DIRECTION.md` | `src/world/models/unitBuilders.js`, `src/world/models/propBuilders.js`, `src/world/textureAtlas.js` | `unitBuilders.test.js`, `propBuilders.test.js`, `visualRadarAudioFixes.test.js` |
+| **Umwelt, 24h-Clock, Wetter, Wind, Air/Ground-Events, Trophäen, Audio-129** | `01C_SPEC_WORLD_META_UI_AUDIO.md` + `02` (§9) | `src/world/environmentSystem.js`, `src/audio/audioEngine.js` | `environmentSystem.test.js`, `configIntegrity.test.js` |
+| **Ego-Steuerung, Drohne, Possession, Befehle, `TAB`-Visier, Bergung, Sapper** | `03_SPEC_GAMEPLAY_POSSESSION.md` | `src/gameplay/playerController.js`, `src/gameplay/possession.js`, `src/gameplay/commandPost.js` | `possessionController.test.js`, `commandPost.test.js`, `keybinds.test.js` |
+| **HUD, Fadenkreuz, Hex-/Rundradar (`G7`), Live-Galerie, Chip-Editor, Werkstatt, Settings, Codex** | `05A_SPEC_UI_HUD_WORKSHOP_CODEX.md` + `08_SPEC_UI_THEME_AND_ICONS.md` | `src/ui/ui.js`, `src/ui/combatHud.js`, `src/ui/minimap.js`, `src/ui/unitGalleryModal.js`, `src/ui/chipEditor.js`, `src/ui/workshopView.js`, `src/ui/settingsModal.js` | `uiEditors.test.js`, `chipEditorBattleplan.test.js`, `visualRadarAudioFixes.test.js`, `phase4VisualFeedback.test.js` |
+| **Test-/Sektor-/Arena-/Campaign-Editoren (`I1–I5`), Test-Panel, Replay, DevMode** | `05B_SPEC_EDITORS_REPLAY_DEVMODE.md` | `src/tools/editor.js`, `src/tools/arenaTestPanel.js`, `src/tools/devMode.js`, `src/gameplay/replayRecorder.js` | `uiEditors.test.js`, `testModeAndArenaPanel.test.js` |
+| **Spielmodi, Bootcamp, 7 Missionen (`H1–H6`), Horde/Survival, Karriere, Rankings, WebRTC** | `06_SPEC_MODES_MULTIPLAYER_META.md` + `01C` | `src/gameplay/modeManager.js`, `src/gameplay/careerManager.js`, `src/main.js` | `p4ModesCareer.test.js`, `testModeAndArenaPanel.test.js` |
+| **Architektur, Determinismus, `eventBus`, `CommandFrame`, IndexedDB-31, Backup, Audio** | `00_SPEC_CORE_ARCHITECTURE.md` + `01C` (§6) | `src/main.js`, `src/core/*`, `src/storage/*`, `src/audio/*`, `src/gameplay/inputRouter.js` | `inputRouter.test.js`, `saveMigration.test.js`, `configIntegrity.test.js` |
 | **Sapper, Wracks, Abschleppseil, Gadgets** | `03` (§6–7) + `01A` (§5–6) | `src/gameplay/sapperSystem.js`, `src/gameplay/wreckSystem.js`, `src/gameplay/items.js` | `sapperWreckGadgets.test.js` |
+| **Traceability / Konfliktprüfung (`DELTA v1.5`, `A1–K8`, `Kritik #1–#20`, `Bugs #1–#16`)** | `BACKLOG_TRACEABILITY.md` | — | Audit-Skript (`verify_zero_loss.py`) |
 
 ## 4. DATEI-INVENTAR (`docs/`)
-### `docs/specs/` (12 autoritative Modul-Specs)
-| Datei | Inhalt | Größe/Rolle |
+### `docs/specs/` (14 autoritative Zero-Loss Modul-Specs)
+*(Historische Delta-Dateien `DIFF_SPEC` / `DIFF_SPEC_AI` wurden in `c8cf593` in `00–08` konsolidiert; alle darin enthaltenen Werte sind verlustfrei hier erhalten.)*
+| Datei | Inhalt | Rolle |
 |---|---|---|
-| `SPEC_INDEX.md` | Routing-Matrix, globale Invarianten, Tag-Legende | Einstieg |
-| `00_SPEC_CORE_ARCHITECTURE.md` | Branding, Non-Goals, Tech-Stack, iGPU-Vertrag, Determinismus, Save-Schema, Audio-Engine, Module-API | Architektur |
-| `01A_SPEC_UNITS_WEAPONS_COMBAT.md` | `PERF_CONFIG`, `17` Chassis, `20` Waffen (v1.6 Felder), §12 Combat-Configs, Items/Minen/Gadgets, Mods, Specs, Wreck-Decay, `[PLANNED]` Balance/Caps | Daten A |
-| `01B_SPEC_CHIPS_AI_DATA.md` | `62` Chips (`15S/26A/15C/6F`), `OVERCLOCK_SYNERGIES`, `DEFAULT_CHIP_CONFIGS` (17 Chassis), Doktrinen/Cluster, KI-Parameter | Daten B |
-| `01C_SPEC_WORLD_META_UI_AUDIO.md` | Ökonomie/Leitposten, Umwelt/Wetter/Events, Ränge/Trophäen/Contracts/Net, Grafik/Colorblind, Keybinds (v1.6), `114+6` Audio-Keys | Daten C |
-| `02_SPEC_ARENA_WORLD_RENDERER.md` | Three.js Renderer, `16x16` Chunks, Pools, Atlas, Hex-Arenen, `Voxel-DDA`, Umwelt-VFX, Decal/Smoke/Explosion/Collision-Specs | Welt/3D |
-| `03_SPEC_GAMEPLAY_POSSESSION.md` | Ego/Drohne (`3–50m`), Mörser-Ballistik, Aim-Lock, 6-Slot-Possession, Direktbefehle, `TAB`-Visier, Bergung, Sapper, Ceasefire | Gameplay |
-| `04_SPEC_CHIPS_AI_WORKER.md` | Chip-Evaluator, Web Worker (`>=30` Units) + Paritäts-Fix, `2D-BFS`, Cluster-Choreografie, Doktrinen, Stau-/Mörser-KI | KI/Worker |
-| `05_SPEC_UI_EDITORS_REPLAY.md` | 3-Ebenen-UI, Live-Galerie, Chip-Editor, HUD, Hex-Radar, Editoren, Replay-Player, Settings, Codex, DevMode | UI/Tools |
-| `06_SPEC_MODES_MULTIPLAYER_META.md` | Modi (3-Säulen-Fokus), Bootcamp 10, 7 Missionen, Horde/Survival, 50v50/WEGO, WebRTC (`[DEFERRED P8]`), Karriere/Rankings | Modi/Meta |
-| `07_SPEC_VISUAL_ART_DIRECTION.md` | Hard-Surface Comic-Outline, Teamfarben Option A, Beleuchtung, `ARENA_THEMES`, 2-Bone-IK, Panzerketten, 18 Blueprints, VFX-Budget | Art/3D |
-| `08_SPEC_UI_THEME_AND_ICONS.md` | `theme.css` Tokens, `62` SVG-Chip-Icons, 3-Zonen-Startmenü, Galerie, Chip-Editor, HUD/Scope/Radar, Modal-/`Escape`-Kette | UI-Theme |
+| `SPEC_INDEX.md` | Routing-Matrix, globale Invarianten, **`ZERO_LOSS_SPEC_GOVERNANCE`**, Tag-Legende | Einstieg |
+| `BACKLOG_TRACEABILITY.md` | 1:1-Matrix für `DELTA v1.5`, `A1–K8`, `R1–R16`, `J7` (10), `Kritik #1–#20`, `Bugs #1–#16` | Nachverfolgung |
+| `00_SPEC_CORE_ARCHITECTURE.md` | Branding, Non-Goals, iGPU-Vertrag, `dirty`-Flags, `eventBus` (35+), `CommandFrame` (18), IndexedDB (31), Backup, Audio (129), P0–P8 | Architektur |
+| `01A_SPEC_UNITS_WEAPONS_COMBAT.md` | `PERF_CONFIG`, `17` Chassis (`spotter_drone` inkl. `POINT_DEFENSE_LASER`), `20` Waffen, §12 + P4-Configs, Items/Mods/Specs, `J1` 10-Attribut-Tabelle + Caps, `K7` Config-Namen | Daten A |
+| `01B_SPEC_CHIPS_AI_DATA.md` | `62` Chips (`15S/26A/15C/6F`, +`F1` `64`), `OVERCLOCK_SYNERGIES`, `DEFAULT_CHIP_CONFIGS` (17 Live-Sync `b4391ac`), Doktrinen/Cluster, `rangeOverride` | Daten B |
+| `01C_SPEC_WORLD_META_UI_AUDIO.md` | Ökonomie/Leitposten, Umwelt/Wetter/Events (voll), `12` Trophäen-Bedingungen, Ränge/Contracts/Net, Grafik/Colorblind, Keybinds (v1.6+P5), Prefabs, Voice-Packs, **`129` Audio-Keys** | Daten C |
+| `02_SPEC_ARENA_WORLD_RENDERER.md` | Three.js, `16x16` Chunks, Pools, Atlas, `C5`, komplette Tile-/Missions-Matrix (inkl. `TILE.WATER`), `F5/F6`, `D1–D4`, Hex/`200x200`-Cap, Spezial-Kameras | Welt/3D |
+| `03_SPEC_GAMEPLAY_POSSESSION.md` | Ego/Drohne (`3–50m`), `A5`/`A8`/`K3`, 6-Slot-Possession (`[OPEN DEBT]` Split), Anti-Autobattler, Befehle (`F` vs `H`), Anti-Stealth-Drohne, `TAB`, Bergung, Sapper, `K2`, Schießstand | Gameplay |
+| `04_SPEC_CHIPS_AI_WORKER.md` | Chip-Evaluator, komplette 62-Chip-Semantik, `aiWorker` Message-Schema + `mapRevision`, Archetyp-Tile-Nutzung, `G9`, Cluster-Graph, Gegner-/Konter-KI, `AI_TAKEOVER_FALLBACK` | KI/Worker |
+| `05A_SPEC_UI_HUD_WORKSHOP_CODEX.md` | 3-Ebenen-Navigation, Pre-Battle-Prep, 18er 2-Reihen-Live-Galerie, HUD (`#16`/`B1–B5`), Hex-/Rundradar (`G7`), Werkstatt (9 Tabs), Chip-Editor, 5-Tab-Settings, Tooltips, Codex (6 Tabs) | UI A |
+| `05B_SPEC_EDITORS_REPLAY_DEVMODE.md` | Test-/Sektor-/Voll-Arena-/Campaign-Editoren (alle Makros/Tabs + `I1–I5`), `arenaTestPanel` (`Ctrl+E`), Film-Replay + `COOP_REPLAY_REVIEW`, `DevMode` (`F2`) | UI B / Tools |
+| `06_SPEC_MODES_MULTIPLAYER_META.md` | 11+ Modi (3-Säulen-Fokus), Bootcamp M1–M10, 7 Missionen (`H1–H6`), Horde W1–W5, Survival, 50v50/WEGO, WebRTC-Balancing (`1v1/2v1/2v2/2v2v2`), `K6`, Karriere, MVP/Coach/Dispatch, Chronicle, Radar-Formeln, 6 Ranglisten, JSON | Modi/Meta |
+| `07_SPEC_VISUAL_ART_DIRECTION.md` | Hard-Surface Comic-Outline, Option A + `OPTION_A_V1_5_REFERENCE`, `PIVOT_TREE`, 2-Bone-IK (`#5`), `C1`/`C5`/`K8`, 18 Blueprints + Team-Zonen, Props, `TRIANGLE_BUDGET`, `EXTENSION CHECKLIST` | Art/3D |
+| `08_SPEC_UI_THEME_AND_ICONS.md` | `theme.css` Tokens, Colorblind CSS-Overrides, Phase-4 Typografie, **62 SVG-Chip-Vektormotive**, Galerie, `CHIP_ERROR_BADGES`-Trigger, Battleplan, HUD/Scope/Radar, `Escape`-Kette | UI-Theme |
 
 ### `docs/` (Multi-Chat-Gedächtnis)
-- `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8`), Status, Gemini-Modus, Copy-Paste-Startprompts.
-- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `Phase 0+`).
-- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand + Regressions-Guardrails.
+- `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8`), Commit-Hashes, Gemini-Modus, Startprompt (`Phase 5`), Zero-Loss-Gate.
+- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation`).
+- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`b4391ac`), ehrliche Schulden & Regressions-Guardrails.
 
 ## 5. STATUS-TAG-LEGENDE
-- **`[IMPLEMENTED v1.6]`** — Live im Code vorhanden (Standard für nicht anders markierte Bestands-Abschnitte).
+- **`[IMPLEMENTED v1.6]`** — Live im Code vor Phase 1 (verifizierter Bestand).
 - **`[IMPLEMENTED v1.7-P1]`** — In Phase 1 (`7e17dc4`) umgesetzt.
-- **`[PLANNED P2]` .. `[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (siehe `docs/ROADMAP_PROGRESS.md`).
+- **`[IMPLEMENTED v1.7-P2]`** — In Phase 2 (`81735d7` konsolidiert) umgesetzt.
+- **`[IMPLEMENTED v1.7-P3]`** — In Phase 3 (`81735d7` konsolidiert) umgesetzt.
+- **`[IMPLEMENTED v1.7-P4]`** — In Phase 4 (`92383dd`) umgesetzt.
+- **`[IMPLEMENTED b4391ac]`** — Im Regressions-Fix-Commit `b4391ac` umgesetzt.
+- **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code `b4391ac` nachweislich noch offen (z. B. `possession.js:879 updateAutonomousBots()`).
+- **`[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).
+- **`[SUPERSEDED by ...]`** — Bewusst durch eine neuere Entscheidung/Regel ersetzt; Ursprung bleibt dokumentiert.
 - **`[NON-GOAL]`** — Explizit gestrichen, NICHT implementieren.

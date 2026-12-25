@@ -2,6 +2,32 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.8-spec-consolidation — Zero-Loss Spec Consolidation & b4391ac Sync] — 2026-12-25
+*Nur `docs/` geändert + Backup-ZIP `TACTICAL_WARFARE_SPECS_v1.8-zero-loss.zip` — KEIN `src/`-/`tests/`-Edit, KEIN Build.*
+### Added
+- **`ZERO_LOSS_SPEC_GOVERNANCE`** in `docs/specs/SPEC_INDEX.md` §2.1, `00_SPEC_CORE_ARCHITECTURE.md` §15 und `docs/ROADMAP_PROGRESS.md` (Zero Semantic Deletion, Split statt Kürzen, explizite `[NON-GOAL]`/`[SUPERSEDED]`-Disposition, automatisches Zero-Loss-Audit, ehrliche `[OPEN DEBT]`-Tags).
+- **`docs/specs/BACKLOG_TRACEABILITY.md`**: Vollständige 1:1-Rückverfolgungsmatrix für `DELTA_SPEC_v1.5.md`, `Neue_Ideen_Brainstorming.txt` (`A1–I5` + `R1–R16`), `Bot_Upgrade_Brainstorming_.txt` (`J1–J8` inkl. 10 `J7`-Risiken + `K1–K8`), `Kritik_Schwachstellen.txt` (`#1–#20`), User-Bugs (`#1–#16`) & Code-Schulden.
+- **`05A_SPEC_UI_HUD_WORKSHOP_CODEX.md`** & **`05B_SPEC_EDITORS_REPLAY_DEVMODE.md`** (verlustfreier Split der bisherigen `05_SPEC_UI_EDITORS_REPLAY.md`).
+
+### Changed
+- **Zero-Loss-Wiederherstellung aller Phase-0-Kürzungen** aus den hochgeladenen Pre-Phase-0-Specs (`00–08`) und `d18567e:08_SPEC`:
+  - `00`: komplettes **31-Key**-IndexedDB-JSON-Schema (`schemaVersion` + `30` Daten-Blöcke), alle 35+ `eventBus`-Events (+ `combat:miss`/`player:hit`), vollständiges 18-Feld-`CommandFrame`-JSON, Save-Migration, Backup-Vault-Details, `dirty`-Flag-Regel (`Kritik #7`), `P0`-Erfolgskriterium.
+  - `01A`: vollständige `J1` 10-Attribut-Tabelle + P7-Hart-Caps + `J7` (10 Guardrails), `K7` Config-Namen, `EPILEPSY_SAFETY_CONFIG`/`MUZZLE_FLASH_CONFIG`/`COMBAT_FEEDBACK_CONFIG`, `spotter_drone` + `POINT_DEFENSE_LASER` (`b4391ac`), `200×200`-Cap.
+  - `01B`: exakter Live-Sync aller 17 `DEFAULT_CHIP_CONFIGS` (`b4391ac`), `rangeOverride:true` (`G1`), `F1` (`A_DUCK`/`C_DUCKING`, `62 -> 64` `[DEFERRED P6]`).
+  - `01C`: alle 12 Trophäen-Freischaltbedingungen, `AIR_EVENTS`/`GROUND_EVENTS`-Details, `EDITOR_PREFABS_CATALOG`-Tiles, `VOICE_PACKS_PRESETS`-Stile, alle **`129` offiziellen `AUDIO_REGISTRY`-Keys** (`114+6+9`), konfliktfreie Keybinds (`KeyF+1..4` Flanke / **`KeyH+1..4`** Formationen `[PLANNED P5]` / `AltLeft` Free-Look).
+  - `02`: `TILE.WATER`, alle Missions-Ziele (`VIP_CELL`..`ENERGY_NODES`), `NEUTRAL_SPAWN`, 3 `NEUTRAL_HARDPOINTS`, kuratierte Maps, `C5`, `F5/F6`, `D1–D4`, Nacht-/Wind-/Kamera-Details.
+  - `03`: Anti-Stealth-Drohnen-Regel, alle 10 `TAB`-Aktionen, `LOW_PROFILE`, `FIRING_RANGE`-Spawns/Schalter, `A5` (3 Granat-Typen), `A8` (Einschlag-Blitz `<=0.10s`), `K2/K3/K8`, `Kritik #10` Anti-Autobattler.
+  - `04`: vollständige 62-Chip-Semantik, `aiWorker`-Message-Schema, Archetyp-Tile-Nutzung, `TETHER`/`TRIGGER`/`FALLBACK`-Semantik, P0/P1/P3-Gegner-/Konter-KI, `AI_TAKEOVER_FALLBACK`, `G9`.
+  - `06`: vollständige `M1–M10` Bootcamp-Blöcke, 7 Missions-Abläufe + `H1–H6`, `HORDE_BASTION` `W1–W5`, WebRTC-Format-Balancing (`1v1/2v1/2v2/2v2v2`), `POST_MATCH_ALL_CHAT`, `K6`/`K2`, MVP/Coach/Dispatch, Chronicle-Filter, Roster-Sortierungen, 4-Achsen-Radar-Formeln, 6 Ranglisten.
+  - `07`: Bauteil-Mapping, `OPTION_A_V1_5_REFERENCE` (archiviertes `INDUSTRIAL` `#8C96A6`, dunklere Struktur-Hexes & wärmere Licht-Presets), `PIVOT_TREE`, 18-Einheiten-Tabelle inkl. Team-Zonen/`.glb`, Prop-Maße, `TRIANGLE_BUDGET`, `EXTENSION CHECKLIST`.
+  - `08`: `COLORBLIND_CSS_OVERRIDES`, komplette **62-Symbol-Vektormotiv-Tabelle** (`d18567e`), `CHIP_ERROR_BADGES`-Trigger-Tabelle, `9x2`-Galerie (`18` Modelle ohne Podest/Scroll), Phase-4 Typografie, `hasBlockingModalOpen()`, Frame-Step `-1f/+1f`.
+- **`ROADMAP_PROGRESS.md` & `BUILD_STATUS.md`**: Commit-Hashes, Phase-5-Startprompt, `25` Test-Dateien, `129` Audio-Keys, ehrlicher `[OPEN DEBT]`-Vermerk für **`possession.js:879 updateAutonomousBots()`**.
+
+### Removed
+- `docs/specs/05_SPEC_UI_EDITORS_REPLAY.md` (verlustfrei ersetzt durch `05A` + `05B`).
+
+---
+
 ## [v1.7-phase4 — Konsolidiert (Phase 0–4) + Juggernaut/Radar-KI-Fix] — 2026-12-25
 ### Added
 - **#5 Artikulierte Mehr-Gelenk-2-Bone-IK**: `heavy_mortar_walker` (4 Beine, 4-Takt-Gang) & `leech` (6 Beine, Tripod-Gang) mit `hipYawPivot`, `thighLen`, `kneePivot` & `shinLen` über `solve2BoneIK` (`mortar` bleibt **2-beinig**).

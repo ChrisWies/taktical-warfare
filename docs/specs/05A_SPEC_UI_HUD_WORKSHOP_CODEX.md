@@ -1,0 +1,98 @@
+# 05A_SPEC_UI_HUD_WORKSHOP_CODEX.md — NAVIGATION, GALERIE, HUD, RADAR, WERKSTATT, CHIP-EDITOR, SETTINGS & HILFE
+# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV (Teil A des verlustfreien Splits von 05_SPEC_UI_EDITORS_REPLAY.md; Teil B -> 05B)
+# Tags: [IMPLEMENTED v1.6/v1.7-P1..P4] · [PLANNED P5/P7] · [DEFERRED P8]
+# OWNS_FILES: src/ui/ui.js, src/ui/combatHud.js, src/ui/minimap.js, src/ui/chipEditor.js, src/ui/workshopView.js, src/ui/unitGalleryModal.js, src/ui/settingsModal.js, src/ui/fieldManualModal.js, src/ui/tooltipManager.js, src/ui/mvpPodium.js, src/ui/dispatchCard.js
+# EXPORTS_SOT: computeRadarHeadingAngle, createUnitGalleryModal, getWorkshopPurchaseGate, isTesterModeEnabled, WORKSHOP_BOOTCAMP_REQUIREMENTS
+# INVARIANTS: combatHud Update ~0.12s (8.3 Hz) | UI-Listener nutzen dirty-Flags (15–20 Hz, P5) | 1 Tooltip-DOM-Node | PointerLock-Freigabe via releasePointerLockProgrammatically() | Epilepsy <=0.10s / <=1Hz
+# TESTS: tests/uiEditors.test.js, tests/chipEditorBattleplan.test.js, tests/testModeAndArenaPanel.test.js, tests/visualRadarAudioFixes.test.js, tests/tacticalBatchFixes.test.js, tests/phase4VisualFeedback.test.js
+
+*Design-Tokens, 62 SVG-Icon-Motive & Modal-`Escape`-Kette -> `08_SPEC_UI_THEME_AND_ICONS.md` | Editoren, Test-Panel, Replay & DevMode -> `05B_SPEC_EDITORS_REPLAY_DEVMODE.md`.*
+
+## 1. DESIGN SYSTEM (`src/ui/theme.css`) & SVG-SPRITES (`[IMPLEMENTED v1.6/P4]`)
+- **Farben**: Dunkles Schiefer-UI (`--bg: #0D1117`, `--panel: #161B22`, `--border: 1px solid #30363D`).
+- **Typografie**: Phase-4 IST = fette, technisch/futuristische Großbuchstaben-Labels (`font-weight: 700/800`, `letter-spacing: 0.06em`, `text-transform: uppercase`) für starke Lesbarkeit auf hellen Arenen (baut auf v1.5 `font-weight: 600` auf).
+- **SVG-Sprite (`public/icons/chips-sprite.svg`)**: `fill="currentColor"`, automatisch eingefärbt nach Farbfamilie: `Sensor=#00D8FF` | `Aktion=#00E676` | `Bedingung=#FFC400` | `Funk=#D500F9` | `Fehler=#FF1744` | `Markiert=#FFD600` | `Neutral=#FF9100`.
+- **Barrierefreiheit**: `COLORBLIND_PALETTES` (`01C` §4.2) + Minimap-Formen (`Kreis`=Allianz, `Dreieck`=Gegner 1, `Raute`=Gegner 2) + `hudScale` (`85%–120%`) + FPS-Zähler (oben rechts, Default `AN`).
+
+## 2. 3-EBENEN-NAVIGATION (`src/ui/ui.js`, Zero-Loss)
+### 2.1 Ebene 1 — 3-Zonen-Startbildschirm (ausschließlich Live-3D-Hangar, Kampf-Sim via `dispose()` beendet)
+- **Hintergrund**: Live-3D-Hangar mit eigenem Squad, Lackierungen, Veteranen-Sternen & 3D-`TROPHY_CABINET` (`12` Hologramme).
+- **Top-Statusleiste**: `callsign#friendTag` (klickbar -> Rufname editieren), Kommandanten-Rang-Badge, `SQUAD_EMBLEM`, `Scrap`, `Power-Score`, `Bracket`, `Arena-Rating`, Audio-Slider (`master`/`sfx`/`music`/`voiceSynth`, Mute).
+- **Links (Hauptmenü)**: Exakt `5` Haupt-Buttons (`EINSATZ STARTEN` | `WERKSTATT & SQUAD` | `ARENA- & SEKTOR-EDITOR` | `LABOR & ANALYSE` | `IMPORT / EXPORT (JSON)`), **`ARENA-DUELL / TEAM-SKIRMISH [VORSCHAU]`** (reines UI-Mockup `1v1`, `2v2`, `3v3`, `3v2`, `4v1`, `5v1`, Labyrinth vs. Zufalls-Arena, Größe, Umwelt/Events als Ausblick auf P8), sowie **`[SPIEL BEENDEN]`** (speichert Profil atomar -> `window.close()` + sauberer Abschluss-Screen).
+- **Unten mittig (Testmodus-Rahmen)**: Direktstart in die Test-Arena (`50–200` Cap `[IMPLEMENTED v1.7-P2]`, Einheiten/Seite, Default `#tw-testmode-layout='hex'` `[IMPLEMENTED v1.7-P2]`, Checkbox `startAsSpectator` für Leitstand-Start), Button **`[LIVE-GALERIE]`**.
+- **Rechts (Quests-Rahmen `TACTICAL_CONTRACTS`)**: Scrollbarer Container `.tw-contracts-scroll` (alle offenen Daily-/Weekly-Verträge ohne Hard-Cap / ohne `.slice(0,4)`; eingelöste `c.claimed` ausgeblendet).
+- **Onboarding**: Neues Profil zeigt `BOOTCAMP STARTEN (1/10)` + Sekundär-Button `Bootcamp überspringen` (Bootcamp bleibt danach im Menü auswählbar!).
+- **Werkzeug-Ecke (unten rechts)**: Zahnrad (`SETTINGS_MODAL`), **`[?]`** (`FIELD_MANUAL_CODEX`), `[KAMERA / SHOWCASE]` (`HANGAR_PHOTO_MODE`), `Reload sounds`.
+
+### 2.2 Interaktive 3D-„LIVE-GALERIE“ (`src/ui/unitGalleryModal.js`, `[IMPLEMENTED v1.7-P4]`)
+- **Oben**: Kompaktes **2-Reihen-Grid (`grid-template-columns: repeat(9, minmax(0, 1fr))`)** ohne Scrollen mit echt gerenderten 3D-Vorschaukacheln aller **`18` Modelle (`17` Chassis + `CARGO_DRONE`)** über geteilten Offscreen-WebGLRenderer (`buildUnitModel` + `disposeUnitGroup`). *(Hinweis: `ROADMAP` P4 nannte textlich „17 Kacheln“, Live-Code `unitGalleryModal.js:383` rendert `18` im `9x2`-Grid.)*
+- **Mitte**: **Ohne Podest**, Bots & Drohnen sauber zentriert (Drohnen ohne Lichtkegel), freie Orbit-Rotation (Maus ziehen), Zoom (Mausrad), Teamfarben-Umschalter (`TEAM_BLUE` / `TEAM_RED` / `TEAM_GOLD` / `NEUTRAL_HOSTILE`), vollständige **Detailinfos links unten** und Button **`[FEUERN / AKTION TESTEN]`** (Mündungsfeuer, Rückstoß, echter Audio-Key, Drohnen-Sichtkegel, AWACS-Radar-Sweep-Ring, Aegis-110°-Schild, Mole-Bohrer, Juggernaut-Minigun) + striktes `dispose()` beim Schließen.
+
+### 2.3 Ebene 2 — Kampf-Zentrale (vollständige 3-Spalten-Pre-Battle-Prep, Zero-Loss)
+- **Schritt A (Modus-Kacheln)**: `Solo-Run (Standard)` | `Solo-Run (Groß)` | `Squad vs Squad` | `MASSEN-WARFARE (50v50)` | `Einsatz-Missionen & Wellen (Solo / 2P-Koop)` | `Endlose Belagerung` | `Online-Lobby (Host / Beitreten) [UI-Skelett]` | `Liga` | `Trainings-Generator` (Dropdown Fokus + Größe `40/60/80` + Seed + `Szenario generieren & starten`) | `Custom / Herausforderungen / Mini-Kampagnen`.
+- **Schritt B (Pre-Battle-Prep, 3 Spalten)**:
+  - *Links*: Arena-Wahl (Kuratiert/Generator/Custom/Wabe), **Wetter-Vorschau-Ticker (`3 Min` Vorschau + Regen/Wind/Tageszeit/Jahreszeit/Events)**, Missions-Badges (`ammoMultiplier`, `startHpScale`, `unitRestrictions`), Gegner-Doktrin (`AI_DOCTRINES`), **`INTEL_BRIEFING`** (`15 Scrap`, `intel_decrypt_beep` -> enthüllt `2` taktische Hinweise über Gegner).
+  - *Mitte*: Tiefe Aufstellungszone (`25–30%`, `WING_LEFT`/`WING_RIGHT` im Koop/PvP), Cluster-Platzierung, `clusterLinks`-Pfeile, `formationRotation` vs `initialHeading`, **`Pre-Battle Ghost-Path`** (`6.0s` Vorschau), `4` Schablonen.
+  - *Rechts*: Squad-Liste, Power-Score & Bracket-Check, Repair-Bay, **`QUICK_DOCTRINE_LOADOUTS` (`3` Slots: Tag / Nacht+Sturm / Anti-Panzer+Sabotage, ab Rang 6 `+1`)**, Lobby-Steuerung (`Lokal` | `Host -> 6-stelliger Raum-Code` | `Client -> Code`), Format (`1v1`|`2v1`|`2v2`|`2v2v2`), Slot-Füllung (`Client`/`KI-Doktrin`/`.squad.json` + **`2` Spectator-Slots**), Karten-Größe (`60`|`100`|`160/200`), `commsSettings`-Matrix.
+
+### 2.4 Ebene 3 — In-Game-HUD (`src/ui/combatHud.js`, `~8.3 Hz` gedrosselt, Zero-Loss)
+- **Minimal-HUD (Ego)**: **`5` Kernmetriken sofort (`Kills`, `Tode`, `Schaden`, `Trefferquote %`, `Überlebenszeit`)**; **Munitions-Box (unten rechts)** strikt linksbündig + roter Fortschrittsbalken (`#FF3D00`) + **Cooldown-Balken** (`#tw-cooldown-bar`); Possession-Uplink-Balken; Wind-Kompass-Pfeil; Match-Timer & Tageszeit-Uhr; `commandEnergy`; **`SURVIVAL_GHOST_PACEMAKER` Pace-Balken**; Killcam-Vektor / `TACTICAL_CEASEFIRE`-Banner / `[KI-UEBERNAHME // OFFLINE]`-Badges; Voice-Pack-Funkzeile; Bootcamp `1-Zeilen-Prompt`; **Alarm-Sprung `[LEERTASTE]`**.
+- **Kontext-Hinweis**: `E = Pedestal` / `E = Interagieren` nur bei **`< 2.5m`** Abstand.
+- **Waffen-Auswahl-Rad**: Taste `B` oder Mittelklick (initial `display:none`; im Testmodus zusätzlich HUD-Button; im Ego wechselt Mausrad direkt durch Waffen).
+- **Sniper-Scope-Overlay**: Kreisrundes Zielfernrohr (`#tw-sniper-scope`) bei `RMB` mit `SNIPER_RIFLE` (`feedback.sniperScoped`).
+- **Toolbar**: Fest gepinnter **`Abbrechen`**-Button (`abortBattle()`, ohne Crash).
+- **Drohnen-Leitstand & Pause-Inspection**: `#tw-btn-commander-mode` (`C`/`K`, Icon wechselt Auge/Roboterkopf), `[T] Top-Down`, `Space` Freeze (`simDt=0`) + `inspectedBot`-Info-Card + **`[IMPLEMENTED v1.7-P2]` #3** LMB Pause-Klick-Jump.
+- **Echtzeit-Umwelt-Regler (exklusiv Testmodus, auch `F4`)**:
+  - *Links*: Uhrzeit-Schieberegler (`00:00–24:00`) + Digital-Anzeige + Zeitfluss-Toggle + Jahreszeit-Buttons (`Sommer`, `Herbst`, `Winter`, `Industrial/Armeeblau`).
+  - *Rechts*: Wetter-Buttons (`Klar`, `Leichter Regen`, `Starkregen`, `Nebel`, `Sandsturm`, `Schneesturm`, `Ionensturm`), Windstärke-Regler & Event-Auslöser (`Erdbeben`, `Luftschlag`, `EMP-Welle`, `Leuchtkugel`).
+- **`[IMPLEMENTED v1.7-P4]` #16 Live-Ziel-Fadenkreuz & `B1–B5` Feedback**:
+  - Live-Fadenkreuz: **Rot** (pulsierend `<=1 Hz`, `.is-target-in-range`) wenn Gegner in LOS & `<= maxRange`; **Gelb/Orange** (`.is-target-out-of-range` + `#tw-crosshair-range` Distanz) bei `> maxRange`; sonst Weiß.
+  - Post-Shot: `B1` Hit-Marker (`Rot=Hit`, `Gelb=>maxRange`, `Blau=Schild`, `Gold=Krit`, `Weiß=Miss`), `B2` Spieler-Treffer-Flash (**`<=0.10s`!**) + Shake + Richtungs-Indikator (`#tw-damage-dir`), `B4` Low-HP `<30%` / Low-Ammo `<25%`.
+- **`[PLANNED P5]` Formations-Radar-Ring, `K8` TAB-1–5 & Kontext-Radial (`Kritik #11`)**:
+  - Kompakter **Formations-Radar-Ring (`~72×72px`)** für `H+1..4` Formationen (`G6`, Toggle).
+  - `K8`: Im `TAB`-Visier Auswahl von Anzahl `1–5` Einheiten + Formation.
+  - Kontextsensitives Ping-/Radial-System entlastet `DEFAULT_KEYBINDS_TABLE`.
+- **`TAB`-Taktik-Visier**: Halbtransparentes Overlay, Maus entsperrt -> Minimap (`TACTICAL_SKETCH_PEN` RMB `6s`, max `20` Pkt, allianzisoliert), `Go-Codes`, Cluster-Stances, Wegpunkte, `Geister-Ping`, `Live-Chip-Override`, `CARGO_DRONE` (+ Wind-Drift-Pfeil & Tiefflug-Toggle), `RECON_SWEEP`-Linie, `[BERGEN / ABSCHLEPPEN]`, Teampartner-Mute, Ceasefire-Button.
+- **Drohnen-Leitposten-HUD**: Frei / Follow / Orbit / Top-Down (beachtet Anti-Stealth-Sensor-Sichtbarkeitsregel, `03` §5).
+- **Overlays**: `V` = `QUICK_CHAT` (`12` Nachrichten + Auto-Ping) | `F1` = Kontext-Live-Spickzettel (`EGO`/`DRONE`/`TAB_VISOR`/`SPECTATOR`) | `ESC` = Pause + `SETTINGS_MODAL`.
+- **Stats-Konsole & `F2` DevMode**: Beide scrollbar (`max-height + overflow-y: auto`).
+
+## 3. RADAR / MINIMAP (`src/ui/minimap.js`)
+- **`[IMPLEMENTED v1.6]`**: Colorblind-Formen (`Kreis`/`Dreieck`/`Raute`), `computeRadarHeadingAngle(yaw) = atan2(-Math.cos(rawYaw), -Math.sin(rawYaw))`, Drohnen-Symbol + Sichtkegel, `TACTICAL_SKETCH_PEN` (`RMB`, `6s`, max `20` Pkt, allianzisoliert), `Ghost-Path`, `ClusterLinks`, `ReconSweep`, `CargoDrone`-Winddrift, Hex-Arena-Umriss.
+- **`[IMPLEMENTED v1.7-P2]` #2 Sechseck-Radar & spielerzentrierter Viewport**: Bei Hex-Arenen Clip & Rahmen **sechseckig** statt rund; ab `>70m` Arena-Größe automatisch auf Spieler/Drohne zentriert (`RADAR_VIEW_DIAMETER_M = 70`), echte Grenzen laufen dynamisch ins Bild.
+- **`[PLANNED P5]` `G7` Rundradar-Bot-Statusfarben**: Statusfarben **grün / rot / gelb / blau** für Bot-Zustände, Formen für Colorblind, **`1x/s`-Update**.
+
+## 4. WERKSTATT (`workshopView.js`) & 3-SPALTEN-CHIP-EDITOR (`chipEditor.js`)
+- **Werkstatt (`[IMPLEMENTED v1.6]`)**:
+  - **Roster (`max 25`)**: Versioniert (`v1.0`, `v1.1`, ... neueste oben + Dropdown), Klonen, Stats & Waffen-Upgrades an Version gebunden. `Repair-Bay` (Sofort via Scrap oder `1` Match Pause).
+  - **Horizontaler Scrap-Shop (`9 SHOP_TABS`)**: `units` (`17`) | `weapons` (`Lv 1–5`) | `gadgets` (`DOME_SHIELD`, `SENSOR_PYLON`, `REPAIR_NANITES`, `UPLINK_BOOSTER`, `BOOBY_TRAP_WRECK`) | `night` (`FLARE_GRENADE`, `ILLUMINATION_MORTAR`, `NIGHT_OPTICS`, `SILENCER_MOD`, `DECOY_BEACON`, `SEISMIC_THUMPER`, `DEPTH_CHARGE_GRENADE`, `MAG_PULSE_SHIELD`) | `cargo` (`CARGO_DRONE_CATALOG`) | `specs` (`CHASSIS_SPECIALIZATIONS`) | `command` (`COMMAND_UPGRADES`) | `camo` (Kosmetik & Tarn-Skins) | `blackmarket` (`BLACK_MARKET_MODS`, erscheint nach Sieg / alle `5` Survival-Wellen, `black_market_deal`, `3` zufällige Mods, max `1`/Bot).
+  - **`SQUAD_EMBLEM_BUILDER`**: `12` Schildformen x `8` Symbole + `2` Farben -> Live-Vorschau auf Panzer-Turm & Banner.
+  - **Cluster-Editor (`max 10` + Favoriten)**: Grid `4x4`–`12x12` / Battleplan `A1–H8`, Presets (`Keil`, `Linie`, `Schildwall`, `Panzer-Eskorte`), gerichtete `clusterLinks` (`TETHER`/`TRIGGER`/`FALLBACK`, Zirkel-Blocker), `.cluster.json` / `.battleplan.json`.
+  - **Direktzugang**: Button **`[TESTEN AUF SCHIESSSTAND]`** lädt `30x30` `FIRING_RANGE` in `<0.5s`.
+  - *Bootcamp-/Tester-Gate (`[IMPLEMENTED v1.7-P1]`):* `getWorkshopPurchaseGate()` prüft Einheiten (`Start:0`, `T1:1`, `T2:3`, `T2+:5`, `T3:6`, `T3+:8`), Gadgets (`3`) & Waffen-Upgrades (`3`); frei bei `testerMode` / `testerUnlockAll` / `bootcampSkipped`.
+- **`[PLANNED P7]` Bot-Upgrade-Panel (`J6`)**: Attribut-Panel `Lv 1–5` pro Attribut (Kosten, Live-Vorschau z. B. `"+10% HP -> 110 HP"`, Power-Score live, Bracket-Hinweis, harte Caps aus `01A` §7.2, **Respec-Button** `50%` Scrap).
+- **3-Spalten-Chip-Editor (`chipEditor.js`, `[IMPLEMENTED v1.6/P3]`)**:
+  - **Bot-Auswahl-Dropdown** oben zum direkten Bot-Wechsel ohne Rücksprung.
+  - **Spalte 1 — Bibliothek**: Alle `62` Chips (farbcodiert; 1 Icon + Farbe + Kurzname + Klartext-Zeile).
+  - **Spalte 2 — Stapel (`Prio 5 -> 1`)**: Drag&Drop + `↑`/`↓` + `Leeren`; gelbe `C_*`-Tags hängen **unter** `A_*`/`F_*`-Karten; **`[ACE-RESERVE-SLOT]`**-Markierung; goldenes **Overclock-Zahnrad**; oben rechts **`0-Punkte-Umwelt-Reflex`** (`AUTO_TACTICAL`|`AGGRESSIVE_LIGHTS`|`STEALTH_DARK`); **`[?]`-Info-Button** am Zeilenende (Chip-Erklärung + regelbasierte Gesamtbeschreibung rechts daneben); **`[IMPLEMENTED v1.7-P3]`**: leere `chipStack`s werden automatisch aus `DEFAULT_CHIP_CONFIGS` befüllt (`ensureBotDefaults()`).
+  - **Spalte 3 — Detail-Panel (3 Erklärungs-Ebenen)**: Beschreibung, Parameter (nur **Inline-Stepper/Dropdown, KEIN Freitext**), Kosten, Prio, klickbarer Fehlerfall (`!` gelb nie gefeuert, `!!` rot ständig, `?` grau Bedingung nie wahr, `↓` blauer Pfeil überschattet, `X` rotes `X` unerreichbar — exakte Trigger in `08` §4), Konter, Synergie; `3D-Inspector` (`260x145`).
+  - **Harte Grenzen**: Keine Variablen, keine Schleifen, keine Verschachtelung, keine Freitext-Eingabe, keine Echtzeit-Änderung im Kampf (außer temporärem `Live-Chip-Override`).
+
+## 5. VOLLSTÄNDIGES 5-TAB-EINSTELLUNGSMENUE (`src/ui/settingsModal.js`, Zero-Loss)
+Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting_tick`.
+1. **Tab 1 — `GRAFIK & ANZEIGE`**: Preset (`Performance` | **`Standard` [iGPU 60 FPS]** | `High` | `Ultra`); **`Arena-Farbtheme`** (`ARMY_BLUE` [Default], `TACTICAL_SLATE`, `DESERT_SAND`, `ARCTIC_ICE`; `v1.5` `INDUSTRIAL`-Referenz in `07` §2.3); Partikel-Dichte (`50%|100%`), Schatten (`Aus|Weich`), Bloom (`An|Aus`), Sichtweite (`60–95m`), FPS-Zähler (`An`); Farbenblind-Profil (`4`), HUD-Skalierung (`85–120%`), ScreenShake (`0–100%`).
+2. **Tab 2 — `AUDIO & FUNK`**: `4` Regler (`Master`, `SFX`, `Music` [inkl. `ADAPTIVE_SYNTH_SCORE`], `Voice-Synth`); WebRTC-Voice (`Text-Schnellfunk` | `Push-to-Talk [C]` | `Daueraktiv` | `Stumm`), Mikrofon-Wahl, Eingangs-Lautstärke, Rauschunterdrückung.
+3. **Tab 3 — `STEUERUNG & TASTEN`**: Maus-Sensitivität, Y-Achse invertieren, Drohnen-Scroll-Speed, **Notebook-Touchpad-Modus** (`SMART_PING` primär auf `Y`); **`KEYBIND_REMAPPER`** (alle Aktionen + Preset `DEFAULT`/`LEGACY_CMD` + `[AUF STANDARD ZURUECKSETZEN]`).
+4. **Tab 4 — `SPIEL & KOMFORT`**: Standard-`Umwelt-Reflex` (`AUTO_TACTICAL`), `Schleudersitz-Uplink` (`An|Aus`), `Killcam-Todesvektor` (`An|Aus`), Standard-Funk-Persönlichkeit (`3`), **`Tooltip-Verzögerung`** (`0ms | 300ms | 700ms | Aus`), **`Profi-Tipps anzeigen`** (`An|Aus`), Toggle **`[TESTER-MODUS: ALLE 17 EINHEITEN & 62 CHIPS SOFORT FREISCHALTEN]`** *(schaltet auch `TEST_STARTING_SCRAP=9999` & überspringt 10 Bootcamp-Stufen)*.
+5. **Tab 5 — `PROFIL, CLOUD & BACKUP`**: `callsign` editieren, `#friendTag` kopieren, `SQUAD_EMBLEM_BUILDER` öffnen; Cloud-Rangliste (`Aus` Default) + Endpoint-URL; **`[KOMPLETT-PROFIL SICHERN (.twarfare.bak)]`**, **`[BACKUP WIEDERHERSTELLEN]`**, **`[SPIELSTAND ZURUECKSETZEN]`** (doppelte Sicherheitsabfrage).
+
+## 6. IN-GAME-HILFESYSTEM (`ADD-ON 17`, Zero-Loss)
+- **Smart Hover-Tooltips (`src/ui/tooltipManager.js`)**:
+  - Aktiv in Werkstatt, Chip-Editor (`62` Chips + Overclock), Editoren, Online-Lobby, `TAB`-Visier & Einstellungen.
+  - **4-Teil-Aufbau (`max-width: 280px`, dunkles Schiefer-UI, `1px` Akzentrand)**: (1) Titel & Kategorie-Badge; (2) `shortDesc` (1 Satz); (3) Kompakt-Werte (`CD`, Range, DMG, Funk); (4) `proTip` (farbig abgesetzt).
+  - Perf/Viewport: **`1` wiederverwendetes DOM-Element** (`position: fixed`), automatische Rand-Ausrichtung, pausiert unter `PointerLock`, Delay `0|300|700|-1(aus)ms`.
+- **In-Game-Feldhandbuch / Codex (`src/ui/fieldManualModal.js`)**:
+  - Aufruf via `[?]`-Button (Ebene 1), Pause-Menü oder **`Shift + F1`** (pausiert Solo automatisch; Sound: `codex_page_flip`).
+  - **Live-Suchleiste** (filtert z. B. *„Tunnel“*, *„Nacht“*, *„Scrap“*, *„Abschleppseil“*).
+  - **Alle 6 Register-Tabs**: `1) SCHNELLSTART & STEUERUNG` (`quickstart`) | `2) EINHEITEN & KONTER (17)` (`units`) | `3) CHIPS & OVERCLOCK (62)` (`chips`) | `4) WETTER, NACHT & EVENTS` (`weather`) | `5) MODI, RÄNGE & WERKSTATT` (`modes`) | `6) MULTIPLAYER & REPLAY-KINO` (`multiplayer`).

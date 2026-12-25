@@ -1,98 +1,131 @@
-# 07_SPEC_VISUAL_ART_DIRECTION.md — 3D-BOT-DESIGN, TEAMFARBEN, COMIC-OUTLINE, IK, KETTEN & VFX (TACTICAL WARFARE v1.6 IST / v1.7 PLAN)
-# Status: AUTORITATIV (Konsolidiert aus 07 v1.5 Upload + v1.6 Commits 8efdc68/934b5dc/706b7c9) | Tags: [IMPLEMENTED v1.6] · [PLANNED P2..P5] · [DEFERRED P6/P8]
+# 07_SPEC_VISUAL_ART_DIRECTION.md — 3D-BOT-DESIGN, TEAMFARBEN, COMIC-OUTLINE, IK, KETTEN & VFX
+# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
+# Status: AUTORITATIV (Live-Code v1.6/P2–P4 + OPTION_A_V1_5_REFERENCE verlustfrei erhalten)
+# Tags: [IMPLEMENTED v1.6/v1.7-P2..P4] · [PLANNED P5] · [DEFERRED P6/P8] · [NON-GOAL]
 # OWNS_FILES: src/world/models/unitBuilders.js, src/world/models/propBuilders.js, src/world/textureAtlas.js, src/world/worldRenderer.js, src/world/environmentSystem.js
 # EXPORTS_SOT: ALL_UNIT_IDS, buildUnitModel, updateUnitAnimation, disposeUnitGroup, computeBotMuzzleOrigin, applyVeteranVisuals, ARENA_THEMES, SEASON_PALETTES, buildHangarScene
-# INVARIANTS: 1u=1m | FORWARD=-Z | UP=+Y | Zero Real-Time Shadows in standard | mortar bleibt 2-beinig! (#5) | Epilepsy <=0.10s / <=1Hz | Decals plan auf Oberfläche (#6) | Rauch endet mit Trümmern (#9)
-# TESTS: tests/unitBuilders.test.js, tests/propBuilders.test.js, tests/muzzleOrigins.test.js, tests/visualRadarAudioFixes.test.js, tests/tacticalBatchFixes.test.js
+# INVARIANTS: 1u=1m | FORWARD=-Z | UP=+Y | Zero Real-Time Shadows in standard | mortar bleibt 2-beinig! (#5) | Epilepsy <=0.10s / <=1Hz | Decals plan (#6) | Rauch endet mit Trümmern (#9)
+# TESTS: tests/unitBuilders.test.js, tests/propBuilders.test.js, tests/muzzleOrigins.test.js, tests/visualRadarAudioFixes.test.js, tests/tacticalBatchFixes.test.js, tests/phase4VisualFeedback.test.js
 
 ## 1. VISUAL PILLARS & HARD-SURFACE COMIC STYLE CONTRACT (`[IMPLEMENTED v1.6]`)
 - `STYLE="Hard-Surface Low-Poly + Tactical Comic-Outline"`; `UNIT_SCALE=1u=1m`; `FORWARD=-Z`; `UP=+Y`.
-- `BEVEL_POLICY`: `createChamferedBoxGeometry`, `createTaperedVBoxGeometry`, `createWedgeGeometry` (`ExtrudeGeometry`, bevel `0.022..0.03`), `buildTacticalHelmet`, `buildMultiLayerPauldron`, `buildArmoredHand`, `buildHumanoidLeg`, mehrteilige Waffen (`buildWeaponMesh`).
-- `JOINT_POLICY`: dunkle Gelenk-Kugeln (`addJointBall`) & Zylinder (`addJointCylinder`), Material `FRAME_DARK_HEX`, Name `tw_joint`.
-- `MATERIAL_PRESETS`: `performance`/`low`/`standard` -> `MeshLambertMaterial` + `MeshBasicMaterial` (`castShadow=false`, `receiveShadow=false`); `high` -> `pooled_dynamic`; `ultra` -> `PCFSoftShadowMap`.
+- `BEVEL_POLICY`: `createChamferedBoxGeometry(w,h,d,bevel=0.03)` + `createTaperedVBoxGeometry(topW,bottomW,h,d,bevel=0.028)` + `createWedgeGeometry(...,bevel=0.03)` via `THREE.ExtrudeGeometry(bevelEnabled:true, bevelThickness:b, bevelSize:b, bevelSegments:1)`; `buildTacticalHelmet()`; `buildMultiLayerPauldron()`; `buildArmoredHand()`; `buildHumanoidLeg()`; mehrteilige Waffen (`buildWeaponMesh`: Gehäuse, Handschutz, Lauf, Magazin, Optik).
+- `JOINT_POLICY`: dunkle Gelenk-Kugeln (`_sharedJointSphereGeo=SphereGeometry(1,6,4)`, `addJointBall`) & Gelenk-Zylinder (`_sharedJointCylGeo=CylinderGeometry(1,1,1,6)` `rotateZ(PI/2)`, `addJointCylinder`); Material=`FRAME_DARK_HEX`; Name=`tw_joint`; Schultern/Ellbogen/Hüften/Knie/Beinwurzeln an artikulierten Einheiten.
+- `MATERIAL_PRESETS`: `standard`/`performance`/`low` -> ausschließlich `MeshLambertMaterial` + `MeshBasicMaterial` (`castShadow=false`, `receiveShadow=false`, `0` Echtzeit-ShadowMap); `high` -> `pooled_dynamic`; `ultra` -> `PCFSoftShadowMap`.
 - `DOUBLE_COMIC_OUTLINE`:
-  - Pass 1 `EdgesGeometry(geo, CONTOUR_THRESHOLD_DEG=20)` (`tw_contour`, `WeakMap` `_edgesGeoCache`).
-  - Pass 2 `addInvertedHullOutline(mesh, rootGroup, showContours, INVERTED_HULL_SCALE=1.035)` (`BackSide`, `tw_outline_hull`).
-  - `BARRICADE_CHUNK_HULL`: `tw_barricade_outline_hull` `InstancedMesh` in `chunk.outlineMeshes`.
-  - `OUTLINE_CULLING`: `CONTOUR_MAX_DIST_M=40m` | `performance`/`low` | `ghost.cloaked==true`.
+  - `PASS_1_EDGES`: `THREE.EdgesGeometry(geo, CONTOUR_THRESHOLD_DEG=20)` + `_sharedContourMat=LineBasicMaterial({color:CONTOUR_COLOR_HEX})`; Name=`tw_contour`; `WeakMap` Cache `_edgesGeoCache`; `raycast=()=>{}`; Array=`rootGroup.userData.contours`.
+  - `PASS_2_INVERTED_HULL`: `addInvertedHullOutline(mesh,rootGroup,showContours,scale=1.035)` -> Shared-Geometry-Klon (`0` VRAM-Kopie) mit `_sharedInvertedHullMat=MeshBasicMaterial({color:CONTOUR_COLOR_HEX, side:THREE.BackSide})`; Name=`tw_outline_hull`; Array=`rootGroup.userData.invertedHulls`; aktiv auf Haupt-Silhouetten/Köpfen/Schultern/Türmen/Läufen/Bohrer/Rädern/Props/Barrikaden.
+  - `BARRICADE_CHUNK_HULL`: `worldRenderer.rebuildChunk()` batchet `buckets.lowWall` in `tw_barricade_outline_hull` `InstancedMesh` (`INVERTED_HULL_SCALE=1.035`, `chunk.outlineMeshes`).
+  - `OUTLINE_CULLING`: `CONTOUR_MAX_DIST_M=40`; ausgeblendet wenn `dist>40m` ODER Preset `performance`/`low` ODER `ghost.cloaked==true`; bei `chunk.outlineMeshes`: `allowContours && (dist - chunk.radius) <= 40`.
 
-## 2. TEAM-FARB-KONTRAST, LIGHTING & ARENA-THEMES (`[IMPLEMENTED v1.6]`)
-### 2.1 Live `unitBuilders.js` Basis-Hexes & Option-A-Teamfarben
-- Exportierte Basis-Hexes (`unitBuilders.js:46-55`): `CONTOUR_COLOR_HEX='#18222E'` | `ARMOR_SLATE_HEX='#5B7696'` | `ARMOR_HIGHLIGHT_HEX='#7492B5'` | `FRAME_DARK_HEX='#334357'` | `WEAPON_METAL_HEX='#2A3442'`.
-- `TEAM_BLUE` (Freund): Armee-Dunkelblau (`#1A3A63` / Torso `#132C4E` / Highlight `#2B5B94`), Accent `#38BDF8`, Visier `#00E5FF`.
-- `TEAM_RED` (Gegner 1): Stahlblau-Grau (`#26384F`) + Karmesinrot (`#C9242B` / Highlight `#D93036`), Visier `#FF5252`.
-- `TEAM_GOLD` (`2v2v2`): `#2E3540` + Amber-Gold (`#B45309`/`#D97706`), Visier `#FFD600`.
-- `NEUTRAL_HOSTILE`: `#2B303A` + Rost-Orange (`#C2410C`/`#EA580C`), Visier `#FFAB00`.
-- Colorblind-Override via `resolveTeamAccentColor(teamId, palette)` (`01C` §4.2).
-- *Hit-Flash-Guardrail:* `updateUnitAnimation` muss `mats.vestHex`/`mats.highlightHex`/`mats.visorHex` wiederherstellen, nie hardcoded `ARMOR_HIGHLIGHT_HEX`!
+## 2. TEAM-FARB-KONTRAST (OPTION A), LIGHTING, `ARENA_THEMES` & `v1.5`-REFERENZ
+### 2.1 Live `unitBuilders.js` Basis-Hexes & Option-A-Teamfarben (`[IMPLEMENTED v1.6]`)
+- **Exportierte Struktur- & Waffen-Hexes (LIVE `unitBuilders.js:46-55`)**: `CONTOUR_COLOR_HEX='#18222E'` | `ARMOR_SLATE_HEX='#5B7696'` | `ARMOR_HIGHLIGHT_HEX='#7492B5'` | `FRAME_DARK_HEX='#334357'` | `WEAPON_METAL_HEX='#2A3442'`.
+- **Team-Material-Slots (`STANDARD`-Palette, `createUnitMaterials`):**
+  - **`TEAM_BLUE` (Eigene / Allianz A)**: `baseHex` (`armorMat` Gliedmaßen/Unterbau) `'#1A3A63'` | `vestHex` (`vestMat` Torso/Carapace/Turm) `'#132C4E'` | `highlightHex` (`armorHighlightMat` Helm/Schulter/Turmdach) `'#2B5B94'` | `accentHex` `'#38BDF8'` | `visorHex` `'#00E5FF'`.
+  - **`TEAM_RED` (Gegner 1)**: `baseHex` `'#26384F'` | `vestHex` `'#C9242B'` | `highlightHex` `'#D93036'` | `accentHex` `'#FB7185'` | `visorHex` `'#FF5252'`.
+  - **`TEAM_GOLD` (3. Partei / `2v2v2`)**: `baseHex` `'#2E3540'` | `vestHex` `'#B45309'` | `highlightHex` `'#D97706'` | `accentHex` `'#FACC15'` | `visorHex` `'#FFD600'`.
+  - **`NEUTRAL_HOSTILE` (Wild / Rogue)**: `baseHex` `'#2B303A'` | `vestHex` `'#C2410C'` | `highlightHex` `'#EA580C'` | `accentHex` `'#FF9100'` | `visorHex` `'#FFAB00'`.
+- **Vollständiges Bauteil-Mapping (alle 18 Chassis, Zero-Loss):**
+  - *Humanoide* (`scout`, `hunter`, `aegis`, `mortar`, `engi`, `ghost`, `juggernaut`): `vestMat` auf Torso/Brustplatte; `armorHighlightMat` auf Helm & Schulterkappen; `armorMat` auf Gliedmaßen.
+  - *Mehrbeiner* (`mine_dog`, `leech`): `vestMat` auf Rücken-Carapace; `armorMat` auf Beinen.
+  - *Kompakt/Drohnen* (`mule`, `mole_sapper`, `spotter_drone`, `interceptor_drone`, `CARGO_DRONE`): `vestMat` auf Mittelrumpf; `armorHighlightMat` auf Oberdeck/Gondeln.
+  - *Fahrzeuge/Läufer* (`awacs_rover`, `heavy_mortar_walker`, `light_apc`, `siege_tank`): `armorMat` auf Unterwanne/Fahrwerk; `vestMat` + `armorHighlightMat` auf Oberwanne & Turm.
+- **Colorblind-Override (`resolveTeamAccentColor`, inkl. `NEUTRAL_HOSTILE`):**
+| Palette | `TEAM_BLUE` (UI / Bot-Accent) | `TEAM_RED` (UI / Bot-Accent) | `TEAM_GOLD` | `DOME_ALLY` / `DOME_ENEMY` | `NEUTRAL_HOSTILE` |
+|---|---|---|---|---|---|
+| `STANDARD` | `#2979FF` / `#38BDF8` | `#FF3D00` / `#FB7185` | `#FFD600` / `#FACC15` | `#00E5FF` / `#FF5252` | `#FF9100` |
+| `DEUTERANOPIA` | `#0072B2` | `#E69F00` | `#CC79A7` | `#56B4E9` / `#D55E00` | `#CCBB44` |
+| `PROTANOPIA` | `#0072B2` | `#F0E442` | `#56B4E9` | `#009E73` / `#E69F00` | `#E69F00` |
+| `TRITANOPIA` | `#009E73` | `#D55E00` | `#CC79A7` | `#56B4E9` / `#FF3D00` | `#FF3D00` |
+- *Hit-Flash-Guardrail:* `updateUnitAnimation` muss `mats.baseHex`, `mats.vestHex`, `mats.highlightHex`, `mats.visorHex` restaurieren (nie hardcoded `ARMOR_HIGHLIGHT_HEX`!).
 
-### 2.2 12:00-Uhr-Mittagslicht (`environmentSystem.js`, LIVE `SKY_RIG_PRESETS`)
-- `MORNING`: `sky=0x9ec4db; ground=0x3b444f; sun=0xffe4c4; sunInt=0.95; hemiInt=0.72; fog=0x8ea4b5; fogDens=0.018`
-- `DAY` *(12:00 Default)*: `sky=0x9ec9f2; ground=0x5c6e84; sun=0xfff8eb; sunInt=1.75; hemiInt=1.15; fog=0x8ca6c2; fogDens=0.005`
-- `EVENING`: `sky=0xd9744c; ground=0x2c2426; sun=0xff9458; sunInt=0.9; hemiInt=0.58; fog=0x704238; fogDens=0.014`
-- `NIGHT`: `sky=0x0f1828; ground=0x0a0e14; sun=0x6d8cc4; sunInt=0.35; hemiInt=0.3; fog=0x0d1522; fogDens=0.022`
-- `WEATHER_FOG_OVERRIDES`: `DENSE_FOG=0.055` | `SANDSTORM=0.048` | `BLIZZARD=0.045` | `ION_STORM=0.032` | `RAIN_HEAVY=0.026` | `RAIN_LIGHT=0.018`.
+### 2.2 12:00-Uhr-Mittagslicht & Live `SKY_RIG_PRESETS` (`environmentSystem.js`, `[IMPLEMENTED v1.6]`)
+- `DAYLIGHT_RIG` (`DAY`, 12:00 Uhr `CLEAR`): `HemisphereLight(0x9ec9f2, 0x5c6e84, 1.15)` | `DirectionalLight(0xfff8eb, 1.75)` @ `(18, 32, 24)` (`castShadow=false`) | `AmbientLight(0xdce6f5, 0.16)` | `scene.background='#8ca6c2'` | `FogExp2('#8ca6c2', 0.005)`.
+- `MORNING`: `sky=0x9ec4db; ground=0x3b444f; sun=0xffe4c4; sunInt=0.95; hemiInt=0.72; fog=0x8ea4b5; fogDens=0.018`.
+- `DAY`: `sky=0x9ec9f2; ground=0x5c6e84; sun=0xfff8eb; sunInt=1.75; hemiInt=1.15; fog=0x8ca6c2; fogDens=0.005`.
+- `EVENING`: `sky=0xd9744c; ground=0x2c2426; sun=0xff9458; sunInt=0.9; hemiInt=0.58; fog=0x704238; fogDens=0.014`.
+- `NIGHT`: `sky=0x0f1828; ground=0x0a0e14; sun=0x6d8cc4; sunInt=0.35; hemiInt=0.3; fog=0x0d1522; fogDens=0.022`.
+- `WEATHER_FOG_OVERRIDES`: `DENSE_FOG=0.055 (0x8f9aa3)` | `SANDSTORM=0.048 (0xc28b4e)` | `BLIZZARD=0.045 (0xc8d8e6)` | `ION_STORM=0.032 (0x22364d)` | `RAIN_HEAVY=0.026 (0x2c3a47)` | `RAIN_LIGHT=0.018 (0x455666)`.
 
-### 2.3 Live `ARENA_THEMES` (`src/world/textureAtlas.js`) & Spezialtexturen
-- **`ARMY_BLUE`** *(Default via `SEASON_PALETTES.INDUSTRIAL`)*: `floor=#4B5F78; floorLine=#5E7591; wall=#5C7390; wallTrim=#3A4B61; lowWall=#6B83A1; lowWallTop=#89A1BE; fog=#6D85A3`
-- **`TACTICAL_SLATE`**: `floor=#647082; floorLine=#545E6E; wall=#788292; wallTrim=#4E5868; lowWall=#788292; lowWallTop=#A4AEBD; fog=#94A3B8`
-- **`DESERT_SAND`**: `floor=#9E8262; floorLine=#856B4E; wall=#7D6448; wallTrim=#594530; lowWall=#8E7355; lowWallTop=#B89B78; fog=#B59B7A`
-- **`ARCTIC_ICE`**: `floor=#8CA3B5; floorLine=#728B9E; wall=#627B91; wallTrim=#3E5468; lowWall=#7690A6; lowWallTop=#B9CAD9; fog=#A6BED1`
-- Spezialtexturen: `ARMOR_DETAIL_TEX` (`#EEF2F6`), `BULLET_HOLE_TEX` (`alphaTest:0.02`, 8 Risse, Schmauchhof), `BLOB_SHADOW_TEX`, `BREACH_WALL_TEX`, `CAMO_TINTS`, `BATTLE_SCARS`, `SQUAD_EMBLEM`, `DYNAMIC_SCORCH_DECALS`.
+### 2.3 Live `ARENA_THEMES` (`textureAtlas.js`) & `OPTION_A_V1_5_REFERENCE` (Zero-Loss)
+- **Live-Themes (`ARENA_THEMES`, Default = `ARMY_BLUE` via `SEASON_PALETTES.INDUSTRIAL`):**
+  - **`ARMY_BLUE`** *(Live-Default)*: `floor=#4B5F78; floorLine=#5E7591; wall=#5C7390; wallTrim=#3A4B61; wallRail=#89A1BE; wallStripe=#EAB308; ceiling=#3E5066; lowWall=#6B83A1; lowWallTop=#89A1BE; sill=#748BA8; column=#55718A; pedestal=#405368; fog=#6D85A3`.
+  - **`TACTICAL_SLATE`**: `floor=#647082; floorLine=#545E6E; wall=#788292; wallTrim=#4E5868; wallRail=#A4AEBD; wallStripe=#EAB308; lowWall=#788292; lowWallTop=#A4AEBD; fog=#94A3B8`.
+  - **`DESERT_SAND`**: `floor=#9E8262; floorLine=#856B4E; wall=#7D6448; wallTrim=#594530; wallRail=#C4A882; wallStripe=#FF9100; lowWall=#8E7355; lowWallTop=#B89B78; fog=#B59B7A`.
+  - **`ARCTIC_ICE`**: `floor=#8CA3B5; floorLine=#728B9E; wall=#627B91; wallTrim=#3E5468; lowWall=#7690A6; lowWallTop=#B9CAD9; fog=#A6BED1`.
+- **`OPTION_A_V1_5_REFERENCE` *(archivierte Upload-`07 v1.5`-Werte — nicht gelöscht, jederzeit als Default schaltbar!)*:**
+  - Struktur-Hexes `v1.5`: `CONTOUR_COLOR_HEX='#0B0F17'` | `FRAME_DARK_HEX='#2B3340'` | `WEAPON_METAL_HEX='#222730'`.
+  - Wärmere `SKY_RIG_PRESETS` `v1.5`: `MORNING` (`sky=0xffb38a; ground=0x584d4a; sun=0xffd2a6; sunInt=1.15; hemiInt=0.90; fog=0x7b6a64; fogDens=0.014`) | `EVENING` (`sky=0xd9744c; ground=0x4a3436; sun=0xff9458; sunInt=1.10; hemiInt=0.85; fog=0x5c3c3c; fogDens=0.013`) | `NIGHT` (`sky=0x0f1828; ground=0x162030; sun=0x6d8cc4; sunInt=0.45; hemiInt=0.45; fog=0x0d1522; fogDens=0.022`).
+  - `INDUSTRIAL` Theme `v1.5`: `floor=#8C96A6; floorLine=#727D8E; wall=#788292; wallTrim=#545E6E; wallRail=#A4AEBD; wallStripe=#EAB308; ceiling=#697383; lowWall=#788292; lowWallTop=#A4AEBD; sill=#7E8898; crate=#8B6B40; crateTrim=#543D20; column=#6F798A; pedestal=#5E6878; breachBase=#6E6666; breachStripe=#9E3B33; fog=#8CA6C2; skyTop=#9EC9F2; skyBottom=#8CA6C2; hemiGround=#5C6E84`.
+- **Spezialtexturen & `EXTRA_LAYERS` (`4x4` Grid, `FLOOR..ICE_MUD`):** `ARMOR_DETAIL_TEX` (`#EEF2F6`, headless RGB `238,242,246`, Nähte `rgba(20,26,36,0.32)` + Hex-Glanz) | `BULLET_HOLE_TEX` (`buildBulletHoleTexture(128)`, `alphaTest:0.02`, 8 Risse, Schmauchhof) | `BLOB_SHADOW_TEX` (`buildBlobShadowTexture(64)`, Alpha `0.58->0.34->0.10->0.0`) | `BREACH_WALL_TEX` (`#788292`, Warnstreifen `#9E3B33`/`#2A2424`, Stencil `"BREACH"`) | `CAMO_TINTS` (`6`) | `BATTLE_SCARS` (`soot` `#111317` `opacity=0.38`) | `SQUAD_EMBLEM` (`bakeSquadEmblemCanvas`) | `DYNAMIC_SCORCH_DECALS` (`DECAL_SCORCH`).
 
-## 3. HIERARCHICAL PIVOT, 2-BONE IK, TRACKS & AIM-LOCK (`unitBuilders.js`, `[IMPLEMENTED v1.6]`)
-- `API`: `updateUnitAnimation(meshGroup, unitState, dt)` + `addMuzzleAnchor` / `computeBotMuzzleOrigin(bot)`.
-- **2-Bone Analytical IK (`solve2BoneIK`)**: Aktiv auf humanoiden Zweibeinern (`bipedLegs`) **und** 4-Bein-Kreuzgang bei `mine_dog`.
+## 3. HIERARCHICAL `PIVOT_TREE`, 2-BONE-IK, KETTEN, AIM-LOCK & `C1/C5/K8`
+- `API`: `updateUnitAnimation(meshGroup, unitState, dt)` (`src/world/models/unitBuilders.js`) + `addMuzzleAnchor` / `computeBotMuzzleOrigin(bot)`.
+- **`PIVOT_TREE` (Zero-Loss):**
+  `rootGroup -> bodyPivot -> {headPivot; leftArmPivot; rightArmPivot (-> aegisShieldPivot / barrelPivot / minigunBarrelPivot); leftLegPivot / rightLegPivot / legPivots[]; turretPivot (-> barrelPivot / radarDishPivot / radarSweepRing); wheelPivots[]; leftWheelPivots[]; rightWheelPivots[]; rotorPivots[]; cargoCratePivot (-> parachuteMesh); drillPivot; welderTipPivot; magPulseShieldMesh; mineCylinders[]}`
+- **2-Bone Analytical IK (`solve2BoneIK`)**:
+  - `[IMPLEMENTED v1.6]`: Humanoide Zweibeiner (`bipedLegs`) & 4-Bein-Kreuzgang (`mine_dog`).
+  - **`[IMPLEMENTED v1.7-P4]` #5 Artikulierte Spinnenbeine (Beinanzahl UNVERÄNDERT!)**: `mortar` bleibt **2-beinig**! **`heavy_mortar_walker` (4 Beine, 4-Takt-Gang)** & **`leech` (6 Beine, Tripod-Gang)** nutzen echte Mehr-Gelenk-2-Bone-IK (`hipYawPivot`, `thighLen`, `kneePivot`, `shinLen`).
 - **Differentieller Kettenantrieb (`updateTankTrackCleats`)**: `trackLinksLeft`/`trackLinksRight` scrollen gegenläufig bei Panzer-Drehung auf der Stelle (`vLeft/vRight = vFwd ± turnVel * 0.88`).
 - **Unabhängige Turm-Rotation & Aim-Lock (`706b7c9`)**: `turretPivot.rotation.y = turretYaw - yaw` auf `awacs_rover`, `heavy_mortar_walker`, `light_apc`, `siege_tank` (Drehraten `1.35..2.2 rad/s`).
-- **Räder / Drohnen / Waffen**: `leftWheelPivots`/`rightWheelPivots`/`wheelPivots`; `rotorPivots` (`±24 rad/s`), Hover-Bob (`±0.12m`); `CARGO_DRONE` Fallschirm + `windVec`-Tilt; `AWACS` Radar (`2.4 rad/s`) + Sweep-Ring; `recoilOffset` Decay; `minigunBarrelPivot` (`28 rad/s`); `mole_sapper` `drillPivot` (`22/8 rad/s`, `y=-1.2m`); `engi` `welderTipPivot.glow`; `aegis` `110°`-Schild; `ghost` Tarnung (`opacity=0.25`, `invertedHulls` aus); `<30% HP` Stutter + Funken.
-- **`[PLANNED P3]` #10 Animation nur bei echter Bewegung**: Ketten, Räder & Beine animieren nur bei realer `actualSpeed = Δdist/dt > 0.08 m/s` bzw. realer `actualTurnVel = Δyaw/dt` (kein Laufen auf der Stelle gegen Wände/Bots!).
-- **`[IMPLEMENTED P4]` #5 Artikulierte Spinnenbeine (Beinanzahl UNVERÄNDERT!)**:
-  - `mortar` bleibt **2-beinig** (explizite User-Entscheidung!).
-  - **`heavy_mortar_walker` (4 Beine)** & **`leech` (6 Beine)**: Upgrade auf echte Mehr-Gelenk-2-Bone-IK (`hipYawPivot` + Oberschenkel + Knie + Schienbein) mit gestaffeltem Einzelbein-Gangzyklus (4-Takt bzw. 6-Bein-Alternierend).
+- **`[PLANNED P5]` `C1` / `K8` Turm-Pitch & Vor-Ziel-Motor**: Sichtbares **Turm-Pitch-`lerp`**, **„Motor/Antrieb dreht vor Turm“** (`aimDelay` visuell lesbar).
+- **`[DEFERRED P8]` `K8` Turm-Tür**: Mitdrehende Turm-Luke/Tür (falls am Modell vorgesehen).
+- **`[PLANNED P5]` `C5` Simulations-→-Renderer-Vertrag**: Simulation liefert `aimYaw`, `trackSpeedL/R`, `spinUpProgress`, `actualSpeed`, `actualTurnVel`; Renderer liest nur.
+- **`SPECIAL_HOOKS` & `LOW_HP_DAMAGE`**: Räder `wheelPivots[i].rotation.x -= dt * speed * 5.2`; Drohnen `±0.12m` Bob + `rotorPivots` `±24 rad/s`; `CARGO_DRONE` Fallschirm + `windVec`-Tilt (`rot.z=-windVec.x*0.18; rot.x=windVec.z*0.18`); `AWACS` Radar (`2.4 rad/s`) + `radarSweepRing`; `targetRecoil=min(0.22, recoilOffset)`, Decay `dt*1.45`; `minigunBarrelPivot` (`28 rad/s`); `heavy_mortar_walker` Deploy `bodyPivot.y-=0.30m`; `mole_sapper` `drillPivot` (`22/8 rad/s`, `y=-1.2m`, Blob-Shadow aus); `engi` `welderTipPivot.glow`; `<30% HP` Stutter (`stutterPhase += dt*19`, `bodyPivot.rot.z=sin*0.065`) + Funken.
+- **`[IMPLEMENTED v1.7-P3]` #10 Animation nur bei echter Bewegung**: Ketten, Räder & Beine animieren nur bei `actualSpeed > 0.08 m/s` bzw. realer Drehung (`Δyaw`).
 
-## 4. MASTER 3D UNIT BLUEPRINT MATRIX (`17` CHASSIS + `CARGO_DRONE`, `[IMPLEMENTED v1.6]`)
-| ID | Klasse | Maße (`r`/Hover) | Primäre Baugruppen | Pivots / Spezial-VFX |
-|---|---|---|---|---|
-| `scout` | Bot | `0.45m` | V-Torso, Helm, Hände, Beine, `SMG` | `bipedLegs` IK, `muzzle_scout` |
-| `hunter` | Bot | `0.50m` | V-Torso, Helm, `BURST_RIFLE` | `bipedLegs` IK, Rückstoß, `muzzle` |
-| `aegis` | Bot | `0.60m` | Breiter V-Torso, `110°`-Energieschild | `bipedLegs` IK, `aegisShieldPivot` |
-| `mule` | Bot (6x6) | `0.55m` | Chassis, Ladegitter, 6 Räder | `6x wheelPivots` |
-| `mortar` | Bot *(2-beinig!)* | `0.55m` | V-Torso, Helm, breite Stiefel, `MORTAR` | `bipedLegs` IK, `barrelPivot.rot.x` |
-| `mine_dog` | Bot (4-Bein) | `0.40m` | Hunde-Kopf, 4 Beine, 3x2 Minen | 4-Bein 2-Bone-IK, `mineCylinders[0..2]` (`4 Hz`) |
-| `leech` | Bot (6-Bein) | `0.48m` | Carapace, Mandibeln, 6 Stachel-Beine | 6-Bein Tripod -> `[PLANNED P4]` 2-Bone-IK |
-| `engi` | Bot (6x6) | `0.50m` | 6-Rad-Basis, Torso, Brenner | `6x wheelPivots`, `welderTipPivot.glow` |
-| `ghost` | Bot | `0.45m` | Schlanker Torso/Mantel, `SNIPER_RIFLE` | `bipedLegs` IK, Cloak `opacity=0.25` |
-| `juggernaut` | Bot | `0.75m` | Massiver Torso, Doppel-6-Lauf-`MINIGUN` | `bipedLegs` IK, `minigunBarrelPivot` (`28 rad/s`) |
-| `mole_sapper` | Bot | `0.50m` | Keil-Panzer, Front-Bohrer, 3 C4 | `drillPivot` (`22/8 rad/s`), `y=-1.2m` |
-| `spotter_drone` | Drohne | `0.35m / 4.0m` | Quad-Rumpf, 4 Mantel-Rotoren | `4x rotorPivots`, Bob `±0.12m` |
-| `interceptor_drone` | Drohne | `0.35m / 4.0m` | Pfeil-Rumpf, 2 Gondeln, Doppel-Kanone | `rotorPivots`, `muzzle_interceptor_L/R` |
-| `CARGO_DRONE` | Transport-Quad | `6.0m / 2.5m` | Twin-Boom, 4 Rotoren, Crate+Fallschirm | `cargoCratePivot`, `parachuteMesh`, Wind-Tilt |
-| `awacs_rover` | Fahrzeug (6x6) | `0.90m` | 6x6-Wanne, AWACS-Radarschüssel | `6x wheelPivots`, `turretPivot`, `radarDishPivot`, `radarSweepRing` |
-| `heavy_mortar_walker` | Läufer (4-Bein) | `0.90m` | 4 Anker-Beine, Turm, `HEAVY_MORTAR` | `turretPivot`, Deploy `-0.30m` -> `[PLANNED P4]` 4-Bein-IK |
-| `light_apc` | Panzer (8x8) | `1.05m` | Keil-8x8-Wanne, Turm, `AUTO_CANNON` | `left/rightWheelPivots`, `turretPivot`, `barrelPivot` |
-| `siege_tank` | Panzer (Schwer) | `1.35m` | Wanne+Schürzen, Ketten, `TANK_CANNON`+Koax | `trackLinksLeft/Right`, `turretPivot`, `magPulseShieldMesh` |
+## 4. MASTER 3D UNIT BLUEPRINT MATRIX (`17` CHASSIS + `CARGO_DRONE`, Zero-Loss inkl. Team-Zonen & `.glb`)
+| ID | Klasse | Maße (`r`/Grid/Hover) | Primäre Baugruppen | Team- & Emissive-Zonen | Pivots / Spezial-VFX | `.glb` Override |
+|---|---|---|---|---|---|---|
+| `scout` | Bot | `0.45m` / `1x1` | V-Torso, Brustplatten, Helm, Hände, Beine, `10` Gelenke, `SMG` | `vestMat` Torso, `highlightMat` Helm/Schulter, Emissive-Visier & Kern | `bipedLegs` IK, `muzzle_scout`, Sprint-Bob | `/models/scout.glb` |
+| `hunter` | Bot | `0.50m` / `1x1` | V-Torso, Mehrschicht-Brust, Helm, `10` Gelenke, `BURST_RIFLE` | `vestMat` Torso, `highlightMat` Schultern, Visier & Kern | `bipedLegs` IK, Rückstoß, `muzzle` | `/models/hunter.glb` |
+| `aegis` | Bot | `0.60m` / `1x1` | Breiter V-Torso, Helm, `10` Gelenke, `HEAVY_RIFLE`, `110°`-Energieschild | `vestMat` Torso, `highlightMat` Helm, Kern, Visier, Schild-Randbögen | `bipedLegs` IK, `aegisShieldPivot` (`0↔0.72`), `aegisGlowMesh` | `/models/aegis.glb` |
+| `mule` | Bot (6x6) | `0.55m` / `1x1` | Flaches Chassis, Ladegitter, Kisten, 6 Räder+Radkappen, Scheinwerfer | `vestMat` Mittelrumpf, Front-Visier, Scheinwerfer, Seiten-Streifen | `6x wheelPivots` | `/models/mule.glb` |
+| `mortar` | Bot *(2-beinig!)* | `0.55m` / `1x1` | V-Torso, Helm, breite Stiefel, `11` Gelenke, `MORTAR`+Wiege | `vestMat` Torso, `highlightMat` Helm, Ziel-Visier, Kern | `bipedLegs` IK, `barrelPivot.rot.x` | `/models/mortar.glb` |
+| `mine_dog` | Bot (4-Bein) | `0.40m` / `1x1` | Hunde-Kopf+Ohren, Flanken, 4 Beine+Pfoten, `8` Gelenke, 3x2 Minen | `vestMat` Rücken-Carapace, Augen-Visiere, 3 Minen-LEDs (`<=1 Hz` P4) | 4-Bein 2-Bone-IK, `mineCylinders[0..2]` | `/models/mine_dog.glb` |
+| `leech` | Bot (6-Bein) | `0.48m` / `1x1` | Segmentierter Panzer, Mandibeln, 6 Stachel-Beine, `12` Gelenke, `EMP`-Pods | `vestMat` Carapace, EMP-Kern, Augen-Cluster | 6-Bein **2-Bone-IK** (`[IMPLEMENTED v1.7-P4]` Tripod) | `/models/leech.glb` |
+| `engi` | Bot (6x6) | `0.50m` / `1x1` | 6-Rad-Basis, V-Torso+Taschen, Helm, `6` Gelenke, Brenner | `vestMat` Torso, `highlightMat` Helm, Visier, Brenner-Spitze | `6x wheelPivots`, `welderTipPivot.glow` | `/models/engi.glb` |
+| `ghost` | Bot | `0.45m` / `1x1` | Schlanker Torso/Mantel, Monokel-Helm, `10` Gelenke, `SNIPER_RIFLE` | `vestMat` Torso/Mantel, Monokel-Visier, Brust-Kern | `bipedLegs` IK, Cloak `opacity=0.25` (+`invertedHulls` aus) | `/models/ghost.glb` |
+| `juggernaut` | Bot | `0.75m` / `1x1` | Massiver V-Torso, Siege-Helm, Schulter-Pods, `10` Gelenke, Doppel-6-Lauf-`MINIGUN` | `vestMat` Torso, `highlightMat` Schultern, Visier, Kern, Vents | `bipedLegs` IK, `minigunBarrelPivot` (`28 rad/s`) | `/models/juggernaut.glb` |
+| `mole_sapper` | Bot | `0.50m` / `1x1` | Keil-Panzer, Front-Kegelbohrer, 3 gelbe C4-Packs | `vestMat` Mittelrumpf, Bohrer-Führung/Seiten-Streifen | `drillPivot` (`22/8 rad/s`), `y=-1.2m` | `/models/mole_sapper.glb` |
+| `spotter_drone` | Drohne | `0.35m` / `4.0m` | Quad-Rumpf+Kufen, 4 Mantel-Rotoren, Gimbal-Kamera | `vestMat` Rumpf, `highlightMat` Deck, LEDs, Sensor-Auge | `4x rotorPivots` (`24 rad/s`), Bob `±0.12m` | `/models/spotter_drone.glb` |
+| `interceptor_drone` | Drohne | `0.35m` / `4.0m` | Pfeil-Rumpf, 2 Gondeln, V-Leitwerk, Doppel-Kanone | `vestMat` Rumpf, `highlightMat` Gondeln, LEDs, Cockpit-Visier | `rotorPivots`, `muzzle_interceptor_L/R` | `/models/interceptor_drone.glb` |
+| `CARGO_DRONE` | Transport-Quad | `6.0m` / `2.5m` | Twin-Boom-Quad, Cargo-Crate, Fallschirm | `vestMat` Mittelrumpf, Positions-/Triebwerks-LEDs | `cargoCratePivot`, `parachuteMesh`, Wind-Tilt | `/models/CARGO_DRONE.glb` |
+| `awacs_rover` | Fahrzeug (6x6) | `0.90m` / `2x1` | Abgeschrägte 6x6-Wanne, runde AWACS-Radarschüssel, 6 Räder+Radkappen | `armorMat` Wanne, `vestMat`/`highlightMat` Aufbau, Scheinwerfer, Sweep | `6x wheelPivots`, `turretPivot`, `radarDishPivot`, `radarSweepRing` | `/models/awacs_rover.glb` |
+| `heavy_mortar_walker` | Läufer (4-Bein) | `0.90m` / `2x1` | 4-Bein-Stabilisatoren, `8` Gelenke, Mehrschicht-Turm, `HEAVY_MORTAR` | `armorMat` Beine, `vestMat`/`highlightMat` Turm, Kern, Vents | `turretPivot`, Deploy `-0.30m`, **4-Bein 2-Bone-IK (`P4`)** | `/models/heavy_mortar_walker.glb` |
+| `light_apc` | Panzer (8x8) | `1.05m` / `2x1` | Keil-Glacis-8x8-Wanne, Seitenpanzer, Turm, `AUTO_CANNON`, 8 Räder | `armorMat` Unterwanne, `vestMat`/`highlightMat` Oberwanne/Turm, Sehschlitze | `left/rightWheelPivots`, `turretPivot`, `barrelPivot` | `/models/light_apc.glb` |
+| `siege_tank` | Panzer (Schwer) | `1.35m` / `2x2` | Breite Wanne+Schürzen, Ketten/8 Laufrollen, Turm, Doppel-`TANK_CANNON`+Koax | `armorMat` Fahrwerk, `vestMat`/`highlightMat` Wanne/Turm, `MAG_PULSE_SHIELD` | `trackLinksLeft/Right`, `turretPivot`, `magPulseShieldMesh` (`2.2 rad/s`) | `/models/siege_tank.glb` |
 
-*(Alle 18 unterstützen optionales Drop-In `.glb` unter `public/models/<id>.glb`.)*
-
-## 5. VFX, EXPLOSIONEN, RAUCH, DECALS & `[PLANNED]` VISUELLE FIXES
+## 5. VFX, PROPS, `UNIT_DYNAMIC_STATES` & PHASEN-UPGRADES (Zero-Loss)
 - **`[IMPLEMENTED v1.6]`**:
-  - **Mündungsfeuer**: `0.05s`, unlit `MeshBasicMaterial`, an `getBotMuzzleOrigin(bot)`.
-  - **Zweistufige Explosionen (`706b7c9`)**: `HEAVY_EXPLOSION_CHASSIS` (`siege_tank`, `light_apc`, `heavy_mortar_walker`, `awacs_rover`, `juggernaut`): `t=0.0s` Funkenblitz + `t=0.25s` Feuerball + `24` Trümmer + `12` Glut + `wreckSmokeEmitters` (`22.5s` aktuell).
-  - **Mörser-Parabel & Impact-Ring**: `mortarArcLine` + `beaconPool`-Ring.
-  - **Umwelt-VFX**: Flammenwerfer-Kegel, EMP-Kettenblitze, Wetter-Partikel, `GroundSurgeRing`, `FlareOrb`, `HeadlightCone`, `TowCable`, `DomeShield`, `HangarScene` (`12` Podeste).
-- **`[PLANNED P2]` Visuelle Bugfixes**:
-  - **#6 Boden-Decals plan waagerecht** (`spawnDecal`-Objektsignatur fixen, `(nx=0, ny=1, nz=0)` auf `y=0.018`).
-  - **#9 Rauchwolken enden mit Trümmern** (Emitter stoppt `2.0s` vor `sinkAfterSec`; Scorch-Rauch zeitlich deckeln).
-  - **#14 Explosionen & Rauch skaliert nach Bot-Größe** (`sizeFactor = (radius/0.55)^1.35`).
-  - **#15 Einschusslöcher auf `TILE.WALL`**, kein Decal + `1x` Funken-Abpraller nur auf `TILE.CORE_WALL`.
-- **`[PLANNED P3]` #8 Drohnen-Absturz-VFX**: Taumelnder Sturzflug + dunkle Rauchspur + skalierte Boden-Detonation + Krater-Decal.
-- **`[PLANNED P4]` `A6/A7` & Epilepsie-Schutz**: `MUZZLE_FLASH_CONFIG` (`<=0.08s`, Cap `<=0.10s`), Lampen/Pulsieren `<=1 Hz`; hohles Panzerrohr-Innenprofil (`BackSide`, `0.3–0.5m` Tiefe, `A7`).
-- **`[PLANNED P5]` Persistente `battleScars` (`E3/E5`)**: Max `3`/Bot bei `dmg >= 20`, verschwinden erst bei Homebase/`FULL_REPAIR`.
-- **`[DEFERRED P6]` Deckungs-Schadensstufen (`F2–F7`, ohne `F8`)**: `70/40/10%` Debris + Bruchkanten-Decal aus Atlas (kein Mesh-Swap).
-- **`[DEFERRED P8]` Atmosphäre (`D1–D4`, `K5`)**: Bunker-Lampen (`<=1 Hz`), Warnschilder, Dampf/Staub-Partikel, Patronenhülsen, Rohr-Hitzeflimmern.
+  - **Zweistufige Explosionen (`706b7c9`)**: `HEAVY_EXPLOSION_CHASSIS` (`siege_tank`, `light_apc`, `heavy_mortar_walker`, `awacs_rover`, `juggernaut`): `t=0.0s` Funkenblitz + `t=0.25s` Feuerball + `24` Trümmer + `12` Glut + `wreckSmokeEmitters`.
+  - **Wand- & Decken-Decals**: `decalGeo=PlaneGeometry(0.36, 0.36)`, `BULLET_HOLE_TEX`, `alphaTest:0.02`, Roll `_rollQuat` (Ricochet `#78f2ff`, Railgun `#ffcc88`), Kantenclamp & Decken-Decals (`TILE.CEILING`).
+  - **`UNIT_DYNAMIC_STATES` (exakte Geometrien)**:
+    - `Aegis` 110°-Schild: `CylinderGeometry(0.78, 0.78, 1.24, 12, 1, true, PI-arc/2, arc)`, `arc=CHASSIS_STATS.aegis.shieldArcDeg (110°)`, Top/Bottom-Rim-Arcs (`visorMat`).
+    - `Ghost` Tarnung: `opacity=0.25` (inkl. `vestMat`/`armorHighlightMat`/`accentMat`), `invertedHulls` aus.
+    - `Siege-Tank` `MAG_PULSE_SHIELD`: rotierender Schutzring (`2.2 rad/s`).
+    - `mine_dog` Rücken-Minen: `mineCylinders[0..2]` für `i < remainingMines` (LEDs `<=1 Hz` P4).
+    - `Veteranen-Sterne` (`applyVeteranVisuals(meshGroup, rank=0..3)`): `OctahedronGeometry(0.065, 0)` Gold (`#FFD600`): Rang `1`=1 Stern+Ruß | Rang `2`=2 Sterne+goldener Visier-Rand | Rang `3`=3 Sterne+Veteranen-Streifen.
+  - **`ARENA_PROPS` (`src/world/models/propBuilders.js`)**: `DOME_SHIELD` (`SphereGeometry(4,24,16)`), `BREACH_WALL`, `WINDOW`-Shatter (`18–26` Glasscherben `#8fd8ff`), `FORWARD_RELAY`, `JAMMER`, `AUTO_TURRET`, `EMP_PYLON`, `SENSOR_PYLON`/`SEISMIC_THUMPER`, `MINES` (6 Typen), `WRECKS` (3-Phasen-Verfall + `4–6` kleine Trümmer), **`TOW_CABLE` (`10`-Segment-Kettenlinie `#00E5FF`)**, `NIGHT_&_WEATHER_VFX` (`HeadlightCone`, `FlareOrb`, `GroundSurgeRing`, `WeatherParticlePool`).
+  - **`HANGAR_&_TROPHY_SCENE`**: `buildHangarScene()` mit Plattform, Säulen, Gantry, Laufkatze (`outline:true`) & `TROPHY_PEDESTAL_COUNT=12` Podesten; `setHangarMode(true)` blendet `poolsRoot` aus.
+- **`[IMPLEMENTED v1.7-P2]`**: **#6** Boden-Decals plan (`(nx=0,ny=1,nz=0)`, `y=0.018`); **#9** Rauch endet `2.0s` vor `sinkAfterSec`; **#14** Explosionen/Rauch skaliert `(radius/0.55)^1.35`; **#15** Einschusslöcher auf `TILE.WALL`, `1x` Funken-Abpraller + `skipDecal:true` nur auf `TILE.CORE_WALL`.
+- **`[IMPLEMENTED v1.7-P3]`**: **#8** Drohnen-Absturz-VFX (Taumeln + Rauchspur + Boden-Detonation + Krater); **#10** Delta-Animation (`>0.08m/s`).
+- **`[IMPLEMENTED v1.7-P4]`**: **#5** 4-Bein/6-Bein-2-Bone-IK; **`A6`** `MUZZLE_FLASH_CONFIG` (`<=0.08s`, Cap `<=0.10s`); **`A7`** hohles Panzerrohr-Innenprofil (`BackSide`, `0.3–0.5m`, `addHollowBarrelBore`); **3D-Mörsergranaten** (drehend mit Rauchspur, Warnring `<=1 Hz`); Lampen/LEDs `<=1 Hz`.
+- **`[PLANNED P5]`**: **`A5`** `3` Granat-Typen (`Standard`/`Schwer`/`Leucht`, `MORTAR_PROJECTILE_VISUAL`); **`A8`** Einschlag-Blitz (Lichtblitz, 2–4 Blitze, Nah-Flash, Schockwelle, `<=0.10s`); **`E3/E5`** persistente `battleScars` (max `3`/Bot bei `dmg >= 20`, Entfernung nur Homebase/`FULL_REPAIR`); **`C1`** Turm-Pitch/Motor-Vorlauf.
+- **`[DEFERRED P6]`**: Deckungs-Schadensstufen **`F2–F4/F7`** (`70/40/10%` Debris + Bruchkanten-Decal, kein Mesh-Swap), **`F5`** Apparaturen-VFX (Blitz/Funken/Rauch), **`F6`** Gebäude `<=3.5m` (ohne `F8` `[NON-GOAL]`).
+- **`[DEFERRED P8]`**: Atmosphäre **`D1–D4`** (Ketten-/Ölspuren max `200`, Notlicht rot, Warnleuchten `<=1 Hz`, Warnschilder/Sektor-Nummern, Dampf/Staub im Lichtkegel), **`K5`** Patronenhülsen (Tracer-Pool) & Rohr-Hitzeflimmern, **`K8`** Turm-Tür.
 
-## 6. 60 FPS iGPU DRAW-CALL & MEMORY BUDGET (`[IMPLEMENTED v1.6]`)
-- `tw_blob_shadows`: 1 Draw-Call (`MAX=150`, `y=0.02m`, `radius*2.4`).
-- Pools: `BOT=256`, `DROP=128`, `WRECK=128`, `DECAL=256`, `DEBRIS=384`, `TRACER=64`, `MUZZLE=32`, `EXPLOSION=24`, `SMOKE=512`, `MORTAR_ARC=32`, `BEACON=32`, `DOME=12`, `ENV_PARTICLES=180`.
-- `16x16` Chunks + Frustum-/Distanz-Culling + `_edgesGeoCache` (`WeakMap`) + striktes `disposeUnitGroup()`/`disposePropGroup()`/`dispose()`.
+## 6. 60 FPS iGPU DRAW-CALL, `TRIANGLE_BUDGET` & MEMORY BUDGET (Zero-Loss)
+- `BLOB_SHADOWS_POOL`: `tw_blob_shadows`, **1 Draw-Call**, `MAX_BLOB_SHADOW_INSTANCES=150`, `PlaneGeometry(1,1)` `rotateX(-PI/2)`, `MeshBasicMaterial(map:blobShadowTex, transparent:true, opacity:0.9, depthWrite:false, polygonOffsetFactor:-1)`, kein `instanceColor`, `renderOrder=1`, `y=0.02m`, Skala `radius*2.4` (Wrack: `wr*2.4*(1-sinkOffset*0.5)`), überspringt eingegrabenen `mole_sapper`.
+- `INSTANCED_POOLS`: `BOT=256` | `DROP=128` | `WRECK=128` | `DECAL=256` | `DEBRIS=384` | `TRACER=64` | `MUZZLE=32` | `EXPLOSION=24` | `SMOKE=512` | `MORTAR_ARC=32` | `BEACON=32` | `DOME=12` | `ENV_PARTICLES=180` | `ricochetPreviewLine` (`12` Floats = `4` Punkte).
+- `CHUNK_BATCHING`: `16x16` Chunks; Frustum-/Distanz-Culling (`70/75/95m`); `tw_barricade_outline_hull` in `chunk.outlineMeshes` (`>40m` aus).
+- **`TRIANGLE_BUDGET` (Bevel + Joints):** Infanterie **`824–2052`** Base-Tris (`160–500` Hull-Tris `>40m` culled) | Drohnen/Sapper **`316–1154`** Base-Tris | Fahrzeuge/Panzer **`904–1348`** Base-Tris (`384–612` Hull-Tris).
+- `SHARED_CACHES_&_DISPOSE`: `_edgesGeoCache` (`WeakMap`), `_sharedContourMat`, `_sharedInvertedHullMat`, `_sharedFrameMat`, `_sharedWeaponMat`, `_sharedJointSphereGeo`, `_sharedJointCylGeo`; `disposeUnitGroup()`, `disposePropGroup()`, `worldRenderer.dispose()` (setzt `activeBlobShadows=0`).
+
+## 7. `EXTENSION CHECKLIST` (Zero-Loss aus Upload `07 v1.5`)
+1. Neues Chassis in `CHASSIS_STATS` (`unitsConfig.js` / `balanceConfig.js`) registrieren (`radius`, `role`, `shieldArcDeg` falls aktiv).
+2. Builder in `unitBuilders.js` ergänzen (`ALL_UNIT_IDS`): Bevel-Geometrie (`0.03`), `vestMat` + `armorMat` + `armorHighlightMat` nach Option A, Gelenke (`FRAME_DARK_HEX`), Waffen (`WEAPON_METAL_HEX`), Emissive-Visier/Kern, `outline:true` auf Hauptteilen/Rädern.
+3. Optionale Pivots in `updateUnitAnimation` + `disposeUnitGroup` einhängen.
+4. Optionales Drop-In `.glb` unter `public/models/<id>.glb` ablegen.
+5. Tests erweitern (`tests/unitBuilders.test.js`, `tests/visualRadarAudioFixes.test.js`, `tests/tacticalBatchFixes.test.js`) -> `npm test && npm run build`.
