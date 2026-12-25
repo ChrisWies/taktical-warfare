@@ -1063,16 +1063,24 @@ async function bootstrap() {
 
     const crashingDrones = [];
     const handleBotDeath = (dead, killer) => {
+      if (!dead || dead._deathHandled) return;
+      dead._deathHandled = true;
       const cid = dead?.chassisId;
       const isFlyingDrone = cid === 'spotter_drone' || cid === 'interceptor_drone' || cid === 'cargo_drone';
-      if (isFlyingDrone && (dead?.y ?? 0) > 0.6) {
+      if (isFlyingDrone && (dead?.y ?? 0) > 0.4) {
+        dead.isCrashing = true;
+        dead._explosionTriggered = true;
+        dead.crashRot = { x: 0, y: dead.yaw ?? 0, z: 0 };
         crashingDrones.push({
+          bot: dead,
           x: dead.x,
           y: dead.y,
           z: dead.z,
-          vx: (simRng.next() - 0.5) * 2.5,
-          vy: 1.2,
-          vz: (simRng.next() - 0.5) * 2.5,
+          vx: (simRng.next() - 0.5) * 3.0,
+          vy: 1.4,
+          vz: (simRng.next() - 0.5) * 3.0,
+          spinX: (simRng.next() > 0.5 ? 1 : -1) * (4.5 + simRng.next() * 3.0),
+          spinZ: (simRng.next() > 0.5 ? 1 : -1) * (5.5 + simRng.next() * 3.5),
           smokeAccum: 0,
           killer: killer ?? null,
           color: '#3a424d',
@@ -1082,6 +1090,8 @@ async function bootstrap() {
       wreckSystem.createWreckFromBot(dead, { ammoRatio: dead?.ammoRatio ?? 0.5 });
       replayRecorder.recordEvent('BOT_DOWN', `${dead?.name ?? 'Einheit'} ausgefallen`, 'RED', { unitId: dead?.id });
     };
+    possessionController.setOnBotDeath?.(handleBotDeath);
+    playerController.setOnBotDeath?.(handleBotDeath);
 
     let lastTs = performance.now();
     const tick = (now) => {
@@ -1095,15 +1105,23 @@ async function bootstrap() {
       const stepSimulation = (stepDt) => {
         matchTimeSec += stepDt;
 
-        // #8 Drone crash physics (gravity=14, tumble, smoke trail -> ground AoE detonation)
+        // #8 Drone crash physics (gravity=14, visible tumble, smoke+sparks trail -> ground breakup & AoE detonation)
         for (let i = crashingDrones.length - 1; i >= 0; i -= 1) {
           const cd = crashingDrones[i];
           cd.vy -= 14.0 * stepDt;
           cd.x += cd.vx * stepDt;
           cd.y += cd.vy * stepDt;
           cd.z += cd.vz * stepDt;
+          if (cd.bot) {
+            cd.bot.x = cd.x;
+            cd.bot.y = Math.max(0.15, cd.y);
+            cd.bot.z = cd.z;
+            if (!cd.bot.crashRot) cd.bot.crashRot = { x: 0, y: cd.bot.yaw ?? 0, z: 0 };
+            cd.bot.crashRot.x += cd.spinX * stepDt;
+            cd.bot.crashRot.z += cd.spinZ * stepDt;
+          }
           cd.smokeAccum += stepDt;
-          if (cd.smokeAccum >= 0.08) {
+          if (cd.smokeAccum >= 0.07) {
             cd.smokeAccum = 0;
             worldRenderer?.spawnSmokeCloud?.({
               x: cd.x,
@@ -1114,12 +1132,40 @@ async function bootstrap() {
               spread: 0.35,
               riseSpeed: 1.4,
               ttl: 1.2,
-              size: 0.5,
+              size: 0.55,
+            });
+            worldRenderer?.spawnDebrisBurst?.({
+              x: cd.x,
+              y: Math.max(0.2, cd.y),
+              z: cd.z,
+              count: 2,
+              color: '#ff8a00',
+              speed: 2.6,
+              size: 0.45,
+              sinkAfterSec: 0.6,
             });
           }
-          if (cd.y <= 0.15) {
+          if (cd.y <= 0.18) {
             crashingDrones.splice(i, 1);
-            worldRenderer?.spawnBotExplosion?.({ x: cd.x, y: 0.15, z: cd.z, radius: 1.35, color: cd.color });
+            if (cd.bot) cd.bot.isCrashing = false;
+            worldRenderer?.spawnBotExplosion?.({
+              x: cd.x,
+              y: 0.18,
+              z: cd.z,
+              radius: 1.5,
+              chassisId: cd.bot?.chassisId,
+              color: cd.color,
+            });
+            worldRenderer?.spawnDebrisBurst?.({
+              x: cd.x,
+              y: 0.25,
+              z: cd.z,
+              count: 14,
+              color: '#45505e',
+              speed: 5.5,
+              size: 1.0,
+              sinkAfterSec: 2.2,
+            });
             eventBus.emit('audio:play', { key: 'breach_blast' });
             for (const b of bots) {
               if (!b || b.hp <= 0) continue;
@@ -1270,6 +1316,7 @@ async function bootstrap() {
         envEditOpen,
         inspectedBot,
         dronePose,
+        formation: possessionController.getFormationState?.(0) ?? null,
         envState: isTestMode ? environmentSystem.exportState() : null,
       });
 

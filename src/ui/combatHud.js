@@ -207,11 +207,12 @@ export function createCombatHud() {
           <div style="position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;border:1.5px solid #ff3b5c;transform:translate(-50%,-50%);"></div>
           <div style="position:absolute;left:50%;top:50%;width:44%;height:9px;border-left:1px solid rgba(0,216,255,0.55);border-right:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
           <div style="position:absolute;left:50%;top:50%;width:9px;height:44%;border-top:1px solid rgba(0,216,255,0.55);border-bottom:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
-          <div style="position:absolute;bottom:8%;left:50%;transform:translateX(-50%);font-family:monospace;font-size:11px;font-weight:700;color:#00d8ff;letter-spacing:1px;background:rgba(3,6,12,0.75);padding:2px 8px;border-radius:3px;">ZIELFERNROHR // 3.6x</div>
+          <div id="tw-sniper-scope-label" style="position:absolute;bottom:8%;left:50%;transform:translateX(-50%);font-family:monospace;font-size:11px;font-weight:700;color:#00d8ff;letter-spacing:1px;background:rgba(3,6,12,0.75);padding:2px 8px;border-radius:3px;">ZIELFERNROHR // 3.6x [MAUSRAD: ZOOM]</div>
         </div>
       `;
       rootEl.appendChild(scope);
       els.sniperScope = scope;
+      els.sniperScopeLabel = scope.querySelector('#tw-sniper-scope-label');
     }
 
     if (!q('tw-drone-inspect-box')) {
@@ -266,6 +267,40 @@ export function createCombatHud() {
       lowHpEl.hidden = true;
       rootEl.appendChild(lowHpEl);
       els.lowHpBorder = lowHpEl;
+    }
+
+    // 2c. Test Mode alive bot counter (own vs enemy)
+    if (!q('tw-test-alive-counter')) {
+      const counter = document.createElement('div');
+      counter.id = 'tw-test-alive-counter';
+      counter.hidden = true;
+      counter.style.cssText = 'position:fixed;top:52px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:12px;background:rgba(13,17,23,0.92);border:1px solid rgba(0,216,255,0.55);border-radius:4px;padding:4px 12px;font-family:monospace;font-size:11px;font-weight:700;letter-spacing:0.6px;color:#e6edf3;pointer-events:none;z-index:26;box-shadow:0 4px 12px rgba(0,0,0,0.45);';
+      counter.innerHTML = '<span style="color:#8b949e;">TESTMODUS</span><span id="tw-test-alive-own" style="color:#00d8ff;">EIGENE: 0/0</span><span style="color:#484f58;">|</span><span id="tw-test-alive-enemy" style="color:#ff4d6d;">GEGNER: 0/0</span>';
+      rootEl.appendChild(counter);
+      els.testAliveCounter = counter;
+      els.testAliveOwn = counter.querySelector('#tw-test-alive-own');
+      els.testAliveEnemy = counter.querySelector('#tw-test-alive-enemy');
+    }
+
+    // 2d. Compact Formation HUD indicator + mini formation dot diagram
+    if (!q('tw-formation-hud')) {
+      const fHud = document.createElement('div');
+      fHud.id = 'tw-formation-hud';
+      fHud.style.cssText = 'position:fixed;left:12px;bottom:118px;width:214px;background:rgba(13,17,23,0.88);border:1px solid rgba(0,216,255,0.38);border-left:3px solid #00d8ff;border-radius:4px;padding:6px 8px;font-size:10px;color:#e6edf3;pointer-events:none;z-index:24;box-shadow:0 4px 12px rgba(0,0,0,0.4);';
+      fHud.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="min-width:0;">
+            <div style="color:#8b949e;font-size:9px;letter-spacing:0.6px;">FORMATION</div>
+            <div id="tw-formation-label" style="color:#00d8ff;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">FREI (AUTO)</div>
+          </div>
+          <svg id="tw-formation-svg" viewBox="0 0 48 32" width="48" height="32" style="flex-shrink:0;background:rgba(0,216,255,0.06);border:1px solid rgba(0,216,255,0.22);border-radius:3px;"></svg>
+        </div>
+        <div style="color:#8b949e;font-size:9px;margin-top:4px;letter-spacing:0.2px;">[X] Halbkreis · [H] Schutz · [Q] Halten · [G] Rückzug</div>
+      `;
+      rootEl.appendChild(fHud);
+      els.formationHud = fHud;
+      els.formationLabel = fHud.querySelector('#tw-formation-label');
+      els.formationSvg = fHud.querySelector('#tw-formation-svg');
     }
 
     // 3. Test-mode exclusive left & right collapsible Environment Control Sidebars
@@ -505,13 +540,16 @@ export function createCombatHud() {
     const allowAll = Boolean(
       isTestMode && (lastCtx.feedback?.testAllWeapons || meta?.runState?.testAllWeapons || meta?.devOverride?.testAllWeapons || match?.testAllWeapons),
     );
+    const isDroneChassis = activeBot?.chassisId === 'spotter_drone' || activeBot?.chassisId === 'interceptor_drone' || activeBot?.chassisId === 'cargo_drone' || activeBot?.chassisId === 'CARGO_DRONE';
     const chassisList = CHASSIS_STATS[activeBot?.chassisId]?.defaultWeapons;
     const baseList = Array.isArray(chassisList) && chassisList.length > 0
-      ? [...new Set([...chassisList, 'CLUB'])]
-      : (activeBot?.weaponLoadout?.length ? activeBot.weaponLoadout : ['PISTOL', 'CLUB']);
+      ? (isDroneChassis ? [...new Set(chassisList)] : [...new Set([...chassisList, 'CLUB'])])
+      : (activeBot?.weaponLoadout?.length
+        ? (isDroneChassis ? activeBot.weaponLoadout.filter((id) => id !== 'CLUB') : activeBot.weaponLoadout)
+        : (isDroneChassis ? ['POINT_DEFENSE_LASER'] : ['PISTOL', 'CLUB']));
     const list = allowAll
       ? Object.keys(WEAPONS_REGISTRY).filter((id) => id !== 'EMERGENCY_PISTOL')
-      : baseList;
+      : (baseList.length > 0 ? baseList : (isDroneChassis ? ['POINT_DEFENSE_LASER'] : ['PISTOL', 'CLUB']));
     const activeId = activeBot?.activeWeaponId ?? '';
     els.weaponWheelGrid.innerHTML = list.map((wId) => {
       const def = getWeapon(wId);
@@ -608,6 +646,72 @@ export function createCombatHud() {
     if (els.sniperScope) {
       els.sniperScope.hidden = !isScoped;
       els.sniperScope.style.display = isScoped ? 'flex' : 'none';
+      if (isScoped && els.sniperScopeLabel) {
+        const z = Number(feedback.sniperScopeZoom ?? 3.6).toFixed(1);
+        els.sniperScopeLabel.textContent = `ZIELFERNROHR // ${z}x [MAUSRAD: ZOOM]`;
+      }
+    }
+
+    // Test Mode alive bot counter (own vs enemy)
+    if (els.testAliveCounter) {
+      const showAlive = Boolean(ctx.isTestMode);
+      els.testAliveCounter.hidden = !showAlive;
+      els.testAliveCounter.style.display = showAlive ? 'flex' : 'none';
+      if (showAlive) {
+        let ownAlive = 0;
+        let ownTotal = 0;
+        let enemyAlive = 0;
+        let enemyTotal = 0;
+        for (let i = 0; i < allBots.length; i += 1) {
+          const b = allBots[i];
+          if (!b) continue;
+          const isEnemy = b.team === 'TEAM_RED' || b.team === 'NEUTRAL_HOSTILE';
+          if (isEnemy) {
+            enemyTotal += 1;
+            if (b.hp > 0) enemyAlive += 1;
+          } else {
+            ownTotal += 1;
+            if (b.hp > 0) ownAlive += 1;
+          }
+        }
+        if (els.testAliveOwn) els.testAliveOwn.textContent = `EIGENE: ${ownAlive}/${ownTotal}`;
+        if (els.testAliveEnemy) els.testAliveEnemy.textContent = `GEGNER: ${enemyAlive}/${enemyTotal}`;
+      }
+    }
+
+    // Compact Formation HUD label + mini dot diagram
+    if (els.formationHud) {
+      let formState = ctx.formation ?? null;
+      if (!formState) {
+        const mates = (ctx.ownBots ?? []).filter((b) => b && b.hp > 0 && b.id !== activeBot?.id);
+        const top = mates.find((m) => m.directCommand?.type)?.directCommand?.type ?? 'AUTO';
+        const fallbackLabels = {
+          AUTO: 'FREI (AUTO)',
+          FOLLOW: 'HALBKREIS [X]',
+          COVER_ME: 'SCHUTZ [H]',
+          WAIT: 'HALTEN [Q]',
+          RETREAT: 'RÜCKZUG [G]',
+        };
+        formState = { mode: top, label: fallbackLabels[top] ?? top };
+      }
+      if (els.formationLabel) els.formationLabel.textContent = formState.label ?? 'FREI (AUTO)';
+      if (els.formationSvg) {
+        const mode = formState.mode ?? 'AUTO';
+        const layouts = {
+          AUTO: [[24, 16, '#ffd600'], [12, 10, '#00d8ff'], [36, 10, '#00d8ff'], [14, 23, '#00d8ff'], [34, 23, '#00d8ff']],
+          FOLLOW: [[24, 12, '#ffd600'], [10, 17, '#00d8ff'], [18, 23, '#00d8ff'], [30, 23, '#00d8ff'], [38, 17, '#00d8ff']],
+          COVER_ME: [[24, 16, '#ffd600'], [24, 7, '#00d8ff'], [13, 16, '#00d8ff'], [35, 16, '#00d8ff'], [24, 25, '#00d8ff']],
+          WAIT: [[24, 16, '#ffd600'], [10, 16, '#ffab00'], [17, 16, '#ffab00'], [31, 16, '#ffab00'], [38, 16, '#ffab00']],
+          RETREAT: [[24, 22, '#ffd600'], [12, 26, '#ff4d6d'], [19, 26, '#ff4d6d'], [29, 26, '#ff4d6d'], [36, 26, '#ff4d6d']],
+        };
+        const isFlank = String(mode).startsWith('FLANK');
+        const dots = isFlank
+          ? (String(mode).includes('LEFT')
+            ? [[24, 16, '#ffd600'], [9, 8, '#00d8ff'], [9, 16, '#00d8ff'], [13, 24, '#00d8ff'], [20, 8, '#00d8ff']]
+            : [[24, 16, '#ffd600'], [39, 8, '#00d8ff'], [39, 16, '#00d8ff'], [35, 24, '#00d8ff'], [28, 8, '#00d8ff']])
+          : (layouts[mode] ?? layouts.AUTO);
+        els.formationSvg.innerHTML = dots.map(([cx, cy, fill]) => `<circle cx="${cx}" cy="${cy}" r="${fill === '#ffd600' ? 3 : 2.2}" fill="${fill}"/>`).join('');
+      }
     }
     if (els.crosshair) {
       els.crosshair.hidden = isScoped;

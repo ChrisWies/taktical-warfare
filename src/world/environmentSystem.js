@@ -97,6 +97,8 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
   let rainHeavyTimer = 0;
   let mineDudTimer = 0;
   let blizzardIceTimer = 0;
+  let originalIceTiles = new Set();
+  let seasonalIceTiles = new Set();
 
   let eventSeq = 1;
   let pendingAirEvents = [];
@@ -146,6 +148,39 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
     }
   }
 
+  function captureOriginalIceTiles() {
+    originalIceTiles = new Set();
+    seasonalIceTiles = new Set();
+    if (!arena?.grid) return;
+    for (let z = 0; z < arena.height; z += 1) {
+      for (let x = 0; x < arena.width; x += 1) {
+        if (arena.grid[z]?.[x] === TILE.ICE) {
+          originalIceTiles.add(`${x},${z}`);
+        }
+      }
+    }
+  }
+
+  function clearWinterIceOverlay() {
+    if (!arena?.grid) return;
+    let changed = false;
+    for (let z = 1; z < arena.height - 1; z += 1) {
+      for (let x = 1; x < arena.width - 1; x += 1) {
+        const key = `${x},${z}`;
+        if (arena.grid[z]?.[x] === TILE.ICE && !originalIceTiles.has(key)) {
+          arena.grid[z][x] = TILE.FLOOR;
+          worldRenderer?.markTileDirty?.(x, z);
+          defaultOnTileChanged?.(x, z, TILE.FLOOR);
+          changed = true;
+        }
+      }
+    }
+    seasonalIceTiles.clear();
+    if (changed) {
+      worldRenderer?.rebuildDirtyChunks?.();
+    }
+  }
+
   function setSeason(nextSeason) {
     if (SEASONS_CONFIG[nextSeason]) {
       season = nextSeason;
@@ -156,6 +191,8 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
       }
       if (season === 'WINTER' && arena?.grid) {
         applyWinterIceOverlay();
+      } else if (arena?.grid) {
+        clearWinterIceOverlay();
       }
       worldRenderer?.onSeasonChanged?.(season);
     }
@@ -173,6 +210,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
       for (let x = 1; x < arena.width - 1; x += 1) {
         if (arena.grid[z][x] === TILE.FLOOR && rand() < ratio) {
           arena.grid[z][x] = TILE.ICE;
+          seasonalIceTiles.add(`${x},${z}`);
           worldRenderer?.markTileDirty?.(x, z);
           defaultOnTileChanged?.(x, z, TILE.ICE);
         }
@@ -646,6 +684,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
     clockHour = Number.isFinite(ctx.clockHour) ? ctx.clockHour : 12.0;
     season = ctx.season ?? 'INDUSTRIAL';
     weather = ctx.weather ?? 'CLEAR';
+    captureOriginalIceTiles();
     if (ctx.timeFlowPreset) setTimeFlowPreset(ctx.timeFlowPreset, { matchDuration: ctx.matchDurationSec ?? 600 });
     if (ctx.windVec) setWindVec(ctx.windVec.angleRad ?? 0.3, ctx.windVec.speed ?? 1.2, ctx.windVec.dynamic ?? true);
     pendingAirEvents = [];
@@ -708,7 +747,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
       }
     }
 
-    if (weather === 'BLIZZARD' && arena?.grid) {
+    if (weather === 'BLIZZARD' && season !== 'SUMMER' && arena?.grid) {
       blizzardIceTimer += dt;
       if (blizzardIceTimer >= 3.0) {
         blizzardIceTimer = 0;
@@ -716,6 +755,7 @@ export function createEnvironmentSystem({ bus = defaultEventBus, rng = simRng } 
         const rz = 1 + Math.floor(activeRng.next() * Math.max(1, arena.height - 2));
         if (arena.grid[rz]?.[rx] === TILE.FLOOR) {
           arena.grid[rz][rx] = TILE.ICE;
+          seasonalIceTiles.add(`${rx},${rz}`);
           worldRenderer?.markTileDirty?.(rx, rz);
           (ctx.onTileChanged ?? defaultOnTileChanged)?.(rx, rz, TILE.ICE);
           worldRenderer?.rebuildDirtyChunks?.();

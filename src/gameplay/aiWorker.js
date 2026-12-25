@@ -53,12 +53,25 @@ const SECTOR_SIZE = 16;
 // HIERARCHICAL 2D-BFS (Direct <=40m / <120x120, 16x16 Sector Graph for XXL)
 // =============================================================================
 
-export function isTilePassable(grid, width, height, gx, gz, { vehicle = false } = {}) {
+export function isTilePassable(grid, width, height, gx, gz, { vehicle = false, clearance = 0 } = {}) {
   if (gx < 0 || gz < 0 || gx >= width || gz >= height) return false;
   const idx = gz * width + gx;
   const tile = grid[idx];
   const props = TILE_PROPERTIES[tile];
   if (!props?.walkable) return false;
+
+  if (clearance >= 1) {
+    for (let dz = -1; dz <= 1; dz += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = gx + dx;
+        const nz = gz + dz;
+        if (nx < 0 || nz < 0 || nx >= width || nz >= height) return false;
+        if (!TILE_PROPERTIES[grid[nz * width + nx]]?.walkable) return false;
+      }
+    }
+    return true;
+  }
 
   if (vehicle) {
     // Vehicles (light_apc, siege_tank, awacs_rover, heavy_mortar_walker) need >=3m corridor clearance
@@ -101,7 +114,65 @@ export function buildSectorGraph(grid, width, height) {
   return { cols, rows, sectorSize: SECTOR_SIZE, passable };
 }
 
-function directBFS(grid, width, height, startX, startZ, goalX, goalZ, { vehicle = false, maxNodes = 4096, avoidIndoor = false, indoorMask = null } = {}) {
+function isSegmentClearForCorridor(grid, width, height, ax, az, bx, bz, halfWidth, avoidIndoor, indoorMask) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.01) return true;
+  const steps = Math.max(2, Math.ceil(dist * 2.5));
+  const px = (-dz / dist) * halfWidth;
+  const pz = (dx / dist) * halfWidth;
+  for (let s = 0; s <= steps; s += 1) {
+    const t = s / steps;
+    const cx = ax + dx * t;
+    const cz = az + dz * t;
+    const checks = halfWidth > 0.2
+      ? [[cx, cz], [cx + px, cz + pz], [cx - px, cz - pz]]
+      : [[cx, cz]];
+    for (let k = 0; k < checks.length; k += 1) {
+      const gx = Math.floor(checks[k][0]);
+      const gz = Math.floor(checks[k][1]);
+      if (gx < 0 || gz < 0 || gx >= width || gz >= height) return false;
+      const idx = gz * width + gx;
+      if (!TILE_PROPERTIES[grid[idx]]?.walkable) return false;
+      if (avoidIndoor && indoorMask && indoorMask[idx] === 1) return false;
+    }
+  }
+  return true;
+}
+
+function smoothGridPath(grid, width, height, rawPath, halfWidth, avoidIndoor, indoorMask) {
+  if (!Array.isArray(rawPath) || rawPath.length <= 2) return rawPath;
+  const out = [];
+  let anchorIdx = 0;
+  out.push(rawPath[0]);
+  while (anchorIdx < rawPath.length - 1) {
+    let farthest = anchorIdx + 1;
+    const maxLook = Math.min(rawPath.length - 1, anchorIdx + 24);
+    for (let cand = maxLook; cand > anchorIdx + 1; cand -= 1) {
+      if (isSegmentClearForCorridor(
+        grid, width, height,
+        rawPath[anchorIdx].x, rawPath[anchorIdx].z,
+        rawPath[cand].x, rawPath[cand].z,
+        halfWidth, avoidIndoor, indoorMask,
+      )) {
+        farthest = cand;
+        break;
+      }
+    }
+    out.push(rawPath[farthest]);
+    anchorIdx = farthest;
+  }
+  return out.length > 64 ? out.slice(0, 64) : out;
+}
+
+function directBFS(grid, width, height, startX, startZ, goalX, goalZ, {
+  vehicle = false,
+  unitRadius = 0,
+  maxNodes = 4096,
+  avoidIndoor = false,
+  indoorMask = null,
+} = {}) {
   const sx = Math.max(0, Math.min(width - 1, Math.floor(startX)));
   const sz = Math.max(0, Math.min(height - 1, Math.floor(startZ)));
   const gx = Math.max(0, Math.min(width - 1, Math.floor(goalX)));
@@ -109,8 +180,10 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, { vehicle 
 
   if (sx === gx && sz === gz) return [{ x: gx + 0.5, z: gz + 0.5 }];
 
+  const isWide = Boolean(vehicle) || Number(unitRadius) > 0.52;
   const shouldAvoidIndoor = Boolean(avoidIndoor && indoorMask);
-  const runBfs = (blockIndoor) => {
+
+  const runBfs = (blockIndoor, passVehicle, clearance) => {
     const total = width * height;
     const visited = new Uint8Array(total);
     const parent = new Int32Array(total).fill(-1);
@@ -149,7 +222,11 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, { vehicle 
         if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
         const nIdx = nz * width + nx;
         if (visited[nIdx]) continue;
-        if (nIdx !== goalIdx && !isTilePassable(grid, width, height, nx, nz, { vehicle })) continue;
+        const nearStartOrGoal = (Math.abs(nx - sx) + Math.abs(nz - sz) <= 2)
+          || (Math.abs(nx - gx) + Math.abs(nz - gz) <= 2);
+        const effClearance = (clearance >= 1 && !nearStartOrGoal) ? clearance : 0;
+        const effVehicle = (clearance >= 1 && nearStartOrGoal) ? false : passVehicle;
+        if (nIdx !== goalIdx && !isTilePassable(grid, width, height, nx, nz, { vehicle: effVehicle, clearance: effClearance })) continue;
         if (blockIndoor && nIdx !== goalIdx && indoorMask[nIdx] === 1) continue;
 
         visited[nIdx] = 1;
@@ -163,16 +240,25 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, { vehicle 
         }
       }
     }
-    return { found, closestIdx, parent, startIdx, goalIdx };
+    return { found, closestIdx, parent, startIdx, goalIdx, usedIndoorBlock: blockIndoor };
   };
 
-  let res = runBfs(shouldAvoidIndoor);
-  if (shouldAvoidIndoor && !res.found) {
-    // Fallback if destination is strictly inside a building with no outdoor route
-    res = runBfs(false);
-  }
-  const { found, closestIdx, parent, startIdx, goalIdx } = res;
+  let res = isWide
+    ? runBfs(shouldAvoidIndoor, true, 1)
+    : runBfs(shouldAvoidIndoor, Boolean(vehicle), 0);
 
+  if (isWide && !res.found) {
+    res = runBfs(shouldAvoidIndoor, true, 0);
+  }
+  if (!res.found && isWide) {
+    res = runBfs(shouldAvoidIndoor, false, 0);
+  }
+  if (shouldAvoidIndoor && !res.found) {
+    res = isWide ? runBfs(false, true, 1) : runBfs(false, false, 0);
+    if (isWide && !res.found) res = runBfs(false, false, 0);
+  }
+
+  const { found, closestIdx, parent, startIdx, goalIdx, usedIndoorBlock } = res;
   const endIdx = found ? goalIdx : closestIdx;
   if (endIdx === startIdx) return [];
 
@@ -185,7 +271,9 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, { vehicle 
     cur = parent[cur];
   }
   path.reverse();
-  return path;
+
+  const smoothHalfW = isWide ? Math.min(1.05, Math.max(0.45, Number(unitRadius) || 0.7)) : 0.25;
+  return smoothGridPath(grid, width, height, path, smoothHalfW, usedIndoorBlock, indoorMask);
 }
 
 export function findPath2DBFS(grid, width, height, startX, startZ, goalX, goalZ, opts = {}) {
@@ -291,6 +379,7 @@ export function processWorkerMessage(msg, workerState) {
       height: msg.height,
       startZone: msg.startZone ?? null,
       sectorGraph: msg.sectorGraph ?? buildSectorGraph(msg.gridUint8, msg.width, msg.height),
+      indoorMask: msg.indoorMask ?? null,
     };
     return {
       type: 'MAP_READY',
@@ -332,6 +421,7 @@ export function processWorkerMessage(msg, workerState) {
       delete intent.resolvedGoal;
 
       if (workerState.map && !intent.holdPosition && resolvedGoal) {
+        const avoidIndoor = Boolean(u.avoidIndoor);
         const path = findPath2DBFS(
           workerState.map.grid,
           workerState.map.width,
@@ -340,7 +430,13 @@ export function processWorkerMessage(msg, workerState) {
           u.z,
           resolvedGoal.x,
           resolvedGoal.z,
-          { sectorGraph: workerState.map.sectorGraph, vehicle: Boolean(u.isVehicle) },
+          {
+            sectorGraph: workerState.map.sectorGraph,
+            vehicle: Boolean(u.isVehicle),
+            unitRadius: Number(u.radius) || 0,
+            avoidIndoor,
+            indoorMask: avoidIndoor ? workerState.map.indoorMask : null,
+          },
         );
         if (path.length > 0) {
           intent.path = path.slice(0, 12);

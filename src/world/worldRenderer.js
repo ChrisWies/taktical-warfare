@@ -931,12 +931,18 @@ export function createWorldRenderer({
   function onSeasonChanged() {
     const pal = activeAtlas?.getSeasonPalette?.();
     if (solidAtlasMat) {
-      solidAtlasMat.map = activeAtlas?.getAlbedoTexture?.() ?? solidAtlasMat.map;
+      const nextMap = activeAtlas?.getAlbedoTexture?.();
+      if (nextMap) solidAtlasMat.map = nextMap;
+      if (solidAtlasMat.map) solidAtlasMat.map.needsUpdate = true;
       solidAtlasMat.needsUpdate = true;
     }
     if (bushMat && pal?.bush) {
       bushMat.color.set(pal.bush);
     }
+    for (const key of chunks.keys()) {
+      dirtyChunkKeys.add(key);
+    }
+    rebuildDirtyChunks();
   }
 
   function updateTile(gx, gz, tileId) {
@@ -1614,7 +1620,7 @@ export function createWorldRenderer({
 
     for (let i = 0; i < activeBotsRef.length && seenBots.size < MAX_BOT_INSTANCES; i += 1) {
       const bot = activeBotsRef[i];
-      if (!bot || bot.hp <= 0) continue;
+      if (!bot || (bot.hp <= 0 && !bot.isCrashing)) continue;
       const botKey = bot.id || `bot_${i}`;
       seenBots.add(botKey);
 
@@ -1678,7 +1684,11 @@ export function createWorldRenderer({
       entry.lastZ = bz;
 
       group.position.set(bx, by, bz);
-      group.rotation.y = yaw;
+      if (bot.isCrashing) {
+        group.rotation.set(bot.crashRot?.x ?? 0, bot.crashRot?.y ?? yaw, bot.crashRot?.z ?? 0);
+      } else {
+        group.rotation.set(0, yaw, 0);
+      }
 
       // Ground contact blob shadow (1 Draw-Call InstancedMesh, y = 0.02m, radius * 2.4)
       if (
@@ -1728,6 +1738,7 @@ export function createWorldRenderer({
         if (
           glowPool.teamMarkers &&
           teamMarkerIdx < MAX_BOT_INSTANCES &&
+          !bot.isCrashing &&
           (!bot.cloaked || bot.team === activeSlotTeam) &&
           !(bot.chassisId === 'mole_sapper' && bot.burrowed)
         ) {
@@ -1750,7 +1761,7 @@ export function createWorldRenderer({
         }
 
         // Marked / Veteran overhead pip
-        if ((bot.markedTimer > 0 || (bot.veteranRank ?? 0) > 0) && starIdx < MAX_BOT_INSTANCES) {
+        if (!bot.isCrashing && (bot.markedTimer > 0 || (bot.veteranRank ?? 0) > 0) && starIdx < MAX_BOT_INSTANCES) {
           _euler.set(0, yaw, 0);
           _quat.setFromEuler(_euler);
           _pos.set(bx, by + 1.95, bz);

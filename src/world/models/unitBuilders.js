@@ -769,21 +769,25 @@ function buildHumanoidLeg(legPivot, root, mats, showContours, {
   addPart(kneePivot, createChamferedBoxGeometry(shinW * 0.86, shinH * 0.80, shinD * 0.36, 0.015), mats.armorMat, root, {
     pos: [0, shinY, -shinD * 0.42], showContours,
   });
-  // Wide mech boot (sole + sloped armored toe)
-  const bootY = -shinH - bootH * 0.32;
-  addPart(kneePivot, createChamferedBoxGeometry(bootW, bootH * 0.65, bootD, 0.018), mats.frameMat, root, {
-    pos: [0, bootY - bootH * 0.2, -0.04], outline: true, showContours,
+  // Ankle footPivot at bottom of shin so boot stays flat on floor across walk phases
+  const footPivot = createPivotGroup(`${legPivot.name}_foot`, 0, -shinH, 0);
+  kneePivot.add(footPivot);
+  // Wide mech boot (sole + sloped armored toe) with bottom vertex exactly at y = -bootH
+  addPart(footPivot, createChamferedBoxGeometry(bootW, bootH * 0.65, bootD, 0.018), mats.frameMat, root, {
+    pos: [0, -bootH + bootH * 0.325, -0.04], outline: true, showContours,
   });
-  addPart(kneePivot, createWedgeGeometry(bootW * 0.92, bootH * 0.72, bootD * 0.72, 0.55, 0.018), mats.armorMat, root, {
-    pos: [0, bootY + bootH * 0.12, -0.07], showContours,
+  addPart(footPivot, createWedgeGeometry(bootW * 0.92, bootH * 0.72, bootD * 0.72, 0.55, 0.018), mats.armorMat, root, {
+    pos: [0, -bootH + bootH * 0.36, -0.07], showContours,
   });
 
   const ikInfo = {
     thighPivot: legPivot,
     kneePivot,
+    footPivot,
     side,
     thighLen: thighH + 0.02,
-    shinLen: shinH + bootH * 0.5,
+    shinLen: shinH,
+    soleDrop: bootH,
   };
   legPivot.userData.ikLeg = ikInfo;
   root.userData.pivots.bipedLegs.push(ikInfo);
@@ -2216,9 +2220,10 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
   });
   addMuzzleAnchor(pivots.barrelPivot, root, 0, 0, -1.61, 'muzzle_heavy_mortar_walker');
 
-  // 4 heavy articulated spider anchor legs (hip-yaw + thigh + knee + shin, staggered 4-beat 2-bone IK)
-  const walkerThighLen = 0.62;
-  const walkerShinLen = 0.88;
+  // 4 heavy articulated spider anchor legs (hip-yaw + thigh + knee + shin + level footPivot, tightened inside r=1.20)
+  const walkerThighLen = 0.46;
+  const walkerShinLen = 0.80;
+  const walkerBaseHipY = 0.80;
   const corners = [
     [-1, -1, Math.PI * 0.25, 0],
     [1, -1, -Math.PI * 0.25, Math.PI],
@@ -2227,32 +2232,37 @@ function buildHeavyMortarWalkerUnit(mats, showContours) {
   ];
   for (let i = 0; i < corners.length; i += 1) {
     const [sx, sz, angleY, phaseOff] = corners[i];
-    const hipYawPivot = createPivotGroup(`walkerHipYaw_${i}`, sx * 0.62, 0.82, sz * 0.62);
+    const hipYawPivot = createPivotGroup(`walkerHipYaw_${i}`, sx * 0.48, walkerBaseHipY, sz * 0.48);
     hipYawPivot.rotation.y = angleY;
     root.add(hipYawPivot);
-    addJointCylinder(hipYawPivot, 0.11, 0.26, [0, 0, 0], root);
+    addJointCylinder(hipYawPivot, 0.11, 0.24, [0, 0, 0], root);
 
     const legPivot = createPivotGroup(`walkerLeg_${i}`, 0, 0, 0);
     hipYawPivot.add(legPivot);
-    addPart(legPivot, createChamferedBoxGeometry(0.24, 0.22, walkerThighLen + 0.06, 0.025), mats.armorHighlightMat, root, {
+    addPart(legPivot, createChamferedBoxGeometry(0.22, 0.20, walkerThighLen + 0.05, 0.024), mats.armorHighlightMat, root, {
       pos: [0, 0, -walkerThighLen * 0.5], outline: true, showContours,
     });
 
     const kneePivot = createPivotGroup(`walkerKnee_${i}`, 0, 0, -walkerThighLen);
     legPivot.add(kneePivot);
-    addJointCylinder(kneePivot, 0.095, 0.24, [0, 0, 0], root);
-    addPart(kneePivot, createChamferedBoxGeometry(0.21, walkerShinLen, 0.23, 0.025), mats.armorMat, root, {
-      pos: [0, -walkerShinLen * 0.5, 0], outline: true, showContours,
+    addJointCylinder(kneePivot, 0.09, 0.22, [0, 0, 0], root);
+    const shinMeshH = walkerShinLen - 0.09;
+    addPart(kneePivot, createChamferedBoxGeometry(0.19, shinMeshH, 0.21, 0.024), mats.armorMat, root, {
+      pos: [0, -shinMeshH * 0.5, 0], outline: true, showContours,
     });
-    // Heavy anchor spade foot + front toe claw
-    addPart(kneePivot, createChamferedBoxGeometry(0.34, 0.14, 0.40, 0.02), mats.frameMat, root, {
-      pos: [0, -walkerShinLen, -0.10], outline: true, showContours,
+    // Heavy anchor spade foot attached to ankle footPivot so bottom sits exactly at y = 0
+    const footPivot = createPivotGroup(`walkerFoot_${i}`, 0, -walkerShinLen, 0);
+    kneePivot.add(footPivot);
+    addPart(footPivot, createChamferedBoxGeometry(0.30, 0.12, 0.34, 0.02), mats.frameMat, root, {
+      pos: [0, 0.06, -0.06], outline: true, showContours,
     });
     pivots.spiderLegPivots.push({
       hipYawPivot,
       pivot: legPivot,
       kneePivot,
+      footPivot,
       baseYaw: angleY,
+      baseHipY: walkerBaseHipY,
       thighLen: walkerThighLen,
       shinLen: walkerShinLen,
       side: sx,
@@ -2763,20 +2773,26 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   const swing = Math.sin(anim.walkPhase) * 0.42 * activeGaitFactor;
   const bob = Math.abs(Math.cos(anim.walkPhase)) * 0.045 * activeGaitFactor;
 
-  // Biped 2-Bone Analytical IK (thigh + knee/shin)
+  // Biped 2-Bone Analytical IK (thigh + knee/shin + level ankle footPivot)
   if (pivots.bipedLegs && pivots.bipedLegs.length >= 2) {
     for (let i = 0; i < pivots.bipedLegs.length; i += 1) {
       const leg = pivots.bipedLegs[i];
       const totalL = leg.thighLen + leg.shinLen;
-      const standingH = totalL * 0.94;
-      const strideLen = Math.min(0.82 * totalL, 0.28 * totalL + speed * 0.26);
+      const hipY = leg.thighPivot.position.y;
+      const soleDrop = leg.soleDrop ?? 0;
+      const minReach = Math.abs(leg.thighLen - leg.shinLen) + 0.05;
+      const standingH = Math.min(totalL * 0.96, Math.max(minReach, hipY - soleDrop));
+      const strideLen = Math.min(0.68 * totalL, 0.24 * totalL + speed * 0.22);
       const phi = anim.walkPhase + (i % 2 === 0 ? 0 : Math.PI);
       const footZ = -Math.sin(phi) * (strideLen * 0.5) * activeGaitFactor;
-      const lift = Math.max(0, Math.cos(phi)) * (0.22 * totalL) * activeGaitFactor;
+      const lift = Math.max(0, Math.cos(phi)) * (0.20 * totalL) * activeGaitFactor;
       const footY = -standingH + lift;
       const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen, leg.shinLen, footZ, footY, 1);
       leg.thighPivot.rotation.x = thighRotX;
       leg.kneePivot.rotation.x = kneeRotX;
+      if (leg.footPivot) {
+        leg.footPivot.rotation.x = -(thighRotX + kneeRotX);
+      }
     }
   } else if (pivots.leftLegPivot && pivots.rightLegPivot) {
     pivots.leftLegPivot.rotation.x = swing;
@@ -2794,29 +2810,34 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     for (const leg of pivots.spiderLegPivots) {
       const phi = anim.walkPhase + leg.phaseOff;
       if (leg.isWalkerAnchor) {
-        const totalL = (leg.thighLen ?? 0.62) + (leg.shinLen ?? 0.88);
+        const L1 = leg.thighLen ?? 0.46;
+        const L2 = leg.shinLen ?? 0.80;
+        const baseHipY = leg.baseHipY ?? 0.80;
         const isStatic = isDeployed || (movingFactor === 0 && !isTurning);
-        const stanceH = isDeployed ? 0.52 : 0.82;
-        const footZ = -0.68 - (isStatic ? 0 : Math.sin(phi) * 0.24 * activeGaitFactor);
-        const lift = isStatic ? 0 : Math.max(0, Math.cos(phi)) * (0.20 * totalL) * activeGaitFactor;
-        const footY = -stanceH + lift;
-        const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen ?? 0.62, leg.shinLen ?? 0.88, footZ, footY, 1);
-        leg.pivot.rotation.x = thighRotX;
-        if (leg.kneePivot) leg.kneePivot.rotation.x = kneeRotX;
+        const hipY = isDeployed ? (baseHipY - 0.24) : baseHipY;
+        if (leg.hipYawPivot) leg.hipYawPivot.position.y = hipY;
+        const footZ = isDeployed ? -0.38 : (-0.32 - (isStatic ? 0 : Math.sin(phi) * 0.10 * activeGaitFactor));
+        const lift = isStatic ? 0 : Math.max(0, Math.cos(phi)) * 0.22 * activeGaitFactor;
+        const footY = -hipY + lift;
+        const { thighRotX, kneeRotX } = solve2BoneIK(L1, L2, footZ, footY, 1);
+        // Compensate thigh built along -Z instead of -Y
+        leg.pivot.rotation.x = thighRotX - Math.PI / 2;
+        if (leg.kneePivot) leg.kneePivot.rotation.x = kneeRotX + Math.PI / 2;
+        if (leg.footPivot) leg.footPivot.rotation.x = -(thighRotX + kneeRotX);
         if (leg.hipYawPivot && typeof leg.baseYaw === 'number') {
-          leg.hipYawPivot.rotation.y = leg.baseYaw + (isStatic ? 0 : Math.sin(phi) * 0.14 * activeGaitFactor);
+          leg.hipYawPivot.rotation.y = leg.baseYaw + (isStatic ? 0 : Math.sin(phi) * 0.10 * activeGaitFactor);
         }
       } else if (leg.isSpiderLeg) {
-        // 6-legged alternating tripod gait with hip-yaw + 2-bone IK
+        // 6-legged alternating tripod gait with hip-yaw + 2-bone IK (thigh built along -Z)
         const totalL = (leg.thighLen ?? 0.34) + (leg.shinLen ?? 0.44);
-        const footZ = -0.44 - Math.sin(phi) * 0.08 * movingFactor;
-        const lift = Math.max(0, Math.cos(phi)) * (0.26 * totalL) * movingFactor;
-        const footY = -0.34 + lift;
+        const footZ = -0.36 - Math.sin(phi) * 0.08 * movingFactor;
+        const lift = Math.max(0, Math.cos(phi)) * (0.24 * totalL) * movingFactor;
+        const footY = -0.315 + lift;
         const { thighRotX, kneeRotX } = solve2BoneIK(leg.thighLen ?? 0.34, leg.shinLen ?? 0.44, footZ, footY, 1);
-        leg.pivot.rotation.x = thighRotX;
-        if (leg.kneePivot) leg.kneePivot.rotation.x = kneeRotX;
+        leg.pivot.rotation.x = thighRotX - Math.PI / 2;
+        if (leg.kneePivot) leg.kneePivot.rotation.x = kneeRotX + Math.PI / 2;
         if (leg.hipYawPivot && typeof leg.baseYaw === 'number') {
-          leg.hipYawPivot.rotation.y = leg.baseYaw + Math.sin(phi) * 0.28 * movingFactor;
+          leg.hipYawPivot.rotation.y = leg.baseYaw + Math.sin(phi) * 0.24 * movingFactor;
         }
       } else if (leg.thighLen && leg.kneePivot) {
         // Mine Dog: 4-legged diagonal cross-gait with 2-Bone IK (front knees forward, rear knees backward)
@@ -2849,7 +2870,7 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     } else if (chassisId === 'mole_sapper' && unitState.burrowed) {
       pivots.bodyPivot.position.y = -1.2;
     } else if (chassisId === 'heavy_mortar_walker' && isDeployed) {
-      pivots.bodyPivot.position.y = baseY - 0.30;
+      pivots.bodyPivot.position.y = baseY - 0.24;
     } else {
       pivots.bodyPivot.position.y = baseY + bob;
     }

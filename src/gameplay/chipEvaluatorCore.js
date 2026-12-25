@@ -339,19 +339,27 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   }
 
   if (cmd === 'A_HEAL' || cmd === 'A_TOW_OR_ESCORT' || cmd === 'A_TOW_ALLY') {
-    const ally = sensorCtx.nearestHurtAlly ?? sensorCtx.nearestAlly;
-    if (ally && ally.dist > 2.6) {
-      return { hold: false, speedMult: 1.05, goal: { x: ally.x, z: ally.z } };
+    const ally = sensorCtx.nearestHurtAlly;
+    if (ally) {
+      const stopDist = (unit.radius ?? 0.6) + (ally.radius ?? 0.6) + 1.5;
+      if (ally.dist > stopDist) {
+        return { hold: false, speedMult: 1.05, goal: { x: ally.x, z: ally.z } };
+      }
+      return { hold: true, speedMult: 1.0, goal: null };
     }
-    return { hold: true, speedMult: 1.0, goal: null };
+    // No hurt ally needs help: fall through to combat/advance logic instead of idling in Homezone
   }
 
   if (cmd === 'A_RESUPPLY_ALLY') {
-    const ally = sensorCtx.nearestLowAmmoAlly ?? sensorCtx.nearestAlly;
-    if (ally && ally.dist > 2.6) {
-      return { hold: false, speedMult: 1.05, goal: { x: ally.x, z: ally.z } };
+    const ally = sensorCtx.nearestLowAmmoAlly;
+    if (ally) {
+      const stopDist = (unit.radius ?? 0.6) + (ally.radius ?? 0.6) + 1.5;
+      if (ally.dist > stopDist) {
+        return { hold: false, speedMult: 1.05, goal: { x: ally.x, z: ally.z } };
+      }
+      return { hold: true, speedMult: 1.0, goal: null };
     }
-    return { hold: true, speedMult: 1.0, goal: null };
+    // No low-ammo ally needs resupply: fall through to combat/advance logic
   }
 
   if (cmd === 'A_INTERACT' || cmd === 'A_RECOVER_CORE') {
@@ -372,8 +380,16 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
     if (sensorCtx.nearestEnemyDist > maxRange) {
       return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true };
     }
-    const canIndirectFire = Boolean(wDef?.indirectArc) && sensorCtx.nearestEnemyDist <= optimalRange * 0.95;
-    if ((sensorCtx.hasLos && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) || canIndirectFire) {
+    if (wDef?.indirectArc) {
+      if (sensorCtx.mortarArcBlocked === true) {
+        return { hold: false, speedMult: 1.0, goal: enemyPos };
+      }
+      if (sensorCtx.nearestEnemyDist <= optimalRange * 0.95) {
+        return { hold: true, speedMult: 1.0, goal: null };
+      }
+      return { hold: false, speedMult: 1.0, goal: enemyPos };
+    }
+    if (sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) {
       return { hold: true, speedMult: 1.0, goal: null };
     }
     return { hold: false, speedMult: 1.0, goal: enemyPos };
@@ -382,8 +398,15 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   // A_MOVE / A_TAUNT / A_SHIELD / A_OVERLOAD / F_* / default
   const tempo = params.tempo;
   const speedMult = tempo === 'Vorsichtig' ? 0.72 : tempo === 'Sprint' ? 1.28 : 1.0;
+  const hasObjectiveSensor = Boolean(intent.rowSensors?.some((s) => s.chipId === 'S_OBJECTIVE'));
+  const distToObj = sensorCtx.objectivePos
+    ? dist2D(unit.x, unit.z, sensorCtx.objectivePos.x, sensorCtx.objectivePos.z)
+    : Infinity;
 
-  if (intent.rowSensors?.some((s) => s.chipId === 'S_OBJECTIVE') && sensorCtx.objectivePos) {
+  if (enemyPos && sensorCtx.nearestEnemyDist > 3.5 && (!hasObjectiveSensor || distToObj <= 6.0 || sensorCtx.nearestEnemyDist < 32)) {
+    return { hold: false, speedMult, goal: enemyPos };
+  }
+  if (hasObjectiveSensor && sensorCtx.objectivePos && distToObj > 2.5) {
     return { hold: false, speedMult, goal: sensorCtx.objectivePos };
   }
   if (enemyPos) {
@@ -392,7 +415,7 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
     }
     return { hold: true, speedMult, goal: null };
   }
-  if (sensorCtx.objectivePos && dist2D(unit.x, unit.z, sensorCtx.objectivePos.x, sensorCtx.objectivePos.z) > 2.5) {
+  if (sensorCtx.objectivePos && distToObj > 2.5) {
     return { hold: false, speedMult, goal: sensorCtx.objectivePos };
   }
   return { hold: true, speedMult, goal: null };

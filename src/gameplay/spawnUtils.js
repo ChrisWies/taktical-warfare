@@ -33,7 +33,7 @@ export function isSpawnSpotClear(
   z,
   radius = 0.5,
   occupied = [],
-  { minSepPad = 0.35 } = {},
+  { minSepPad = 1.15 } = {},
 ) {
   const w = arena?.width ?? arena?.grid?.[0]?.length ?? 0;
   const h = arena?.height ?? arena?.grid?.length ?? 0;
@@ -85,7 +85,7 @@ export function findClearSpawnNear(
   const baseGx = Math.max(1, Math.min(w - 2, Math.floor(targetX)));
   const baseGz = Math.max(1, Math.min(h - 2, Math.floor(targetZ)));
 
-  const pads = [0.35, 0.05];
+  const pads = [1.15, 0.80, 0.45, 0.10];
   for (const minSepPad of pads) {
     const exactX = Math.max(1 + radius, Math.min(w - 1 - radius, targetX));
     const exactZ = Math.max(1 + radius, Math.min(h - 1 - radius, targetZ));
@@ -143,7 +143,7 @@ export function findRandomClearSpawn(
     const gz = z0 + Math.floor(rng() * zSpan);
     const wx = gx + 0.5;
     const wz = gz + 0.5;
-    if (!isSpawnSpotClear(arena, reachable, wx, wz, radius, occupied, { minSepPad: 0.35 })) continue;
+    if (!isSpawnSpotClear(arena, reachable, wx, wz, radius, occupied, { minSepPad: 1.15 })) continue;
     if (!fallback) fallback = { x: wx, z: wz };
     if (!hasAvoid || Math.hypot(wx - avoidX, wz - avoidZ) >= minDist) {
       return { x: wx, z: wz };
@@ -153,7 +153,7 @@ export function findRandomClearSpawn(
   if (fallback) return fallback;
 
   // Deterministic scan fallback so dense arenas/hex maps still find a valid open spot
-  for (const minSepPad of [0.35, 0.05]) {
+  for (const minSepPad of [1.15, 0.80, 0.45, 0.10]) {
     const stride = w >= 120 ? 2 : 1;
     for (let gz = z0; gz <= z1; gz += stride) {
       for (let gx = 1; gx < w - 1; gx += stride) {

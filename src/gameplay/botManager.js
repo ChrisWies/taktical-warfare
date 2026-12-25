@@ -102,6 +102,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
       height: arena.height,
       startZone: arena.startZone ?? null,
       sectorGraph,
+      indoorMask,
     });
   }
 
@@ -194,7 +195,14 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
     return best;
   }
 
-  function findObjectivePos() {
+  function findObjectivePos(bot = null) {
+    const team = bot?.team ?? 'TEAM_BLUE';
+    if (team === 'TEAM_RED' || team === 'NEUTRAL_HOSTILE') {
+      if (arena?.startZone && Number.isFinite(arena.startZone.cx) && Number.isFinite(arena.startZone.cz)) {
+        return { x: arena.startZone.cx, z: arena.startZone.cz };
+      }
+      return { x: (arena?.width ?? 40) * 0.5, z: (arena?.height ?? 40) * 0.5 };
+    }
     if (arena?.extractionPoint && Number.isFinite(arena.extractionPoint.x) && Number.isFinite(arena.extractionPoint.z)) {
       return { x: arena.extractionPoint.x, z: arena.extractionPoint.z };
     }
@@ -292,7 +300,45 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
     const bx = Math.floor(bot.x);
     const bz = Math.floor(bot.z);
     const inCover = isCellInCover(bx, bz);
-    const objectivePos = findObjectivePos();
+    const objectivePos = findObjectivePos(bot);
+
+    // Check whether an ally unit blocks a direct firing line to the nearest enemy
+    const activeWpnDef = ctx.weaponsSystem?.resolveActiveWeaponDef?.(bot)?.def ?? null;
+    let hasClearFireLine = hasLos;
+    if (hasLos && nearestEnemy && !activeWpnDef?.indirectArc) {
+      const segX = nearestEnemy.x - bot.x;
+      const segZ = nearestEnemy.z - bot.z;
+      const segLenSq = segX * segX + segZ * segZ;
+      const segLen = Math.sqrt(segLenSq) || 1;
+      for (const other of allBots) {
+        if (!other || other.id === bot.id || other.hp <= 0 || other.team !== bot.team) continue;
+        if (Math.abs((other.y ?? 0) - (bot.y ?? 0)) > 1.8) continue;
+        const proj = ((other.x - bot.x) * segX + (other.z - bot.z) * segZ) / segLen;
+        if (proj <= 0.4 || proj >= segLen - 0.5) continue;
+        const cx = bot.x + (segX / segLen) * proj;
+        const cz = bot.z + (segZ / segLen) * proj;
+        const allyR = getEffectiveRadius(other);
+        if (dist2D(other.x, other.z, cx, cz) < allyR + 0.35) {
+          hasClearFireLine = false;
+          break;
+        }
+      }
+    }
+
+    let mortarArcBlocked = false;
+    if (activeWpnDef?.indirectArc && nearestEnemy && ctx.weaponsSystem?.computeMortarArc) {
+      const fromMuzzle = { x: bot.x, y: (bot.y ?? 0) + 1.35, z: bot.z };
+      const aimX = nearestEnemy.x - fromMuzzle.x;
+      const aimZ = nearestEnemy.z - fromMuzzle.z;
+      const aimL = Math.hypot(aimX, aimZ) || 1;
+      const arc = ctx.weaponsSystem.computeMortarArc(
+        fromMuzzle,
+        { x: aimX / aimL, y: 0.45, z: aimZ / aimL },
+        activeWpnDef,
+        { shooter: bot, targetPos: { x: nearestEnemy.x, y: nearestEnemy.y ?? 0, z: nearestEnemy.z }, grid: arena?.grid },
+      );
+      if (arc?.blockedByObstacle) mortarArcBlocked = true;
+    }
 
     return {
       sightRange: sight,
@@ -304,10 +350,12 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
       nearestEnemyVx: nearestEnemy?.vel?.x ?? nearestEnemy?.vx ?? 0,
       nearestEnemyVy: nearestEnemy?.vel?.y ?? nearestEnemy?.vy ?? 0,
       nearestEnemyVz: nearestEnemy?.vel?.z ?? nearestEnemy?.vz ?? 0,
-      nearestAlly: nearestAlly ? { id: nearestAlly.id, x: nearestAlly.x, z: nearestAlly.z, dist: nearestAllyDist } : null,
-      nearestHurtAlly: nearestHurtAlly ? { id: nearestHurtAlly.id, x: nearestHurtAlly.x, z: nearestHurtAlly.z, dist: nearestHurtAllyDist } : null,
-      nearestLowAmmoAlly: nearestLowAmmoAlly ? { id: nearestLowAmmoAlly.id, x: nearestLowAmmoAlly.x, z: nearestLowAmmoAlly.z, dist: nearestLowAmmoAllyDist } : null,
+      nearestAlly: nearestAlly ? { id: nearestAlly.id, x: nearestAlly.x, z: nearestAlly.z, dist: nearestAllyDist, radius: getEffectiveRadius(nearestAlly) } : null,
+      nearestHurtAlly: nearestHurtAlly ? { id: nearestHurtAlly.id, x: nearestHurtAlly.x, z: nearestHurtAlly.z, dist: nearestHurtAllyDist, radius: getEffectiveRadius(nearestHurtAlly) } : null,
+      nearestLowAmmoAlly: nearestLowAmmoAlly ? { id: nearestLowAmmoAlly.id, x: nearestLowAmmoAlly.x, z: nearestLowAmmoAlly.z, dist: nearestLowAmmoAllyDist, radius: getEffectiveRadius(nearestLowAmmoAlly) } : null,
       hasLos,
+      hasClearFireLine,
+      mortarArcBlocked,
       hasMarkedTarget,
       allyDownNear,
       inCover,
@@ -343,14 +391,18 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
 
   function buildUnitEvalPayload(bot, sensorCtx, envMeta) {
     const botChips = Array.isArray(bot.chips) && bot.chips.length > 0 ? bot.chips : (bot.chipStack ?? []);
+    const cid = bot.chassisId;
+    const avoidIndoor = cid === 'siege_tank' || cid === 'light_apc' || cid === 'heavy_mortar_walker' || cid === 'mortar';
     return {
       id: bot.id,
-      chassisId: bot.chassisId,
+      chassisId: cid,
       team: bot.team,
       ownerSlot: bot.ownerSlot ?? 0,
       x: bot.x,
       z: bot.z,
       yaw: bot.yaw ?? 0,
+      radius: getEffectiveRadius(bot),
+      avoidIndoor,
       homePos: bot.homePos ? { x: bot.homePos.x, z: bot.homePos.z } : null,
       goal: bot.goal ? { x: bot.goal.x, z: bot.goal.z } : null,
       stance: bot.stance ?? 'VORSTOSS',
@@ -370,7 +422,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
       lastFiredChipId: bot.lastFiredChipId ?? null,
       lastFiredChipIdx: bot.lastFiredChipIdx ?? null,
       lastChipSwitchAt: bot.lastChipSwitchAt ?? -10,
-      isVehicle: isVehicleChassis(bot.chassisId),
+      isVehicle: isVehicleChassis(cid),
       sensorCtx,
       envMeta,
     };
@@ -617,6 +669,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
         const path = findPath2DBFS(flatGrid, arena.width, arena.height, bot.x, bot.z, resolvedGoal.x, resolvedGoal.z, {
           sectorGraph,
           vehicle: unitPayload.isVehicle,
+          unitRadius: unitPayload.radius,
           avoidIndoor,
           indoorMask: avoidIndoor ? indoorMask : null,
         });
@@ -707,15 +760,78 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
   const MIN_SURFACE_GAP = 1.0;
   const TANK_BARREL_EXTEND = 1.1;
 
+  function getEffectiveRadius(bot) {
+    const cid = bot?.chassisId;
+    if (cid === 'heavy_mortar_walker') return 1.20;
+    if (cid === 'mortar') return 0.58;
+    const raw = CHASSIS_STATS[cid]?.radius ?? bot?.radius ?? 0.5;
+    return Math.max(0.28, Math.min(1.6, Number(raw) || 0.5));
+  }
+
   function isBotPosWalkable(x, z, r) {
     if (!arena?.grid) return true;
-    const checkR = Math.min(0.4, r * 0.65);
-    return (
-      isWalkableCell(Math.floor(x - checkR), Math.floor(z - checkR)) &&
-      isWalkableCell(Math.floor(x + checkR), Math.floor(z - checkR)) &&
-      isWalkableCell(Math.floor(x - checkR), Math.floor(z + checkR)) &&
-      isWalkableCell(Math.floor(x + checkR), Math.floor(z + checkR))
-    );
+    const effR = Math.max(0.28, Number(r) || 0.5);
+    const minGx = Math.floor(x - effR);
+    const maxGx = Math.floor(x + effR);
+    const minGz = Math.floor(z - effR);
+    const maxGz = Math.floor(z + effR);
+    for (let gz = minGz; gz <= maxGz; gz += 1) {
+      for (let gx = minGx; gx <= maxGx; gx += 1) {
+        if (isWalkableCell(gx, gz)) continue;
+        const cx = Math.max(gx, Math.min(gx + 1, x));
+        const cz = Math.max(gz, Math.min(gz + 1, z));
+        const dx = x - cx;
+        const dz = z - cz;
+        if (dx * dx + dz * dz < effR * effR) return false;
+      }
+    }
+    return true;
+  }
+
+  function resolveCircleWallCollision(x, z, r) {
+    if (!arena?.grid) return { x, z };
+    const effR = Math.max(0.28, Number(r) || 0.5);
+    let px = x;
+    let pz = z;
+    for (let iter = 0; iter < 2; iter += 1) {
+      const minGx = Math.floor(px - effR);
+      const maxGx = Math.floor(px + effR);
+      const minGz = Math.floor(pz - effR);
+      const maxGz = Math.floor(pz + effR);
+      for (let gz = minGz; gz <= maxGz; gz += 1) {
+        for (let gx = minGx; gx <= maxGx; gx += 1) {
+          if (isWalkableCell(gx, gz)) continue;
+          const cx = Math.max(gx, Math.min(gx + 1, px));
+          const cz = Math.max(gz, Math.min(gz + 1, pz));
+          const dx = px - cx;
+          const dz = pz - cz;
+          const distSq = dx * dx + dz * dz;
+          if (distSq >= effR * effR) continue;
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const push = effR - dist;
+            px += (dx / dist) * push;
+            pz += (dz / dist) * push;
+          } else {
+            const leftPen = px - gx;
+            const rightPen = (gx + 1) - px;
+            const topPen = pz - gz;
+            const botPen = (gz + 1) - pz;
+            const m = Math.min(leftPen, rightPen, topPen, botPen);
+            if (m === leftPen) px = gx - effR;
+            else if (m === rightPen) px = gx + 1 + effR;
+            else if (m === topPen) pz = gz - effR;
+            else pz = gz + 1 + effR;
+          }
+        }
+      }
+    }
+    const w = arena.width ?? arena.grid[0]?.length ?? 40;
+    const h = arena.height ?? arena.grid.length ?? 40;
+    return {
+      x: Math.max(1 + effR, Math.min(w - 1 - effR, px)),
+      z: Math.max(1 + effR, Math.min(h - 1 - effR, pz)),
+    };
   }
 
   function enforceUnitSpacing(allBots) {
@@ -730,68 +846,68 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null }
         const yaw = bot.yaw ?? 0;
         const fwdX = -Math.sin(yaw);
         const fwdZ = -Math.cos(yaw);
-        const r = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.9;
+        const r = getEffectiveRadius(bot);
         const tipX = bot.x + fwdX * (r + TANK_BARREL_EXTEND);
         const tipZ = bot.z + fwdZ * (r + TANK_BARREL_EXTEND);
-        const gx = Math.floor(tipX);
-        const gz = Math.floor(tipZ);
-        if (!isWalkableCell(gx, gz)) {
-          const backX = bot.x - fwdX * 0.22;
-          const backZ = bot.z - fwdZ * 0.22;
-          if (isBotPosWalkable(backX, bot.z, r)) bot.x = backX;
-          if (isBotPosWalkable(bot.x, backZ, r)) bot.z = backZ;
+        if (!isWalkableCell(Math.floor(tipX), Math.floor(tipZ))) {
+          const backed = resolveCircleWallCollision(bot.x - fwdX * 0.22, bot.z - fwdZ * 0.22, r);
+          if (isBotPosWalkable(backed.x, backed.z, r)) {
+            bot.x = backed.x;
+            bot.z = backed.z;
+          }
         }
       }
     }
 
-    // 2. Pairwise 1.0m surface gap (dist >= rA + rB + 1.0m) + barrel tip vs unit check
-    for (let i = 0; i < allBots.length; i += 1) {
-      const a = allBots[i];
-      if (!a || a.hp <= 0) continue;
-      const rA = a.radius ?? CHASSIS_STATS[a.chassisId]?.radius ?? 0.5;
-      const aHasBarrel = BARREL_EXTEND_CHASSIS.has(a.chassisId);
-      const aFwdX = aHasBarrel ? -Math.sin(a.yaw ?? 0) : 0;
-      const aFwdZ = aHasBarrel ? -Math.cos(a.yaw ?? 0) : 0;
+    // 2. Pairwise 1.0m surface gap (dist >= rA + rB + 1.0m) + barrel tip vs unit check (2 relaxation passes)
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let i = 0; i < allBots.length; i += 1) {
+        const a = allBots[i];
+        if (!a || a.hp <= 0) continue;
+        const rA = getEffectiveRadius(a);
+        const aHasBarrel = BARREL_EXTEND_CHASSIS.has(a.chassisId);
+        const aFwdX = aHasBarrel ? -Math.sin(a.yaw ?? 0) : 0;
+        const aFwdZ = aHasBarrel ? -Math.cos(a.yaw ?? 0) : 0;
 
-      for (let j = i + 1; j < allBots.length; j += 1) {
-        const b = allBots[j];
-        if (!b || b.hp <= 0) continue;
-        if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.0) continue;
-        const rB = b.radius ?? CHASSIS_STATS[b.chassisId]?.radius ?? 0.5;
-        const bHasBarrel = BARREL_EXTEND_CHASSIS.has(b.chassisId);
+        for (let j = i + 1; j < allBots.length; j += 1) {
+          const b = allBots[j];
+          if (!b || b.hp <= 0) continue;
+          if (Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2.0) continue;
+          const rB = getEffectiveRadius(b);
+          const bHasBarrel = BARREL_EXTEND_CHASSIS.has(b.chassisId);
 
-        let minDist = rA + rB + MIN_SURFACE_GAP;
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const dist = Math.hypot(dx, dz);
+          let minDist = rA + rB + MIN_SURFACE_GAP;
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const dist = Math.hypot(dx, dz);
 
-        if (aHasBarrel && dist > 0.001) {
-          const dotA = (dx * aFwdX + dz * aFwdZ) / dist;
-          if (dotA > 0.35) minDist += TANK_BARREL_EXTEND * dotA;
-        }
-        if (bHasBarrel && dist > 0.001) {
-          const bFwdX = -Math.sin(b.yaw ?? 0);
-          const bFwdZ = -Math.cos(b.yaw ?? 0);
-          const dotB = (-dx * bFwdX - dz * bFwdZ) / dist;
-          if (dotB > 0.35) minDist += TANK_BARREL_EXTEND * dotB;
-        }
-
-        if (dist < minDist) {
-          const overlap = minDist - dist;
-          const nx = dist > 0.001 ? dx / dist : 1;
-          const nz = dist > 0.001 ? dz / dist : 0;
-          const push = Math.min(0.28, overlap * 0.45);
-          if (!a.isPlayerControlled) {
-            const ax = a.x - nx * push;
-            const az = a.z - nz * push;
-            if (isBotPosWalkable(ax, a.z, rA)) a.x = ax;
-            if (isBotPosWalkable(a.x, az, rA)) a.z = az;
+          if (aHasBarrel && dist > 0.001) {
+            const dotA = (dx * aFwdX + dz * aFwdZ) / dist;
+            if (dotA > 0.35) minDist += TANK_BARREL_EXTEND * dotA;
           }
-          if (!b.isPlayerControlled) {
-            const bx = b.x + nx * push;
-            const bz = b.z + nz * push;
-            if (isBotPosWalkable(bx, b.z, rB)) b.x = bx;
-            if (isBotPosWalkable(b.x, bz, rB)) b.z = bz;
+          if (bHasBarrel && dist > 0.001) {
+            const bFwdX = -Math.sin(b.yaw ?? 0);
+            const bFwdZ = -Math.cos(b.yaw ?? 0);
+            const dotB = (-dx * bFwdX - dz * bFwdZ) / dist;
+            if (dotB > 0.35) minDist += TANK_BARREL_EXTEND * dotB;
+          }
+
+          if (dist < minDist) {
+            const overlap = minDist - dist;
+            const tieSign = String(a.id || '') < String(b.id || '') ? 1 : -1;
+            const nx = dist > 0.001 ? dx / dist : tieSign;
+            const nz = dist > 0.001 ? dz / dist : 0;
+            const push = Math.min(0.45, overlap * 0.5);
+            if (!a.isPlayerControlled) {
+              const projA = resolveCircleWallCollision(a.x - nx * push, a.z - nz * push, rA);
+              a.x = projA.x;
+              a.z = projA.z;
+            }
+            if (!b.isPlayerControlled) {
+              const projB = resolveCircleWallCollision(b.x + nx * push, b.z + nz * push, rB);
+              b.x = projB.x;
+              b.z = projB.z;
+            }
           }
         }
       }

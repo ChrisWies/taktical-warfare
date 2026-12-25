@@ -13,6 +13,7 @@ import {
   CHIP_IDS,
   COLORBLIND_PALETTES,
   ENV_REFLEX_MODES,
+  getDefaultChipStack,
   OVERCLOCK_SYNERGIES,
   PERF_CONFIG,
 } from '../config/balanceConfig.js';
@@ -774,7 +775,12 @@ export function createChipEditor() {
     if ((!Array.isArray(bot.chipStack) || bot.chipStack.length === 0) && bot.chassisId) {
       const defaults = getDefaultChipStack(bot.chassisId);
       if (Array.isArray(defaults) && defaults.length > 0) {
-        bot.chipStack = defaults.map((slot) => ({ ...slot }));
+        bot.chipStack = defaults.map((slot) => ({
+          ...slot,
+          conditions: Array.isArray(slot.conditions) ? [...slot.conditions] : [],
+          sensors: Array.isArray(slot.sensors) ? [...slot.sensors] : [],
+          params: slot.params ? { ...slot.params } : {},
+        }));
       }
     }
     normalizeBotChipStack(bot);
@@ -1748,7 +1754,7 @@ export function createChipEditor() {
       powerScore = ctx.powerScore ?? 0;
       saveFlashMsg = '';
       if (botRef) {
-        normalizeBotChipStack(botRef);
+        ensureBotDefaults(botRef);
         selectedSlotIdx = botRef.chipStack.length > 0 ? 0 : -1;
         selectedCondIdx = null;
       }
@@ -1762,7 +1768,7 @@ export function createChipEditor() {
       botRef = bot;
       if (Array.isArray(unlockedList)) unlockedChips = new Set(unlockedList);
       if (botRef) {
-        normalizeBotChipStack(botRef);
+        ensureBotDefaults(botRef);
         selectedSlotIdx = botRef.chipStack.length > 0 ? 0 : -1;
       } else {
         selectedSlotIdx = -1;

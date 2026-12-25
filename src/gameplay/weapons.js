@@ -91,7 +91,7 @@ export function intersectRayCylinder(origin, dir, bot, maxDist = Infinity) {
   const radius = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
   const cx = bot.x;
   const cz = bot.z;
-  const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone';
+  const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone' || bot.chassisId === 'interceptor_drone';
   const baseY = isDrone ? Math.max(0, (bot.y ?? 4.0) - 0.5) : (bot.y ?? 0);
   const topY = isDrone ? (bot.y ?? 4.0) + 0.5 : baseY + BOT_HEIGHT;
   const ox = origin.x - cx;
@@ -176,15 +176,22 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     for (const k of Object.keys(stats)) stats[k] = 0;
   }
 
+  const FLYING_DRONE_CHASSIS = new Set(['spotter_drone', 'interceptor_drone', 'cargo_drone', 'CARGO_DRONE']);
+
   function getChassisAllowedWeapons(bot) {
-    const base = CHASSIS_STATS[bot?.chassisId]?.defaultWeapons;
+    const cid = bot?.chassisId;
+    const isDrone = FLYING_DRONE_CHASSIS.has(cid);
+    const base = CHASSIS_STATS[cid]?.defaultWeapons;
     if (Array.isArray(base) && base.length > 0) {
-      return [...new Set([...base, 'CLUB'])];
+      return isDrone ? [...new Set(base)] : [...new Set([...base, 'CLUB'])];
     }
     if (Array.isArray(bot?.weaponLoadout) && bot.weaponLoadout.length > 0) {
-      return [...new Set([...bot.weaponLoadout, 'CLUB'])];
+      const filtered = isDrone ? bot.weaponLoadout.filter((id) => id !== 'CLUB') : bot.weaponLoadout;
+      if (filtered.length > 0) {
+        return isDrone ? [...new Set(filtered)] : [...new Set([...filtered, 'CLUB'])];
+      }
     }
-    return ['PISTOL', 'CLUB'];
+    return isDrone ? ['POINT_DEFENSE_LASER'] : ['PISTOL', 'CLUB'];
   }
 
   function isTestAllWeaponsActive() {
@@ -204,17 +211,27 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
   }
 
   function initBotWeapons(bot, weaponIds = null) {
+    const isDrone = FLYING_DRONE_CHASSIS.has(bot?.chassisId);
     const hasCustom = Array.isArray(weaponIds) && weaponIds.length > 0;
-    const ids = hasCustom ? weaponIds : (CHASSIS_STATS[bot.chassisId]?.defaultWeapons ?? ['PISTOL']);
+    const defaultIds = CHASSIS_STATS[bot.chassisId]?.defaultWeapons;
+    const rawIds = hasCustom
+      ? weaponIds
+      : (Array.isArray(defaultIds) && defaultIds.length > 0
+        ? defaultIds
+        : (isDrone ? ['POINT_DEFENSE_LASER'] : ['PISTOL']));
+    const ids = isDrone
+      ? rawIds.filter((id) => id && id !== 'CLUB' && getWeapon(id))
+      : rawIds;
+    const finalIds = ids.length > 0 ? ids : (isDrone ? ['POINT_DEFENSE_LASER'] : ['PISTOL']);
     const states = {};
-    for (const id of ids) {
+    for (const id of finalIds) {
       if (getWeapon(id)) states[id] = createWeaponState(id);
     }
-    if (!states.CLUB) states.CLUB = createWeaponState('CLUB');
+    if (!isDrone && !states.CLUB) states.CLUB = createWeaponState('CLUB');
     bot._customLoadout = hasCustom;
     bot.weaponStates = states;
-    bot.weaponLoadout = [...new Set([...ids, 'CLUB'])];
-    bot.activeWeaponId = ids[0] ?? 'PISTOL';
+    bot.weaponLoadout = isDrone ? [...new Set(finalIds)] : [...new Set([...finalIds, 'CLUB'])];
+    bot.activeWeaponId = finalIds[0] ?? (isDrone ? 'POINT_DEFENSE_LASER' : 'PISTOL');
     bot.usingEmergencyPistol = false;
     bot.emergencyCooldown = 0;
     bot.spreadBloom = 0;
@@ -245,7 +262,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       stats.prefilterTested += 1;
       const dx = c.x - origin.x;
       const dz = c.z - origin.z;
-      const isDrone = c.chassisId === 'spotter_drone' || c.chassisId === 'cargo_drone';
+      const isDrone = c.chassisId === 'spotter_drone' || c.chassisId === 'cargo_drone' || c.chassisId === 'interceptor_drone';
       const dy = (c.y ?? 0) + (isDrone ? 0 : 0.9) - origin.y;
       const radius = c.radius ?? CHASSIS_STATS[c.chassisId]?.radius ?? 0.5;
       const dist = Math.hypot(dx, dy, dz);
@@ -1032,7 +1049,9 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       const rawHoriz = Math.hypot(dx, dz);
       horizDist = Math.min(maxRange, rawHoriz);
       const scale = rawHoriz > 0.001 ? horizDist / rawHoriz : 0;
-      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed));
+      const desiredApexH = Math.min(MORTAR_BALLISTICS_CONFIG.arcPeakClamp - 0.5, Math.max(6.5, horizDist * 0.32));
+      const minApexTime = 2 * Math.sqrt((2 * desiredApexH) / Math.max(1, g));
+      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed), minApexTime);
       vx = (dx * scale) / estTime;
       vz = (dz * scale) / estTime;
       vy = (dy + 0.5 * g * estTime * estTime) / estTime;
@@ -1044,7 +1063,9 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       // Map pitch ndy smoothly to minRange .. maxRange
       const pitchT = Math.max(0, Math.min(1, (ndy + 0.55) / 1.1));
       horizDist = minRange + pitchT * Math.max(minRange, maxRange - minRange);
-      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed));
+      const desiredApexH = Math.min(MORTAR_BALLISTICS_CONFIG.arcPeakClamp - 0.5, Math.max(6.5, horizDist * 0.32));
+      const minApexTime = 2 * Math.sqrt((2 * desiredApexH) / Math.max(1, g));
+      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed), minApexTime);
       const horiz = Math.hypot(ndx, ndz) || 0.001;
       vx = (ndx / horiz) * (horizDist / estTime);
       vz = (ndz / horiz) * (horizDist / estTime);
@@ -1059,6 +1080,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     const points = [{ x: origin.x, y: origin.y, z: origin.z }];
     let impactPos = { x: origin.x, y: 0, z: origin.z };
     let flightTime = 0;
+    let hitObstacle = false;
 
     for (let i = 1; i <= steps; i += 1) {
       const t = i * dtStep;
@@ -1076,6 +1098,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
           impactPos = { x: Math.max(1, Math.min(w - 1, px)), y: Math.max(0, py), z: Math.max(1, Math.min(h - 1, pz)) };
           points.push(impactPos);
           flightTime = t;
+          hitObstacle = true;
           break;
         }
         const tile = grid[gz][gx];
@@ -1084,6 +1107,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
           impactPos = { x: px, y: CEILING_Y, z: pz };
           points.push(impactPos);
           flightTime = t;
+          hitObstacle = true;
           break;
         }
         const props = TILE_PROPERTIES[tile];
@@ -1092,6 +1116,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
           impactPos = { x: px, y: Math.max(0, py), z: pz };
           points.push(impactPos);
           flightTime = t;
+          hitObstacle = true;
           break;
         }
       }
@@ -1114,6 +1139,15 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       flightTime = t;
     }
 
+    const targetDistFromImpact = targetPos
+      ? Math.hypot(impactPos.x - targetPos.x, impactPos.z - targetPos.z)
+      : 0;
+    const rawTargetDist = targetPos
+      ? Math.hypot(targetPos.x - origin.x, targetPos.z - origin.z)
+      : horizDist;
+    const blockedByObstacle = Boolean(hitObstacle && (!targetPos || targetDistFromImpact > splashRadius * 0.85));
+    const outOfRange = Boolean(targetPos && rawTargetDist > maxRange + 0.5);
+
     return {
       points,
       impactPos,
@@ -1125,6 +1159,8 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       vy,
       vz,
       gravity: g,
+      blockedByObstacle,
+      outOfRange,
     };
   }
 
@@ -1250,7 +1286,9 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     const dx = targetPos.x - origin.x;
     const dz = targetPos.z - origin.z;
     const horizDist = Math.hypot(dx, dz);
-    const flightTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed));
+    const desiredApexH = Math.min(MORTAR_BALLISTICS_CONFIG.arcPeakClamp - 0.5, Math.max(6.5, horizDist * 0.32));
+    const minApexTime = 2 * Math.sqrt((2 * desiredApexH) / Math.max(1, g));
+    const flightTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed), minApexTime);
 
     const vx = dx / flightTime;
     const vz = dz / flightTime;

@@ -244,7 +244,7 @@ export const DEFAULT_CHIP_CONFIGS = Object.freeze({
   siege_tank: Object.freeze([
     makeDefaultChipEntry(5, 'A_RETREAT', { conditions: ['C_HP_BELOW'], condParams: { C_HP_BELOW: { thresholdPct: 25 } } }),
     makeDefaultChipEntry(4, 'A_GROUND_SLAM', { conditions: ['C_UNDERGROUND_NEAR'] }),
-    makeDefaultChipEntry(3, 'A_TOW_ALLY', { sensors: ['S_ALLY'], conditions: ['C_NO_ENEMY'] }),
+    makeDefaultChipEntry(3, 'A_TOW_ALLY', { sensors: ['S_ALLY'], conditions: ['C_ALLY_DOWN'] }),
     makeDefaultChipEntry(2, 'A_FIRE', { sensors: ['S_OBJECTIVE'], conditions: ['C_HAS_LOS'] }),
     makeDefaultChipEntry(1, 'A_MOVE', { sensors: ['S_OBJECTIVE'] }),
   ]),

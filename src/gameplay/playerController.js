@@ -125,6 +125,13 @@ export function createPlayerController({
   let programmaticUnlockPending = false;
   let onUserPointerUnlock = null;
   let onDroneStateChange = null;
+  let onBotDeathCb = null;
+
+  const SCOPED_WEAPON_CONFIG = Object.freeze({
+    SNIPER_RIFLE: Object.freeze({ baseFov: 20, minZoom: 2.5, maxZoom: 6.0, defaultZoom: 3.6 }),
+    RAILGUN: Object.freeze({ baseFov: 24, minZoom: 2.0, maxZoom: 5.0, defaultZoom: 3.0 }),
+    BURST_RIFLE: Object.freeze({ baseFov: 28, minZoom: 2.0, maxZoom: 4.0, defaultZoom: 2.6 }),
+  });
 
   function applyTopDownCamera() {
     const arenaW = arena?.width ?? 40;
@@ -160,6 +167,8 @@ export function createPlayerController({
   let latestTestMode = false;
   let currentFov = 72;
   let sniperScopeActive = false;
+  let scopeZoom = 3.6;
+  let lastScopedWeaponId = '';
   let testWeaponToast = '';
   let testWeaponToastTimer = 0;
   let listenersBound = false;
@@ -187,10 +196,14 @@ export function createPlayerController({
 
   function enforceChassisWeapon(bot) {
     if (!bot || isTestAllWeaponsEnabled()) return;
-    const allowed = weapons?.getChassisAllowedWeapons?.(bot)
-      ?? [...new Set([...(CHASSIS_STATS[bot.chassisId]?.defaultWeapons ?? ['PISTOL']), 'CLUB'])];
+    const isDrone = isDroneBot(bot);
+    const rawDefaults = CHASSIS_STATS[bot.chassisId]?.defaultWeapons;
+    const fallbackAllowed = Array.isArray(rawDefaults) && rawDefaults.length > 0
+      ? (isDrone ? [...new Set(rawDefaults)] : [...new Set([...rawDefaults, 'CLUB'])])
+      : (isDrone ? ['POINT_DEFENSE_LASER'] : ['PISTOL', 'CLUB']);
+    const allowed = weapons?.getChassisAllowedWeapons?.(bot) ?? fallbackAllowed;
     if (!allowed.includes(bot.activeWeaponId) && bot.activeWeaponId !== 'EMERGENCY_PISTOL') {
-      const fallbackId = allowed[0] ?? 'PISTOL';
+      const fallbackId = allowed[0] ?? (isDrone ? 'POINT_DEFENSE_LASER' : 'PISTOL');
       bot.activeWeaponId = fallbackId;
       bot.usingEmergencyPistol = false;
       weapons?.ensureBotWeapon?.(bot, fallbackId, { allowTestAll: false });
@@ -213,7 +226,10 @@ export function createPlayerController({
   function isDroneBot(bot) {
     if (!bot) return false;
     const cid = bot.chassisId;
-    return cid === 'spotter_drone' || cid === 'cargo_drone' || cid === 'interceptor_drone' || Number(CHASSIS_STATS[cid]?.flightAltitude) > 0;
+    return cid === 'spotter_drone'
+      || cid === 'cargo_drone'
+      || cid === 'interceptor_drone'
+      || Number(CHASSIS_STATS[cid]?.flightElevation ?? CHASSIS_STATS[cid]?.flightAltitude) > 0;
   }
 
   function isCellSolid(gx, gz) {
@@ -564,20 +580,23 @@ export function createPlayerController({
     const delta = evt.deltaY || 0;
     if (Math.abs(delta) < 1e-4) return;
 
-    if (droneMode || isDroneBot(activeBot)) {
-      if (pointerLocked || droneMode || isDroneBot(activeBot)) evt.preventDefault?.();
+    if (droneMode) {
+      evt.preventDefault?.();
       const step = -Math.sign(delta) * Math.max(0.5, Math.min(2.5, Math.abs(delta) * 0.015));
-      if (droneMode) {
-        dronePos = clampDronePosition({ ...dronePos, y: dronePos.y + step }, arena);
-      } else if (activeBot) {
-        const curY = Number.isFinite(activeBot.y) ? activeBot.y : (CHASSIS_STATS[activeBot.chassisId]?.flightAltitude ?? 4.0);
-        activeBot.y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, curY + step));
-      }
+      dronePos = clampDronePosition({ ...dronePos, y: dronePos.y + step }, arena);
       return;
     }
 
     if (!activeBot || topDownActive) return;
     if (pointerLocked) evt.preventDefault?.();
+
+    const scopeCfg = activeBot.activeWeaponId ? SCOPED_WEAPON_CONFIG[activeBot.activeWeaponId] : null;
+    if (sniperScopeActive && scopeCfg) {
+      evt.preventDefault?.();
+      const nextZoom = scopeZoom - Math.sign(delta) * 0.4;
+      scopeZoom = Math.max(scopeCfg.minZoom, Math.min(scopeCfg.maxZoom, Number(nextZoom.toFixed(2))));
+      return;
+    }
 
     if (mortarCharging) {
       evt.preventDefault?.();
@@ -586,10 +605,14 @@ export function createPlayerController({
     }
 
     const allowAllTestWeapons = isTestAllWeaponsEnabled();
+    const isDrone = isDroneBot(activeBot);
+    const defaultList = CHASSIS_STATS[activeBot.chassisId]?.defaultWeapons;
+    const fallbackList = Array.isArray(defaultList) && defaultList.length > 0
+      ? (isDrone ? [...new Set(defaultList)] : [...new Set([...defaultList, 'CLUB'])])
+      : (isDrone ? ['POINT_DEFENSE_LASER'] : ['PISTOL', 'CLUB']);
     const weaponList = allowAllTestWeapons
       ? Object.keys(WEAPONS_REGISTRY).filter((id) => id !== 'EMERGENCY_PISTOL')
-      : (weapons?.getChassisAllowedWeapons?.(activeBot)
-        ?? [...new Set([...(CHASSIS_STATS[activeBot.chassisId]?.defaultWeapons ?? ['PISTOL']), 'CLUB'])]);
+      : (weapons?.getChassisAllowedWeapons?.(activeBot) ?? fallbackList);
     if (weaponList.length <= 1) return;
 
     const dir = delta > 0 ? 1 : -1;
@@ -808,6 +831,7 @@ export function createPlayerController({
     }
     if (typeof ctx.onUserPointerUnlock === 'function') onUserPointerUnlock = ctx.onUserPointerUnlock;
     if (typeof ctx.onDroneStateChange === 'function') onDroneStateChange = ctx.onDroneStateChange;
+    if (typeof ctx.onBotDeath === 'function') onBotDeathCb = ctx.onBotDeath;
 
     const active = getActiveBot();
     yaw = active?.yaw ?? 0;
@@ -979,7 +1003,7 @@ export function createPlayerController({
 
     const botIsDrone = isDroneBot(bot);
     if (botIsDrone && (!Number.isFinite(bot.y) || bot.y < DRONE_MIN_Y)) {
-      bot.y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0));
+      bot.y = Math.max(DRONE_MIN_Y, Math.min(DRONE_MAX_Y, CHASSIS_STATS[bot.chassisId]?.flightElevation ?? CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0));
     }
 
     // Sync cheats onto active bot
@@ -1131,13 +1155,23 @@ export function createPlayerController({
     const activeWpnState = activeWpnResolved?.state;
     const isMortarWpn = Boolean(activeWpn?.indirectArc);
     const canFire = Boolean(weapons?.fireWeapon && (pointerLocked || ctx.allowUnlockedFire));
+    const scopeCfg = activeWpn?.id ? SCOPED_WEAPON_CONFIG[activeWpn.id] : null;
+    if (activeWpn?.id !== lastScopedWeaponId) {
+      lastScopedWeaponId = activeWpn?.id ?? '';
+      if (scopeCfg) scopeZoom = scopeCfg.defaultZoom;
+    }
     const canSniperScope = !botIsDrone
       && !topDownActive
-      && activeWpn?.id === 'SNIPER_RIFLE'
+      && Boolean(scopeCfg)
       && isAds
       && !((activeWpnState?.reloadTimer ?? 0) > 0);
+    if (canSniperScope && !sniperScopeActive && scopeCfg) {
+      scopeZoom = Math.max(scopeCfg.minZoom, Math.min(scopeCfg.maxZoom, scopeZoom || scopeCfg.defaultZoom));
+    }
     sniperScopeActive = canSniperScope;
-    const targetFov = canSniperScope ? 20 : 72;
+    const targetFov = canSniperScope
+      ? Math.max(10, Math.min(42, 72 / Math.max(1.5, scopeZoom)))
+      : 72;
     currentFov += (targetFov - currentFov) * Math.min(1, dt * 14);
     if (!topDownActive) {
       worldRenderer?.setCameraFov?.(currentFov);
@@ -1173,7 +1207,7 @@ export function createPlayerController({
           isAds,
           isCrouching,
           rangeMeters,
-          onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
+          onDeath: (dead, killer) => (onBotDeathCb ? onBotDeathCb(dead, killer) : possession?.onBotDeath?.(dead, killer)),
           onBotDamaged: (hitBot, dmg) => {
             if (hitBot.id === bot.id) notifyDamaged(dmg, fireOrigin);
             else {
@@ -1216,7 +1250,7 @@ export function createPlayerController({
           isAds,
           isCrouching,
           visualOrigin: topDownActive ? null : muzzleOrigin,
-          onDeath: (dead, killer) => possession?.onBotDeath?.(dead, killer),
+          onDeath: (dead, killer) => (onBotDeathCb ? onBotDeathCb(dead, killer) : possession?.onBotDeath?.(dead, killer)),
           onBotDamaged: (hitBot, dmg) => {
             if (hitBot.id === bot.id) notifyDamaged(dmg, fireOrigin);
             else {
@@ -1390,6 +1424,7 @@ export function createPlayerController({
       arena = nextArena;
       dronePos = clampDronePosition(dronePos, arena);
     },
+    setOnBotDeath: (cb) => { onBotDeathCb = typeof cb === 'function' ? cb : null; },
     isPointerLocked: () => pointerLocked,
     isTopDownActive: () => topDownActive,
     getCheats: () => ({ ...cheats }),
@@ -1417,6 +1452,8 @@ export function createPlayerController({
         droneMode,
         droneFrozen,
         sniperScoped: sniperScopeActive,
+        sniperScopeZoom: sniperScopeActive ? Number(scopeZoom.toFixed(1)) : 1,
+        sniperScopeWeaponName: wDef?.name ?? '',
         testWeaponToast: testWeaponToastTimer > 0 ? testWeaponToast : '',
         testAllWeapons: isTestAllWeaponsEnabled(),
         droneAltitude: Number(dronePos.y.toFixed(1)),

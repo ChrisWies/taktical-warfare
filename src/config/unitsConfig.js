@@ -273,7 +273,7 @@ export const CHASSIS_STATS = Object.freeze({
     sightRange: 35,
     flightElevation: 4.0,
     radioRange: 40,
-    defaultWeapons: Object.freeze([]),
+    defaultWeapons: Object.freeze(['POINT_DEFENSE_LASER']),
     unlockTier: 'T2',
     scrapCost: 350,
     baseCost: 80,

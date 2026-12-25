@@ -46,7 +46,7 @@ export const BOOTCAMP_CAMPAIGN_10 = Object.freeze([
     title: 'M2: Leitposten & Go-Codes (TAB)',
     arenaId: 'bunker_courtyard',
     prompt: 'Öffne [TAB], setze Wegpunkt [Q/E] und zünde GO_A für den Durchbruch!',
-    playerUnits: ['scout', 'hunter', 'breacher'],
+    playerUnits: ['scout', 'hunter', 'juggernaut'],
     enemyUnits: ['hunter', 'aegis'],
     objectiveType: 'GO_CODE_AND_CLEAR',
     scrapReward: SCRAP_INCOME.bootcampPerStage,
@@ -58,7 +58,7 @@ export const BOOTCAMP_CAMPAIGN_10 = Object.freeze([
     title: 'M3: Erste 3 Chips im Editor',
     arenaId: 'semi_default',
     prompt: 'Nutze C_NO_LOS -> A_FLANK (Prio 4), um Deckungsfeuer zu umgehen.',
-    playerUnits: ['scout', 'hunter', 'sniper'],
+    playerUnits: ['scout', 'hunter', 'ghost'],
     enemyUnits: ['aegis', 'hunter', 'aegis'],
     objectiveType: 'ELIMINATE_ALL',
     scrapReward: SCRAP_INCOME.bootcampPerStage,
@@ -71,7 +71,7 @@ export const BOOTCAMP_CAMPAIGN_10 = Object.freeze([
     arenaId: 'semi_default',
     prompt: 'Mule versorgt Munition (A_RESUPPLY_ALLY); Engi repariert deinen Siege-Tank.',
     playerUnits: ['mule', 'engi', 'siege_tank'],
-    enemyUnits: ['light_apc', 'hunter', 'rocket_trooper'],
+    enemyUnits: ['light_apc', 'hunter', 'mortar'],
     objectiveType: 'ELIMINATE_ALL',
     scrapReward: SCRAP_INCOME.bootcampPerStage,
   }),
@@ -83,7 +83,7 @@ export const BOOTCAMP_CAMPAIGN_10 = Object.freeze([
     arenaId: 'semi_default',
     prompt: 'Halte dein Relais mit Deckung, Minen und 2D-BFS-geprüften Korridoren!',
     playerUnits: ['aegis', 'hunter', 'engi'],
-    enemyUnits: ['scout', 'breacher', 'mine_dog', 'hunter'],
+    enemyUnits: ['scout', 'juggernaut', 'mine_dog', 'hunter'],
     objectiveType: 'DEFEND_RELAY',
     durationSec: 60,
     scrapReward: SCRAP_INCOME.bootcampPerStage,
@@ -107,8 +107,8 @@ export const BOOTCAMP_CAMPAIGN_10 = Object.freeze([
     title: 'M7: Nachtschicht, Flares & Umwelt-Reflex',
     arenaId: 'semi_default',
     prompt: 'Nachtschicht! Nutze FLARE_GRENADE oder AUTO_TACTICAL statt Scheinwerfer-Falle.',
-    playerUnits: ['ghost', 'sniper', 'spotter_drone'],
-    enemyUnits: ['hunter', 'scout', 'night_stalker'],
+    playerUnits: ['ghost', 'ghost', 'spotter_drone'],
+    enemyUnits: ['hunter', 'scout', 'ghost'],
     weather: 'CLEAR',
     hour: 23.0,
     objectiveType: 'ELIMINATE_ALL',
@@ -122,7 +122,7 @@ export const BOOTCAMP_CAMPAIGN_10 = Object.freeze([
     arenaId: 'semi_default',
     prompt: 'Sandsturm & Wind-Drift! Fordere CARGO_DRONE im Tiefflug gegen Drift an.',
     playerUnits: ['aegis', 'heavy_mortar_walker', 'mule'],
-    enemyUnits: ['light_apc', 'rocket_trooper', 'spotter_drone'],
+    enemyUnits: ['light_apc', 'mortar', 'spotter_drone'],
     weather: 'SANDSTORM',
     hour: 15.0,
     objectiveType: 'ELIMINATE_ALL',
@@ -165,7 +165,7 @@ export const MISSIONS_CATALOG = Object.freeze([
     scrapReward: 140,
     secondaryObjective: 'Kein Squad-Verlust während Eskorte',
     desc: 'BREACH_WALL sprengen -> VIP_UNIT (2s) befreien -> Eskorte zur EXTRACTION.',
-    enemyUnits: ['aegis', 'hunter', 'scout', 'spotter_drone', 'rocket_trooper'],
+    enemyUnits: ['aegis', 'hunter', 'scout', 'spotter_drone', 'mortar'],
   }),
   Object.freeze({
     id: 'mission_demolition',
@@ -187,7 +187,7 @@ export const MISSIONS_CATALOG = Object.freeze([
     scrapReward: 170,
     secondaryObjective: 'Beide Fracht-Mules vor Sektor-Mitte stoppen',
     desc: '30s Hinterhalt-Aufbau -> Konvoi (1 Light-APC, 2 Fracht-Mule, 4 Eskorte) stoppen.',
-    enemyUnits: ['light_apc', 'mule', 'mule', 'scout', 'hunter', 'aegis', 'rocket_trooper'],
+    enemyUnits: ['light_apc', 'mule', 'mule', 'scout', 'hunter', 'aegis', 'mortar'],
   }),
   Object.freeze({
     id: 'mission_triangulation',
@@ -211,7 +211,7 @@ export const MISSIONS_CATALOG = Object.freeze([
     scrapReward: 190,
     secondaryObjective: 'Ohne ALARM=true abschließen',
     desc: 'TIMING_LASER & ALARM meiden. Bei Alarm: GATE zu + Juggernaut-Verstärkung.',
-    enemyUnits: ['night_stalker', 'ghost', 'spotter_drone', 'aegis'],
+    enemyUnits: ['ghost', 'ghost', 'spotter_drone', 'aegis'],
   }),
   Object.freeze({
     id: 'mission_bunker_breach',
@@ -233,28 +233,28 @@ export const MISSIONS_CATALOG = Object.freeze([
     scrapReward: 220,
     secondaryObjective: 'Kein Energie-Knoten unter 5.0s Resttimer',
     desc: 'mole_sapper & Phantom-Wellen greifen 3 Knoten (15.0s C4) an -> abfangen & entschärfen.',
-    enemyUnits: ['mole_sapper', 'mole_sapper', 'ghost', 'night_stalker', 'scout', 'mine_dog'],
+    enemyUnits: ['mole_sapper', 'mole_sapper', 'ghost', 'ghost', 'scout', 'mine_dog'],
   }),
 ]);
 
 export const HORDE_BASTION_WAVES = Object.freeze([
   Object.freeze({ wave: 1, label: 'W1: BLITZ_SCHWARM', units: ['scout', 'scout', 'mine_dog', 'mine_dog'] }),
   Object.freeze({ wave: 2, label: 'W2: PHANTOM_ZELLE', units: ['ghost', 'ghost', 'spotter_drone', 'hunter'] }),
-  Object.freeze({ wave: 3, label: 'W3: LUFT- & STÖRANGRIFF', units: ['leech', 'interceptor_drone', 'spotter_drone', 'rocket_trooper'] }),
-  Object.freeze({ wave: 4, label: 'W4: EISENFAUST', units: ['juggernaut', 'heavy_mortar_walker', 'breacher', 'aegis'] }),
+  Object.freeze({ wave: 3, label: 'W3: LUFT- & STÖRANGRIFF', units: ['leech', 'interceptor_drone', 'spotter_drone', 'mortar'] }),
+  Object.freeze({ wave: 4, label: 'W4: EISENFAUST', units: ['juggernaut', 'heavy_mortar_walker', 'juggernaut', 'aegis'] }),
   Object.freeze({ wave: 5, label: 'W5: FINALE & ELITE-ANKER', units: ['siege_tank', 'juggernaut', 'heavy_mortar_walker', 'ghost', 'engi'], hasBossAnchor: true }),
 ]);
 
 export const CHALLENGES_CATALOG = Object.freeze([
   Object.freeze({ id: 'chal_01', title: 'Stahlregen im Nebel', arenaSize: 50, weather: 'DENSE_FOG', scrapReward: 120, themeReward: 'THEME_FOG_OPS', enemies: ['heavy_mortar_walker', 'spotter_drone', 'aegis', 'hunter'] }),
   Object.freeze({ id: 'chal_02', title: 'Maulwurf-Invasion', arenaSize: 50, weather: 'CLEAR', scrapReward: 140, themeReward: null, enemies: ['mole_sapper', 'mole_sapper', 'mole_sapper', 'ghost'] }),
-  Object.freeze({ id: 'chal_03', title: 'Eiszeit-Durchbruch', arenaSize: 60, weather: 'BLIZZARD', season: 'WINTER', scrapReward: 160, themeReward: 'THEME_ARCTIC', enemies: ['siege_tank', 'light_apc', 'aegis', 'rocket_trooper'] }),
-  Object.freeze({ id: 'chal_04', title: 'EMP-Blackout', arenaSize: 60, weather: 'ION_STORM', hour: 22.5, scrapReward: 180, themeReward: null, enemies: ['leech', 'night_stalker', 'interceptor_drone', 'juggernaut'] }),
+  Object.freeze({ id: 'chal_03', title: 'Eiszeit-Durchbruch', arenaSize: 60, weather: 'BLIZZARD', season: 'WINTER', scrapReward: 160, themeReward: 'THEME_ARCTIC', enemies: ['siege_tank', 'light_apc', 'aegis', 'mortar'] }),
+  Object.freeze({ id: 'chal_04', title: 'EMP-Blackout', arenaSize: 60, weather: 'ION_STORM', hour: 22.5, scrapReward: 180, themeReward: null, enemies: ['leech', 'ghost', 'interceptor_drone', 'juggernaut'] }),
   Object.freeze({ id: 'chal_05', title: 'Sandsturm-Konvoi', arenaSize: 70, weather: 'SANDSTORM', scrapReward: 190, themeReward: 'THEME_DESERT', enemies: ['light_apc', 'mule', 'siege_tank', 'scout', 'hunter'] }),
-  Object.freeze({ id: 'chal_06', title: 'Scharfschützen-Gasse', arenaSize: 60, weather: 'RAIN_LIGHT', scrapReward: 150, themeReward: null, enemies: ['sniper', 'sniper', 'spotter_drone', 'aegis'] }),
+  Object.freeze({ id: 'chal_06', title: 'Scharfschützen-Gasse', arenaSize: 60, weather: 'RAIN_LIGHT', scrapReward: 150, themeReward: null, enemies: ['ghost', 'ghost', 'spotter_drone', 'aegis'] }),
   Object.freeze({ id: 'chal_07', title: 'Drohnen-Schwarm', arenaSize: 50, weather: 'CLEAR', scrapReward: 170, themeReward: null, enemies: ['spotter_drone', 'interceptor_drone', 'interceptor_drone', 'mine_dog', 'mine_dog'] }),
   Object.freeze({ id: 'chal_08', title: 'Panzer-Duell 4v4', arenaSize: 80, weather: 'RAIN_HEAVY', scrapReward: 210, themeReward: null, enemies: ['siege_tank', 'siege_tank', 'light_apc', 'engi'] }),
-  Object.freeze({ id: 'chal_09', title: 'Nacht-Infiltration', arenaSize: 60, weather: 'CLEAR', hour: 1.0, scrapReward: 220, themeReward: 'THEME_NIGHT_OPS', enemies: ['night_stalker', 'night_stalker', 'ghost', 'leech'] }),
+  Object.freeze({ id: 'chal_09', title: 'Nacht-Infiltration', arenaSize: 60, weather: 'CLEAR', hour: 1.0, scrapReward: 220, themeReward: 'THEME_NIGHT_OPS', enemies: ['ghost', 'ghost', 'ghost', 'leech'] }),
   Object.freeze({ id: 'chal_10', title: 'Apex-Zitadelle', arenaSize: 80, weather: 'ION_STORM', scrapReward: 250, themeReward: 'THEME_APEX', enemies: ['juggernaut', 'siege_tank', 'heavy_mortar_walker', 'mole_sapper', 'engi'] }),
 ]);
 
@@ -266,7 +266,7 @@ const DEFAULT_CAMPAIGNS = Object.freeze([
     scrapReward: 250,
     stages: Object.freeze([
       Object.freeze({ title: 'Stufe 1: Brückenkopf', arenaId: 'semi_default', doctrine: 'BLITZ_SCHWARM', weather: 'CLEAR', hour: 9.0, enemies: ['scout', 'hunter', 'aegis'] }),
-      Object.freeze({ title: 'Stufe 2: Wüstensturm', arenaId: 'semi_default', doctrine: 'PHANTOM_ZELLE', weather: 'SANDSTORM', hour: 16.0, enemies: ['ghost', 'light_apc', 'rocket_trooper', 'spotter_drone'] }),
+      Object.freeze({ title: 'Stufe 2: Wüstensturm', arenaId: 'semi_default', doctrine: 'PHANTOM_ZELLE', weather: 'SANDSTORM', hour: 16.0, enemies: ['ghost', 'light_apc', 'mortar', 'spotter_drone'] }),
       Object.freeze({ title: 'Stufe 3: Zitadelle', arenaId: 'bunker_courtyard', doctrine: 'EISENFAUST', weather: 'ION_STORM', hour: 22.0, enemies: ['juggernaut', 'siege_tank', 'heavy_mortar_walker', 'engi'] }),
     ]),
   }),
@@ -315,12 +315,12 @@ export function createModeManager() {
   function buildTrainingScenario({ focus = 'BALANCED_SKIRMISH', size = 60, seed = 1337, playerPower = 540 } = {}) {
     const rng = seededRng(seed);
     const pools = {
-      ANTI_TANK: ['siege_tank', 'light_apc', 'juggernaut', 'engi', 'rocket_trooper'],
-      SNIPER_FOG_RECON: ['sniper', 'spotter_drone', 'ghost', 'scout', 'night_stalker'],
-      MINEFIELD_BREACH: ['mine_dog', 'breacher', 'mole_sapper', 'aegis', 'engi'],
+      ANTI_TANK: ['siege_tank', 'light_apc', 'juggernaut', 'engi', 'mortar'],
+      SNIPER_FOG_RECON: ['ghost', 'spotter_drone', 'hunter', 'scout', 'ghost'],
+      MINEFIELD_BREACH: ['mine_dog', 'juggernaut', 'mole_sapper', 'aegis', 'engi'],
       FORTRESS_SIEGE: ['juggernaut', 'heavy_mortar_walker', 'aegis', 'engi', 'hunter'],
       LOGISTICS_ENDURANCE: ['mule', 'engi', 'hunter', 'aegis', 'light_apc'],
-      BALANCED_SKIRMISH: ['scout', 'hunter', 'aegis', 'rocket_trooper', 'spotter_drone'],
+      BALANCED_SKIRMISH: ['scout', 'hunter', 'aegis', 'mortar', 'spotter_drone'],
     };
     const pool = pools[focus] ?? pools.BALANCED_SKIRMISH;
     const targetMin = Math.round(playerPower * TRAINING_POWER_MATCH_BAND[0]);
@@ -478,7 +478,7 @@ export function createModeManager() {
 
     if (modeId === 'mass_warfare') {
       const countPerSide = Math.max(15, Math.min(50, Number(options.unitsPerSide ?? 50)));
-      const pool = ['scout', 'hunter', 'aegis', 'rocket_trooper', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker'];
+      const pool = ['scout', 'hunter', 'aegis', 'mortar', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker'];
       const playerChassisList = Array.from({ length: countPerSide }, (_, i) => pool[i % pool.length]);
       const enemyChassisList = Array.from({ length: countPerSide }, (_, i) => pool[(i + 2) % pool.length]);
       activeSession = {
@@ -551,7 +551,7 @@ export function createModeManager() {
     if (modeId === 'test_mode') {
       const size = Math.max(50, Math.min(200, Number(options.arenaSize ?? 200)));
       const unitsPerSide = Math.max(1, Math.min(100, Number(options.unitsPerSide ?? 15)));
-      const pool = ['scout', 'hunter', 'aegis', 'rocket_trooper', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker', 'sniper', 'engi', 'juggernaut', 'ghost'];
+      const pool = ['scout', 'hunter', 'aegis', 'mortar', 'light_apc', 'siege_tank', 'spotter_drone', 'heavy_mortar_walker', 'ghost', 'engi', 'juggernaut', 'ghost'];
       const playerChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[i % pool.length]);
       const enemyChassisList = Array.from({ length: unitsPerSide }, (_, i) => pool[(i + 2) % pool.length]);
       const arenaId = options.layout === 'semi' ? 'semi_default' : 'hex_fortress';

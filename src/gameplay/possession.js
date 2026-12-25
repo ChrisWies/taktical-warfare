@@ -299,6 +299,16 @@ export function createPossessionController({
       ? [getBot(params.botId)].filter((b) => b && b.ownerSlot === slot && b.hp > 0)
       : getOwnLivingBots(slot).filter((b) => b.id !== activeBot?.id);
 
+    const toggleable = normalized === 'WAIT' || normalized === 'FOLLOW' || normalized === 'COVER_ME';
+    if (toggleable && !params.noToggle && targets.length > 0 && targets.every((b) => b.directCommand?.type === normalized)) {
+      for (const bot of targets) {
+        bot.directCommand = null;
+      }
+      st.commandToast = { text: `Formation zurückgesetzt: FREI (AUTO)`, ttl: 1.8 };
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'command_ack' });
+      return { ok: true, type: 'AUTO', cleared: true, accepted: targets.map((b) => b.id), blocked: [] };
+    }
+
     const accepted = [];
     const blocked = [];
 
@@ -339,6 +349,44 @@ export function createPossessionController({
       }
     }
     return { ok: accepted.length > 0, type: normalized, accepted, blocked };
+  }
+
+  function getFormationState(slot = 0) {
+    const activeBot = getActive(slot);
+    const mates = getOwnLivingBots(slot).filter((b) => b.id !== activeBot?.id);
+    const counts = new Map();
+    for (const m of mates) {
+      const t = m.directCommand?.type;
+      if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+    if (counts.size === 0) {
+      return { mode: 'AUTO', label: 'FREI (AUTO)', activeCount: 0 };
+    }
+    let topMode = 'AUTO';
+    let topCount = 0;
+    for (const [k, c] of counts.entries()) {
+      if (c > topCount) {
+        topMode = k;
+        topCount = c;
+      }
+    }
+    const labelMap = {
+      FOLLOW: 'HALBKREIS [X]',
+      COVER_ME: 'SCHUTZ [H]',
+      WAIT: 'HALTEN [Q]',
+      RETREAT: 'RÜCKZUG [G]',
+      FLANK_LEFT: 'FLANKE LINKS',
+      FLANK_RIGHT: 'FLANKE RECHTS',
+      FLANK_FRONT_LEFT: 'FLANKE V-L',
+      FLANK_FRONT_RIGHT: 'FLANKE V-R',
+      FLANK_BACK_LEFT: 'FLANKE H-L',
+      FLANK_BACK_RIGHT: 'FLANKE H-R',
+    };
+    return {
+      mode: topMode,
+      label: labelMap[topMode] ?? topMode,
+      activeCount: topCount,
+    };
   }
 
   function findNearestOwnBot(slot, refPos, excludeId) {
@@ -490,23 +538,77 @@ export function createPossessionController({
   }
 
   function getBotCollisionRadius(bot) {
-    const raw = CHASSIS_STATS[bot?.chassisId]?.radius ?? bot?.radius ?? 0.5;
+    const cid = bot?.chassisId;
+    if (cid === 'heavy_mortar_walker') return 1.20;
+    if (cid === 'mortar') return 0.58;
+    const raw = CHASSIS_STATS[cid]?.radius ?? bot?.radius ?? 0.5;
     return Math.max(0.28, Math.min(1.6, Number(raw) || 0.5));
   }
 
   function isPosWalkable(x, z, r) {
-    const d = r * 0.7071;
-    return (
-      isCellWalkable(Math.floor(x), Math.floor(z)) &&
-      isCellWalkable(Math.floor(x - r), Math.floor(z)) &&
-      isCellWalkable(Math.floor(x + r), Math.floor(z)) &&
-      isCellWalkable(Math.floor(x), Math.floor(z - r)) &&
-      isCellWalkable(Math.floor(x), Math.floor(z + r)) &&
-      isCellWalkable(Math.floor(x - d), Math.floor(z - d)) &&
-      isCellWalkable(Math.floor(x + d), Math.floor(z - d)) &&
-      isCellWalkable(Math.floor(x - d), Math.floor(z + d)) &&
-      isCellWalkable(Math.floor(x + d), Math.floor(z + d))
-    );
+    if (!arena?.grid) return true;
+    const effR = Math.max(0.28, Number(r) || 0.5);
+    const minGx = Math.floor(x - effR);
+    const maxGx = Math.floor(x + effR);
+    const minGz = Math.floor(z - effR);
+    const maxGz = Math.floor(z + effR);
+    for (let gz = minGz; gz <= maxGz; gz += 1) {
+      for (let gx = minGx; gx <= maxGx; gx += 1) {
+        if (isCellWalkable(gx, gz)) continue;
+        const cx = Math.max(gx, Math.min(gx + 1, x));
+        const cz = Math.max(gz, Math.min(gz + 1, z));
+        const dx = x - cx;
+        const dz = z - cz;
+        if (dx * dx + dz * dz < effR * effR) return false;
+      }
+    }
+    return true;
+  }
+
+  function resolveWallCollision(x, z, r) {
+    if (!arena?.grid) return { x, z };
+    const effR = Math.max(0.28, Number(r) || 0.5);
+    let px = x;
+    let pz = z;
+    for (let iter = 0; iter < 2; iter += 1) {
+      const minGx = Math.floor(px - effR);
+      const maxGx = Math.floor(px + effR);
+      const minGz = Math.floor(pz - effR);
+      const maxGz = Math.floor(pz + effR);
+      for (let gz = minGz; gz <= maxGz; gz += 1) {
+        for (let gx = minGx; gx <= maxGx; gx += 1) {
+          if (isCellWalkable(gx, gz)) continue;
+          const cx = Math.max(gx, Math.min(gx + 1, px));
+          const cz = Math.max(gz, Math.min(gz + 1, pz));
+          const dx = px - cx;
+          const dz = pz - cz;
+          const distSq = dx * dx + dz * dz;
+          if (distSq >= effR * effR) continue;
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const push = effR - dist;
+            px += (dx / dist) * push;
+            pz += (dz / dist) * push;
+          } else {
+            const leftPen = px - gx;
+            const rightPen = (gx + 1) - px;
+            const topPen = pz - gz;
+            const botPen = (gz + 1) - pz;
+            const m = Math.min(leftPen, rightPen, topPen, botPen);
+            if (m === leftPen) px = gx - effR;
+            else if (m === rightPen) px = gx + 1 + effR;
+            else if (m === topPen) pz = gz - effR;
+            else pz = gz + 1 + effR;
+          }
+        }
+      }
+    }
+    const w = arena.width ?? arena.grid[0]?.length ?? 40;
+    const h = arena.height ?? arena.grid.length ?? 40;
+    return {
+      x: Math.max(1 + effR, Math.min(w - 1 - effR, px)),
+      z: Math.max(1 + effR, Math.min(h - 1 - effR, pz)),
+    };
   }
 
   function findWalkableAround(cx, cz, baseAngle, dist, rBot, offsets = [0, 0.55, -0.55, 1.1, -1.1, 1.7, -1.7, Math.PI]) {
@@ -520,13 +622,27 @@ export function createPossessionController({
   }
 
   const VEHICLE_TURN_BEFORE_MOVE = new Set(['siege_tank', 'light_apc', 'awacs_rover', 'heavy_mortar_walker']);
-  const TURN_BEFORE_MOVE_MAX_RAD = (18 * Math.PI) / 180;
+  const TURN_FULL_SPEED_RAD = (22 * Math.PI) / 180;
+  const TURN_CREEP_MAX_RAD = (45 * Math.PI) / 180;
+
+  function isUnitSpotFree(x, z, rBot, selfId, allBots, pad = 0.6) {
+    for (let i = 0; i < allBots.length; i += 1) {
+      const o = allBots[i];
+      if (!o || o.id === selfId || o.hp <= 0) continue;
+      const rO = getBotCollisionRadius(o);
+      const minD = rBot + rO + pad;
+      const dx = x - o.x;
+      const dz = z - o.z;
+      if (dx * dx + dz * dz < minD * minD) return false;
+    }
+    return true;
+  }
 
   function stepAutonomousMove(bot, goalX, goalZ, dt, speedMult = 1.0, allBots = []) {
     if (bot._detour && bot._detour.ttl > 0) {
       bot._detour.ttl -= dt;
       const dDetour = Math.hypot(bot._detour.x - bot.x, bot._detour.z - bot.z);
-      if (dDetour < 0.45 || bot._detour.ttl <= 0) {
+      if (dDetour < 0.55 || bot._detour.ttl <= 0) {
         bot._detour = null;
       }
     }
@@ -545,64 +661,128 @@ export function createPossessionController({
     }
 
     const r = getBotCollisionRadius(bot);
-    // Gentle corner un-wedging if current radius overlaps a wall tile (#11)
+    // Smooth corner un-wedging if current radius overlaps a wall tile (#11)
     if (!isPosWalkable(bot.x, bot.z, r)) {
-      const esc = findWalkableAround(bot.x, bot.z, 0, 0.35, r, [0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75, Math.PI, -Math.PI * 0.75, -Math.PI * 0.5, -Math.PI * 0.25]);
-      if (esc) {
-        bot.x = esc.x;
-        bot.z = esc.z;
+      const projected = resolveWallCollision(bot.x, bot.z, r);
+      bot.x = projected.x;
+      bot.z = projected.z;
+    }
+
+    // Predictive tangential steering around nearby living units ahead of travel vector
+    let steerX = dx / dist;
+    let steerZ = dz / dist;
+    if (Array.isArray(allBots) && allBots.length > 0) {
+      let avoidX = 0;
+      let avoidZ = 0;
+      for (let i = 0; i < allBots.length; i += 1) {
+        const other = allBots[i];
+        if (!other || other.id === bot.id || other.hp <= 0) continue;
+        if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
+        const rB = getBotCollisionRadius(other);
+        const toOx = other.x - bot.x;
+        const toOz = other.z - bot.z;
+        const od = Math.hypot(toOx, toOz);
+        const lookDist = r + rB + 1.6;
+        if (od < 0.001 || od >= lookDist) continue;
+        const forwardDot = (toOx * steerX + toOz * steerZ) / od;
+        if (forwardDot <= 0.1) continue;
+        const cross = steerX * toOz - steerZ * toOx;
+        const sideSign = Math.abs(cross) > 0.08
+          ? (cross > 0 ? 1 : -1)
+          : (String(bot.id || '') < String(other.id || '') ? 1 : -1);
+        const tangX = -steerZ * sideSign;
+        const tangZ = steerX * sideSign;
+        const weight = Math.max(0, 1 - od / lookDist) * (0.65 + forwardDot * 0.9);
+        avoidX += tangX * weight;
+        avoidZ += tangZ * weight;
+      }
+      if (Math.abs(avoidX) > 1e-4 || Math.abs(avoidZ) > 1e-4) {
+        const bx = steerX + avoidX * 1.15;
+        const bz = steerZ + avoidZ * 1.15;
+        const bl = Math.hypot(bx, bz) || 1;
+        steerX = bx / bl;
+        steerZ = bz / bl;
       }
     }
 
     const prevYaw = bot.yaw ?? 0;
-    const moveYaw = Math.atan2(-dx, -dz);
+    const moveYaw = Math.atan2(-steerX, -steerZ);
     const moveTurnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
     const isVehicle = VEHICLE_TURN_BEFORE_MOVE.has(bot.chassisId);
     if (isVehicle || AIM_LOCK_CHASSIS_SET.has(bot.chassisId)) {
-      bot.yaw = rotateTowardsAngle(prevYaw, moveYaw, moveTurnRate * 1.35 * dt);
+      bot.yaw = rotateTowardsAngle(prevYaw, moveYaw, moveTurnRate * 1.45 * dt);
     } else {
       bot.yaw = moveYaw;
     }
     const yawDiff = Math.abs(normalizeAngle(moveYaw - bot.yaw));
-    const canAdvance = !isVehicle || yawDiff <= TURN_BEFORE_MOVE_MAX_RAD;
+    const speedScale = !isVehicle
+      ? 1.0
+      : (yawDiff <= TURN_FULL_SPEED_RAD ? 1.0 : (yawDiff <= TURN_CREEP_MAX_RAD ? 0.35 : 0.0));
+    const canAdvance = speedScale > 0;
 
     const startX = bot.x;
     const startZ = bot.z;
     const baseSpeed = 4.6 * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0) * Math.max(0.2, speedMult);
-    const step = canAdvance ? Math.min(dist, baseSpeed * dt) : 0;
+    const step = canAdvance ? Math.min(dist, baseSpeed * speedScale * dt) : 0;
     if (step > 0) {
-      const nx = bot.x + (dx / dist) * step;
-      const nz = bot.z + (dz / dist) * step;
-      if (isPosWalkable(nx, bot.z, r)) bot.x = nx;
-      if (isPosWalkable(bot.x, nz, r)) bot.z = nz;
+      let mx = steerX * step;
+      let mz = steerZ * step;
+
+      // Hard non-penetration move guard: project out inward component toward close allies
+      if (Array.isArray(allBots) && allBots.length > 0) {
+        for (let i = 0; i < allBots.length; i += 1) {
+          const other = allBots[i];
+          if (!other || other.id === bot.id || other.hp <= 0) continue;
+          if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
+          const rB = getBotCollisionRadius(other);
+          const minSep = r + rB + 0.95;
+          const curDx = bot.x - other.x;
+          const curDz = bot.z - other.z;
+          const nextDx = (bot.x + mx) - other.x;
+          const nextDz = (bot.z + mz) - other.z;
+          const curDist = Math.hypot(curDx, curDz);
+          const nextDist = Math.hypot(nextDx, nextDz);
+          if (nextDist < minSep && nextDist < curDist) {
+            const nx = curDist > 0.001 ? curDx / curDist : 1;
+            const nz = curDist > 0.001 ? curDz / curDist : 0;
+            const inward = mx * nx + mz * nz;
+            if (inward < 0) {
+              mx -= nx * inward;
+              mz -= nz * inward;
+            }
+          }
+        }
+      }
+
+      const resolved = resolveWallCollision(bot.x + mx, bot.z + mz, r);
+      bot.x = resolved.x;
+      bot.z = resolved.z;
     }
 
     // Surface-gap separation (>= 1.0m between units) from nearby living bots
     if (Array.isArray(allBots) && allBots.length > 0) {
-      const rA = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
       for (const other of allBots) {
         if (!other || other.id === bot.id || other.hp <= 0) continue;
         if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
-        const rB = other.radius ?? CHASSIS_STATS[other.chassisId]?.radius ?? 0.5;
+        const rB = getBotCollisionRadius(other);
         const ox = bot.x - other.x;
         const oz = bot.z - other.z;
         const od = Math.hypot(ox, oz);
-        const minDist = rA + rB + 1.0;
+        const minDist = r + rB + 1.0;
         if (od > 0.001 && od < minDist) {
-          const push = Math.min(0.24, (minDist - od) * 0.4);
-          const tx = bot.x + (ox / od) * push;
-          const tz = bot.z + (oz / od) * push;
-          if (isPosWalkable(tx, bot.z, r)) bot.x = tx;
-          if (isPosWalkable(bot.x, tz, r)) bot.z = tz;
+          const push = Math.min(0.28, (minDist - od) * 0.45);
+          const resolved = resolveWallCollision(bot.x + (ox / od) * push, bot.z + (oz / od) * push, r);
+          bot.x = resolved.x;
+          bot.z = resolved.z;
         }
       }
     }
 
     // #7 Anti-stuck detour search measured AFTER separation (real net progress toward goal)
     const netProgress = Math.hypot(bot.x - startX, bot.z - startZ);
-    if (canAdvance && dist > 0.5 && netProgress < 0.15 * (dt / 0.5)) {
+    if (canAdvance && dist > 0.5 && netProgress < 0.14 * (dt / 0.45)) {
       bot._stuckTimer = (bot._stuckTimer ?? 0) + dt;
-      if (bot._stuckTimer >= 0.5) {
+      if (bot._stuckTimer >= 0.45) {
         const goalAngle = Math.atan2(dx, dz);
         const sign = bot._detourSign ?? (((bot.id?.length ?? 0) % 2 === 0) ? 1 : -1);
         bot._detourSign = -sign;
@@ -614,16 +794,28 @@ export function createPossessionController({
           sign * ((2 * Math.PI) / 3),
           -sign * ((2 * Math.PI) / 3),
         ];
+        const detourDist = Math.max(2.6, Math.min(4.5, r * 3.0));
         let picked = null;
         for (const aOff of angles) {
           const a = goalAngle + aOff;
-          const midX = bot.x + Math.sin(a) * 1.4;
-          const midZ = bot.z + Math.cos(a) * 1.4;
-          const farX = bot.x + Math.sin(a) * 3.0;
-          const farZ = bot.z + Math.cos(a) * 3.0;
-          if (isPosWalkable(midX, midZ, r) && isPosWalkable(farX, farZ, r)) {
-            picked = { x: farX, z: farZ, ttl: 1.2 };
+          const midX = bot.x + Math.sin(a) * (detourDist * 0.5);
+          const midZ = bot.z + Math.cos(a) * (detourDist * 0.5);
+          const farX = bot.x + Math.sin(a) * detourDist;
+          const farZ = bot.z + Math.cos(a) * detourDist;
+          if (isPosWalkable(midX, midZ, r) && isPosWalkable(farX, farZ, r) && isUnitSpotFree(farX, farZ, r, bot.id, allBots, 0.55)) {
+            picked = { x: farX, z: farZ, ttl: 1.35 };
             break;
+          }
+        }
+        if (!picked) {
+          for (const aOff of angles) {
+            const a = goalAngle + aOff;
+            const farX = bot.x + Math.sin(a) * detourDist;
+            const farZ = bot.z + Math.cos(a) * detourDist;
+            if (isPosWalkable(farX, farZ, r)) {
+              picked = { x: farX, z: farZ, ttl: 1.1 };
+              break;
+            }
           }
         }
         if (picked) {
@@ -631,14 +823,18 @@ export function createPossessionController({
         } else {
           const px = -dz / dist;
           const pz = dx / dist;
-          const dodgeX = bot.x + px * sign * Math.max(0.15, step);
-          const dodgeZ = bot.z + pz * sign * Math.max(0.15, step);
-          if (isPosWalkable(dodgeX, bot.z, r)) bot.x = dodgeX;
-          if (isPosWalkable(bot.x, dodgeZ, r)) bot.z = dodgeZ;
+          const resolved = resolveWallCollision(
+            bot.x + px * sign * Math.max(0.18, step),
+            bot.z + pz * sign * Math.max(0.18, step),
+            r,
+          );
+          bot.x = resolved.x;
+          bot.z = resolved.z;
         }
         // Force fresh BFS route next tick
         bot._lastIntentSeq = -1;
         bot.aiPath = [];
+        bot.aiPathIdx = 0;
         bot._stuckTimer = 0;
       }
     } else {
@@ -703,7 +899,7 @@ export function createPossessionController({
 
       const isDrone = bot.chassisId === 'spotter_drone' || bot.chassisId === 'cargo_drone' || bot.chassisId === 'interceptor_drone';
       if (isDrone && (bot.y ?? 0) < 3.0) {
-        bot.y = Math.max(3.0, CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0);
+        bot.y = Math.max(3.0, CHASSIS_STATS[bot.chassisId]?.flightElevation ?? CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0);
       }
 
       if (bot.markedTimer > 0) bot.markedTimer = Math.max(0, bot.markedTimer - dt);
@@ -850,6 +1046,7 @@ export function createPossessionController({
       const target = bot.aiTargetId ? botsMap.get(bot.aiTargetId) : null;
       const intent = activeBotManager?.getIntent?.(bot.id) ?? null;
       const needsRetreat = !abortHomeRecharge && Boolean(bot.isRechargingAtHome || hasPrio5Emergency(bot) || cmd?.type === 'RETREAT');
+      let mortarBlockedOrFar = false;
 
       // Priority-5 / Retreat / Home-Feld Recharge check (#13: pauses immediately under fire or <=18m LOS enemy)
       if (needsRetreat && homeZone) {
@@ -994,10 +1191,32 @@ export function createPossessionController({
         const isMortarUnit = bot.chassisId === 'mortar' || bot.chassisId === 'heavy_mortar_walker';
         const mortarWep = isMortarUnit ? weapons?.resolveActiveWeaponDef?.(bot)?.def : null;
         let handledMortarBand = false;
+        mortarBlockedOrFar = false;
         if (isMortarUnit && target && target.hp > 0 && mortarWep) {
-          const minBand = (mortarWep.minRange ?? 6.0) + 2.0;
-          const maxBand = Math.max(minBand + 4.0, (mortarWep.maxRange ?? mortarWep.optimalRange ?? 36.0) - 3.0);
+          const isDeployed = Boolean(bot.deployed || bot.stance === 'HALTEN');
+          const baseMax = mortarWep.maxRange ?? mortarWep.optimalRange ?? 36.0;
+          const effMaxRange = (isDeployed && mortarWep.deploy?.rangeBonus)
+            ? baseMax + mortarWep.deploy.rangeBonus
+            : baseMax;
+          const minR = mortarWep.minRange ?? 6.0;
+          const minBand = minR + 2.0;
+          const maxBand = Math.max(minBand + 4.0, effMaxRange - 3.0);
           const td = Math.hypot(target.x - bot.x, target.z - bot.z);
+          if (td > effMaxRange) {
+            mortarBlockedOrFar = true;
+          } else if (td >= minR && weapons?.computeMortarArc) {
+            const mOrigin = worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot);
+            const aimDx = target.x - mOrigin.x;
+            const aimDz = target.z - mOrigin.z;
+            const aimL = Math.hypot(aimDx, aimDz) || 1;
+            const arcCheck = weapons.computeMortarArc(
+              mOrigin,
+              { x: aimDx / aimL, y: 0.45, z: aimDz / aimL },
+              mortarWep,
+              { shooter: bot, targetPos: { x: target.x, y: target.y ?? 0, z: target.z }, grid: arena?.grid },
+            );
+            if (arcCheck?.blockedByObstacle) mortarBlockedOrFar = true;
+          }
           if (td < minBand) {
             const awayAngle = Math.atan2(bot.x - target.x, bot.z - target.z);
             const retreatSpot = findWalkableAround(bot.x, bot.z, awayAngle, 3.2, getBotCollisionRadius(bot), [0, 0.7, -0.7, 1.35, -1.35]);
@@ -1008,7 +1227,7 @@ export function createPossessionController({
               bot.actualSpeed = 0;
             }
             handledMortarBand = true;
-          } else if (td <= maxBand) {
+          } else if (td <= maxBand && !mortarBlockedOrFar) {
             bot.isMoving = false;
             bot.actualSpeed = 0;
             handledMortarBand = true;
@@ -1023,11 +1242,12 @@ export function createPossessionController({
         } else {
           const speedMult = intent.speedMult ?? 1.0;
           const path = bot.aiPath;
+          const arrivalR = Math.max(0.55, getBotCollisionRadius(bot) * 0.85);
           let wp = null;
           if (Array.isArray(path) && path.length > 0) {
             while (bot.aiPathIdx < path.length) {
               const cand = path[bot.aiPathIdx];
-              if (Math.hypot(cand.x - bot.x, cand.z - bot.z) < 0.45) {
+              if (Math.hypot(cand.x - bot.x, cand.z - bot.z) < arrivalR) {
                 bot.aiPathIdx += 1;
               } else {
                 wp = cand;
@@ -1061,8 +1281,24 @@ export function createPossessionController({
         bot.isMoving = false;
       }
 
-      // Engage visible (or indirect-arc mortar) target with realistic AI cooldown & turnRate aim-lock
-      const skipFire = intent?.actionCmd === 'A_RETREAT' || bot.roe === 'NICHT_SCHIESSEN';
+      // Engage visible (or unobstructed indirect-arc mortar) target within weapon maxRange
+      const isMortarTargetCheck = bot.chassisId === 'mortar' || bot.chassisId === 'heavy_mortar_walker';
+      const activeFireDef = weapons?.resolveActiveWeaponDef?.(bot)?.def ?? activeWpnDef;
+      const effWepMaxRange = (() => {
+        if (!activeFireDef) return 40;
+        const base = activeFireDef.maxRange ?? activeFireDef.optimalRange ?? 36;
+        if ((bot.deployed || bot.stance === 'HALTEN') && activeFireDef.deploy?.rangeBonus) {
+          return base + activeFireDef.deploy.rangeBonus;
+        }
+        return base;
+      })();
+      const tgtDistNow = target ? Math.hypot(target.x - bot.x, target.z - bot.z) : Infinity;
+      const blockedByMortarCheck = isMortarTargetCheck && mortarBlockedOrFar;
+      const skipFire = intent?.actionCmd === 'A_RETREAT'
+        || Boolean(intent?.holdFire)
+        || bot.roe === 'NICHT_SCHIESSEN'
+        || blockedByMortarCheck
+        || tgtDistNow > effWepMaxRange * 1.02;
       const turnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
       if (!skipFire && target && target.hp > 0 && weapons?.fireWeapon) {
         const dx = target.x - bot.x;
@@ -1109,7 +1345,7 @@ export function createPossessionController({
               spreadOverride: spread,
               damageMult: bot.team === 'TEAM_RED' ? 0.55 : 0.85,
               targetPos: isIndirectMortar ? { x: target.x, y: target.y ?? 0, z: target.z } : null,
-              onDeath: (dead, killer) => onBotDeath(dead, killer),
+              onDeath: (dead, killer) => (externalOnBotDeath ? externalOnBotDeath(dead, killer) : onBotDeath(dead, killer)),
               onBotDamaged: (hitBot, dmg) => {
                 if (hitBot.ownerSlot !== undefined && hitBot.id === slots[hitBot.ownerSlot]?.activeBotId) {
                   onActiveBotDamaged(hitBot.ownerSlot, dmg);
@@ -1124,6 +1360,8 @@ export function createPossessionController({
     }
   }
 
+  let externalOnBotDeath = null;
+
   function init(ctx = {}) {
     if (ctx.eventBus) activeBus = ctx.eventBus;
     if (ctx.weaponsSystem) weapons = ctx.weaponsSystem;
@@ -1134,6 +1372,7 @@ export function createPossessionController({
     if (typeof ctx.killcamEnabled === 'boolean') killcamEnabled = ctx.killcamEnabled;
     if (ctx.rng) activeRng = ctx.rng;
     if (typeof ctx.aiEnabled === 'boolean') aiEnabled = ctx.aiEnabled;
+    if (typeof ctx.onBotDeath === 'function') externalOnBotDeath = ctx.onBotDeath;
     slots = Array.from({ length: 6 }, (_, i) => createSlotState(i));
     simTime = 0;
     if (ctx.bots) setBots(ctx.bots);
@@ -1266,6 +1505,7 @@ export function createPossessionController({
     acceptAlertJump,
     triggerAlarmOffer,
     command,
+    getFormationState,
     setEmergencyEject: (flag) => { emergencyEject = Boolean(flag); },
     setKillcamEnabled: (flag) => { killcamEnabled = Boolean(flag); },
     setForwardRelayHeld: (team, held) => {
@@ -1274,6 +1514,7 @@ export function createPossessionController({
     },
     setMaxDirectCommands: (count) => { maxDirectCommands = count === 3 ? 3 : 5; },
     setAiEnabled: (flag) => { aiEnabled = Boolean(flag); },
+    setOnBotDeath: (cb) => { externalOnBotDeath = typeof cb === 'function' ? cb : null; },
     setArena: (nextArena) => { arena = nextArena; },
     SLOT_TO_TEAM,
     DIRECT_COMMANDS,

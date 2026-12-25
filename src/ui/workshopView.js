@@ -130,7 +130,7 @@ export function createWorkshopView() {
     } else {
       for (const b of meta.squadState.roster) {
         if (b && b.weaponId === 'RIFLE') b.weaponId = 'BURST_RIFLE';
-        if (b && !Array.isArray(b.chipStack)) {
+        if (b && (!Array.isArray(b.chipStack) || b.chipStack.length === 0)) {
           b.chipStack = getDefaultChipStack(b.chassisId);
         }
       }
@@ -297,6 +297,7 @@ export function createWorkshopView() {
         chipEditor.init({
           container: mount,
           bot: selectedBot,
+          bots: roster,
           scrap: sq.scrap ?? 0,
           unlockedChips: sq.unlockedChips?.length ? sq.unlockedChips : undefined,
           onBack: () => {

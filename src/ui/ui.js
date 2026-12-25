@@ -652,7 +652,8 @@ export function createUiManager() {
               <option value="60">60x60</option>
               <option value="80">80x80</option>
             </select>
-            <input class="tw-input" id="tw-train-seed" value="1337" style="width:80px;" />
+            <label for="tw-train-seed" style="font-size:11px;color:#8b949e;margin-left:4px;">Seed:</label>
+            <input class="tw-input" id="tw-train-seed" value="1337" style="width:80px;" aria-label="Karten-Seed" title="Karten-Seed (Startzahl für reproduzierbare Trainings-Arenen — gleiche Zahl = gleiche Map &amp; Gegner, andere Zahl = neues Layout)" />
             <button type="button" class="tw-btn tw-btn-ok" id="tw-train-launch">Szenario generieren &amp; starten</button>
           </div>
           <button type="button" class="tw-btn tw-btn-primary" id="tw-goto-prep">&gt;&gt; WEITER ZU PRE-BATTLE-PREP</button>
