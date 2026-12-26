@@ -10,10 +10,11 @@ Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 - **Live-Preset-Wechsel & `ULTRA`-Testbarkeit (`07_SPEC` §11, `ROADMAP_PROGRESS.md`)**: Befund aus `worldRenderer.js:2923–2955` dokumentiert — `weatherPool`, `toneMapping`, `unitBuilders`/`propBuilders` (`detailLevel`) in `setGraphicsOptions()` nachzurüsten (`antialias` = WebGL-Reload-Ausnahme); keine Hardware-Sperre auf `ULTRA` (optionaler Hinweis `starke GPU empfohlen`).
 - **Doku-Struktur & Handbuch-Bauplan (`SPEC_INDEX.md` §3.1, `ROADMAP_PROGRESS.md`, `BACKLOG_TRACEABILITY.md`)**: Funktions-Anker (`CODE-MAP` ohne brüchige Zeilennummern) für die 5 größten JS-Dateien, kompakte 5-Zeilen-Doku-Checkliste (separater Mini-Schritt nach `npm test && npm run build`), optionaler Split `01C → 01C + 01D` (`HYGIENE-01D`), sowie kompletter HTML-Handbuch-Bauplan (`MANUAL-HTML`, Trigger *„erstelle Handbuch“*, `scripts/buildManual.mjs` + `docs/manual/chapters/01..08.md`).
 - **Referenz-Look (`v1.9-ui` & `v1.9-gfx1`/`v1.9-gfx2`, `05A` §10, `07` §11, `08` §10)**: Sci-Fi Glass/Bezel Design-Tokens + Hauptmenü-Redesign (`TACTICAL WARFARE` bleibt, Hintergrund **wählbar Arena-Überflug / 3D-Hangar**), **Outline-Toggle** (Default `AN` auf `STANDARD`/`ENHANCED`, Default `AUS` auf `HIGH`/`ULTRA`), prozedurale Bot-Upgrades (Platten/Fasen/Hydraulik/Edge-Wear + `.glb`-Pfad offen), `IBL/PMREM` + God-Rays + kühl/warme Farb-Dramaturgie in `v1.9-gfx2`.
+- **Räumliches Audio (`v1.9-audio`, `01C` §6.6, `BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`)**: `SPATIAL_AUDIO_CONFIG` + `updateListener()`, Ego/Drohnen-Hörkreise (Schritte `0–14 m` / Motoren `0–22 m` im Drohnen-Modus aus), `StereoPannerNode` + Distanz-`lowpass` (`18 kHz -> 3.5 kHz -> 650–900 Hz`), Cull *vor* Play/Decode, globales SFX-Cap (`~20–24`), Explosions-Delay (`<=0.22 s`), kurzes Ducking, Micro-Pitch & Schritt-Cooldown.
 
 ### Changed
 - **`D1–D4` vorgezogen (`[MOVED -> v1.9-gfx1 / v1.9-gfx2]`, ehem. `[DEFERRED P8]`)**: Zero-Loss-Verweis in `02`, `07`, `BACKLOG_TRACEABILITY.md` & `ROADMAP_PROGRESS.md`.
-- **Nächster Schritt unverändert**: `v1.9-p2a` (`NEXT`) → `v1.9-p2b` (inkl. `#28`) → **`v1.9-ui`** → `v1.9-gfx1` → `v1.9-p3` → Phase 5 → `v1.9-gfx2`.
+- **Nächster Schritt unverändert**: `v1.9-p2a` (`NEXT`) → `v1.9-p2b` (inkl. `#28`) → `v1.9-ui` → **`v1.9-audio`** → `v1.9-gfx1` → `v1.9-p3` → Phase 5 → `v1.9-gfx2`.
 
 ---
 

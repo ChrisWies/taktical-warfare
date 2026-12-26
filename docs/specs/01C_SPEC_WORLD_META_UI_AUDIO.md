@@ -176,3 +176,18 @@
 - **Menü-Musik-Startfix (`#10`)**: `hasLiveMusicHandle()` verhindert blinde Neu-Starts; `resumeIfSuspended()` triggert nach aufgelöstem `audioCtx.resume()` `applyGainGraph()` + `syncMusicLayers()`; `preloadSounds()` ruft bei `gestureUnlocked && musicContext !== 'silent'` `syncMusicLayers()`.
 - **Placeholder-Token-Race**: `startMusicLoopIfNeeded()` markiert ladende Tracks mit `isPlaceholder: true` und aktualisiert bei erneutem `syncMusicLayers()` `existing.token = musicSyncToken`, sodass laufende Decodes nicht mehr abgebrochen werden. Unverändert: **`129` offizielle Keys**.
 
+### 6.6 `[PLANNED v1.9-audio]` Räumliches Audio, Hörkreise & Explosions-Dämpfung (`SPATIAL_AUDIO_CONFIG`)
+- **IST-Diagnose (`audioEngine.js:473–625`)**: Bisher keine Distanz-, `StereoPannerNode`- oder distanzabhängige `lowpass`-Dämpfung; von den Bewegungs-Keys (`step_*`, `tank_engine`, `drone_hum`, `cargo_drone_hum`) wird derzeit nur `step_player` (`playerController.js:1139`) getriggert.
+- **Zentrale Config (`src/config/uiAudioConfig.js` -> `SPATIAL_AUDIO_CONFIG`) + `audioEngine.updateListener({ x, y, z, yaw, mode })`**:
+  - **Eigene Schritte / Waffe**: Ego `100 %` trocken/zentriert | Drohne aus *(ggf. leises Drohnen-Summen)* | `1` Schritt.
+  - **Fremde Bot-Schritte (`step_*`)**: Ego **`0–14 m`** (Fade ab `4 m`, darüber vor Start verworfen) | Drohne **`0 %`** | max. **`3`** nächste Bots.
+  - **Motoren / Ketten / Drohnen-Summen (`tank_engine`, `drone_hum`, `cargo_drone_hum`)**: Ego **`0–22 m`** (max. `2` dominante Loops statt 10 parallel) | Drohne **aus** *(Ausnahme: `cargo_drone_hum` beim Abwurf)*.
+  - **Schüsse & Treffer**: Ego `0–45 m` (Fade/weicher ab `18 m`) | Drohne `0–65 m` (`~45–60 %`, leichtes `lowpass` für Übersicht).
+  - **Explosionen / Mörser / C4 / Absturz**: Ego **`0–95+ m`** (nah knackig, fern leiser & dumpf) | Drohne `~70 %` (ebenfalls distanzgedämpft) | max. **`4`** gleichzeitig (älteste/leiseste wird ersetzt).
+  - **Funk, Pings, Warnungen, UI**: Immer `100 %` klar (nicht distanzgedämpft).
+- **Filter- & Performance-Design (Notebook-iGPU-sicher, ohne schweres `HRTF`)**:
+  - **`StereoPannerNode`** (`pan` aus Links/Rechts-Vektor) + **Distanz-`lowpass` (`BiquadFilterNode`)**: `0–10 m` `~18.000 Hz`, `25 m` `~3.500 Hz`, `50 m+` `~650–900 Hz` (dumpfes Grollen!).
+  - **Cull *vor* Play/Decode**: `dist > maxDist` bzw. im Drohnen-Modus verbotene Kategorie -> `{ played: false, reason: 'CULLED_DIST' }` (`0` Web-Audio-Nodes).
+  - **Globales SFX-Limit (`~20–24` Stimmen)** mit Priorität *UI/Funk > Explosion > Schuss > Motor > Schritt*.
+  - **Polish**: Explosions-Schallverzögerung (`dist / 343 m/s`, Cap `0.22 s`), kurzes Ducking (`-6 dB` / `~0.4 s` bei Explosion `< 15 m`), Micro-Pitch (`±5 %`), Schritt-Cooldown (`~0.35–0.5 s`); optional später Wand-Dämpfung via `checkLineOfSight()` (`lowpass × 0.65`).
+  - Unverändert: **`129` offizielle Keys** (bestehende `step_*`/`tank_engine`/`drone_hum`/`cargo_drone_hum` werden angebunden).
