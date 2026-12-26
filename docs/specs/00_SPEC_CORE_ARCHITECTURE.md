@@ -51,13 +51,20 @@
     - **`balanceConfig.js` 5er-Split** mit 100 % unverändertem Barrel-Re-Export: `unitsConfig.js` | `chipsConfig.js` | `worldEnvConfig.js` | `metaProgressionConfig.js` | `uiAudioConfig.js` (+ `weaponsRegistry.js`).
     - **`mapRevision`-Zähler**: Jede Grid-Änderung (`notifyTileChanged`, `notifyLowWallFlattened`, `weapons.js`, `items.js`, `sapperSystem.js`, `environmentSystem.js`) inkrementiert `mapRevision++` -> invalidiert veraltete Worker-Intents & Sektor-Graph.
     - **`testerMode`-Gate**: `TEST_STARTING_SCRAP=9999` (`main.js`, `devMode.js`, `settingsModal.js`) & Shop-Freischaltung (`workshopView.js` `getWorkshopPurchaseGate`) sauber hinter `userSettings.gameplay.testerMode` / `testerUnlockAll` / Bootcamp gekapselt.
-11. **`[PLANNED P5]` `UI_DIRTY_FLAG_THROTTLE` (`Kritik #7`)**: Alle UI-Listener am synchronen `eventBus` setzen ausschließlich **`dirty`-Flags** und rendern DOM-Updates gedrosselt auf **`15–20 Hz`** (bzw. `combatHud.js` ~`8.3 Hz`). Keine synchronen DOM-Reflows aus `combat:shot`/`combat:hit`-Bursts bei `50v50`.
+11. **`[PLANNED P5a]` `UI_DIRTY_FLAG_THROTTLE` (`Kritik #7`)**: Alle UI-Listener am synchronen `eventBus` setzen ausschließlich **`dirty`-Flags** und rendern DOM-Updates gedrosselt auf **`15–20 Hz`** (bzw. `combatHud.js` ~`8.3 Hz`). Keine synchronen DOM-Reflows aus `combat:shot`/`combat:hit`-Bursts bei `50v50`.
 12. **`[DEFERRED P6]` `XXL_SCALING` (`Kritik #7, #8`)**: `4x4m` Spatial Hash Grid (`>300` Einheiten ersetzt $O(N^2)$), A*-Heuristik im Sektor-/Feingrid (`>350x350`), vorallokierter Binary-`Float32Array`-Ringbuffer in `replayRecorder.js` (`0` Bytes GC während `50v50`).
 
 ## 5. MODULE INTERFACE CONTRACT (STRICT, `[IMPLEMENTED v1.6]`)
 - Jedes Kern-/Gameplay-/Welt-/UI-Modul (inkl. `src/core/rng.js`) exportiert: `init(ctx?)` | `update(dt, ctx)` | `exportState()` | `importState(s)` | `dispose()`.
 - **Single Source of Truth**: Alle Konstanten, Preise, HP, Cooldowns, Farben, Keybinds & Audio-Keys kommen ausschließlich live aus `src/config/balanceConfig.js` (Barrel) / Sub-Configs & `src/config/weaponsRegistry.js` (0 Magic Numbers in Logik-Dateien).
 - **Isolierte Änderungen**: Ein Feature-Edit betrifft i. d. R. nur `1–3` Module.
+- **Fokus-Module gegen Datei-Monolithen (`HYGIENE-MODULAR`, `[PLANNED v1.9-gfx1/feel2/P5a/P5b/P5c]`):** Neue Subsysteme werden als kleine, isolierte Fokus-Dateien neben bestehenden Großdateien (`>1.8k LOC`) angelegt statt diese weiter aufzublähen:
+  - `src/gameplay/botChipExecutors.js` (`P5a`: fehlende Chip-Laufzeit-Executoren aus `04` §2)
+  - `src/world/weatherParticles.js` (`v1.9-gfx1`: Wetter-Sprites, 1 Draw-Call)
+  - `src/world/models/unitAnimations.js` (`v1.9-feel2`/`P5c`: 18-Bot-Schuss-/Todesanimationen, `hitRock`, Headshot-Pop, Overkill-Zerfall)
+  - `src/world/explosionEffects.js` (`P5c`: Comic-Mehrphasen-Explosionen + 2-Ebenen-Rauchpilz + 5 Bot-Profile)
+  - `src/ui/tacticalRadial.js` (`P5b`: Taktik-Kontext-Radial-Menü auf `MMB`/`Y` halten)
+- **Zentrale `CHASSIS_STATS`-Flags (`[PLANNED v1.9-feel1]`):** `bodyClass`, `hitHeight`, `eyeHeight`, `hasHeadHitzone`, `isDrone`, `isHeavyVehicle` & `viewmodelType` zentral in `src/config/unitsConfig.js` pflegen (ersetzt verteilte hardcoded Chassis-Sets wie `isHeavyVeh`, `HEAVY_EXPLOSION_CHASSIS`, `FLYING_DRONE_CHASSIS`).
 
 ## 6. ACTUAL DIRECTORY TREE (`src/` = 54 JS-Dateien, `tests/` = 26 Dateien, `docs/specs/` = 14 Dateien)
 ```text
@@ -164,7 +171,7 @@ taktical-warfare/
   - `meta:scrapChange` | `meta:xpGain` | `meta:rankUp` | `meta:contractDone` | `meta:trophyUnlocked`
   - `net:peerDisconnect` | `net:peerReconnect` | `net:ceasefire`
   - `ui:tooltip`
-  - *Hinweis `Kritik #7` (`[PLANNED P5]`):* UI-Subscriber nutzen `dirty`-Flags statt direkter DOM-Mutationen in synchronen Burst-Events.
+  - *Hinweis `Kritik #7` (`[PLANNED P5a]`):* UI-Subscriber nutzen `dirty`-Flags statt direkter DOM-Mutationen in synchronen Burst-Events.
 
 ## 8. `inputRouter.js` — `CommandFrame` DECOUPLING (AB P0 VERBINDLICH)
 - UI/Tastatur/Maus/`TAB`-Visier manipulieren **NIEMALS** direkt Positionen, HP oder Munition.
@@ -200,7 +207,7 @@ taktical-warfare/
 ## 9. `keybindManager.js` (`[IMPLEMENTED v1.6]`)
 - Lädt/speichert Belegungen in `userSettings.controls.keybinds` (und spiegelt `tw_v1_settings`).
 - Kontext-Scopes: `GLOBAL` | `EGO` | `DRONE` | `TAB_VISOR` | `REBOOT` | `SPECTATOR` | `EDITOR`.
-- Presets: `DEFAULT` (konfliktfrei v1.6, siehe `01C` §5: `POSSESSION_UPLINK=KeyJ`, `CMD_FLANK_*=KeyF+Digit1..4`; `[PLANNED P5]`: `CMD_FORMATIONS=KeyH+Digit1..4`, `FREE_LOOK=AltLeft`) | `LEGACY_CMD` (`Q/E/R/F/G`-Kommandos aus Master §11).
+- Presets: `DEFAULT` (konfliktfrei v1.6, siehe `01C` §5: `POSSESSION_UPLINK=KeyJ`, `CMD_FLANK_*=KeyF+Digit1..4`, `WEAPON_WHEEL=KeyB`, `CMD_WAIT=KeyQ`; `[PLANNED P5b]`: `CMD_FORMATIONS=KeyH+Digit1..4`, `FREE_LOOK=AltLeft`, `MMB/KeyY kurz=Smart-Ping+Commander-Fokus`, `MMB/KeyY halten=Taktik-Kontext-Radial`) | `LEGACY_CMD` (`Q/E/R/F/G`-Kommandos aus Master §11).
 - `touchpadMode=true`: Setzt `SMART_PING` primär auf `Y` statt Mittelklick.
 - Konflikt-Checker beim Umbelegen innerhalb desselben Kontexts; `[AUF STANDARD ZURUECKSETZEN]`; `F1`-Live-Overlay liest aktive Bindings dynamisch aus `keybindManager.getLabel(actionId)`.
 
@@ -261,7 +268,7 @@ Object Stores: `profile` (singleton `main`), `replays` (Ringpuffer max. `10`), `
 *(Verifiziert: exakt `31` Top-Level-Keys = `schemaVersion` + `30` Daten-Blöcke, 1:1 aus Upload `00` §10 erhalten; `unlockedUnits` auf die 5 P1-Starter inkl. `mortar` aktualisiert.)*
 - **Migration Chain**: `migrateSave(data)` erkennt `1.4` -> `1.4-addon1..15` -> `1.4-final` (fehlende Felder mit Defaults füllen; Alt-Saves mit `arenaRating>1000` oder `scrap>0` setzen `bootcampSkipped=true`; 6-Stufen-`bootcampCompleted` auf 10-Stufen erweitern; Alt-DB-Namen beim Import akzeptieren).
 - **Additive geplante Erweiterungen (`R14`)**:
-  - `[PLANNED P5]`: `squadState.roster[].battleScars` (max `3` Scars/Bot bei `dmg >= 20`).
+  - `[PLANNED P5c]`: `squadState.roster[].battleScars` (max `3` Scars/Bot bei `dmg >= 20`).
   - `[PLANNED P7]`: `squadState.botUpgrades` (`{ [botId]: { hp, speed, armor, precision, critDmg, reload, sight, radio, chipSlots, uplink } }`, Boss ausgeschlossen).
   - `[DEFERRED P6]`: `runState.actProgress` (Akt 1→2 Übergang `H4`).
 
@@ -293,8 +300,8 @@ Object Stores: `profile` (singleton `main`), `replays` (Ringpuffer max. `10`), `
 - **Sounds (`public/sounds/`)**: siehe §12.
 
 ## 14. BUILD PHASES (`P0`–`P8`) & HISTORISCHES P0-ERFOLGSKRITERIUM
-*Verbindlicher Live-Tracker, Commit-Hashes, Gemini-Modus & Startprompt -> **`docs/ROADMAP_PROGRESS.md`**.*
-- **Aktive Phasen-Linie (`v1.7/v1.8`)**: `P0` Spec-Basis (`c8cf593`, `DONE`) -> `P1` Determinismus/Config-Split/Audio-120/Worker-Parität (`7e17dc4`, `DONE`) -> `P2` Bugfix-Welle A + Audio/Arena/Drohnen/Survival (`DONE`, `81735d7`) -> `P3` Bewegung/Kollision/Drohnen-Absturz/KI-Fix-Welle B (`DONE`, `81735d7`; `DEBT-POSS` in Stufe 3 aufgelöst) -> `P4` Spinnenbein-IK, Live-Fadenkreuz, `B1–B5`, `A6/A7`, Epilepsie-Cap, 18er 2-Reihen-Galerie, Audio-`129`, 3D-Mörsergranaten (`DONE`, `92383dd` + `b4391ac`) -> `v1.8` Zero-Loss-Spec-Konsolidierung (`3a313a5`, `DONE`) -> `Stufe 3` (P0/P1-Fixes, `DEBT-POSS`, Zero-Loss-Spec-Sync, `DONE`) -> `P5` (`NEXT`) TTK/Pacing, Uplink-CD, `TAB 0.20x`, `FREE_LOOK`, `G1–G8`, `HITZONE`, `battleScars`, `A5`/`A8`/`C1`/`C5`/`K4`/`K8` -> `P7` Bot-Upgrades (`J1/J3–J8` mit Caps) & 3-Säulen-Fokus + `H1/H3/H5` -> `[DEFERRED P6]` `F1–F7` Destructible Cover & XXL-Scaling -> `[DEFERRED P8]` WebRTC-Stern (`1+5`), `I1–I5` Editor, `D1–D4`, `K2/K3/K5/K6`, `H2/H4/H6`.
+*Verbindlicher Live-Tracker, Commit-Hashes, Gemini-Modus & Startprompt -> **`docs/ROADMAP_PROGRESS.md`** (Archiv -> **`docs/ROADMAP_ARCHIVE.md`**).*
+- **Aktive Phasen-Linie (`v1.9-plan3`):** `P0–P4` + `v1.8` + `Stufe 3` + `v1.9-p1/p1b/p1c/p2a/p2b` (`5350570`, `DONE`) -> **`P5a` (`NEXT`, vorgezogen!)** (TTK, Uplink-CD, `TAB 0.20x`, Chip-Executoren in `botChipExecutors.js`, `DOME_SHIELD`, `RANGE_KEEPING_BASE`-Rest/`K4`/`G9`, `UI_DIRTY_FLAG_THROTTLE`) -> `v1.9-ui` -> `v1.9-audio` -> `v1.9-gfx1` (`weatherParticles.js`) -> `v1.9-feel1` (zentrale `CHASSIS_STATS`-Flags, Viewmodels, Panzer-Steuerung) -> `v1.9-feel2` (Ego-Tod-Hex-Iris, 18-Bot-Schuss-Dynamik in `unitAnimations.js`, 3D-Projektil/Laser, Geschoss-Cam) -> `v1.9-p3` -> **`P5b`** (Kontext-Radial `tacticalRadial.js`, `MMB`/`Y`/`Q`/`B`, `G4–G8`, `K8`) -> **`P5c`** (Hitzonen ohne `arms` + `hitHeight` + Sniper-Headshot-KI, `battleScars`, `HIT_IMPACT_CONFIG`, Headshot-Kopf-Pop, Overkill-Zerfall, 18-Bot-Todesanim/2-Stufen-Panzertod, Comic-Explosionen/Rauchpilz in `explosionEffects.js`, `A5`/`A8`/`C1`/`C5`, Ego-Glitch) -> `v1.9-gfx2` (`HIGH`/`ULTRA`) -> `P7` (Bot-Upgrades `J1/J3–J8`, 3-Säulen-Fokus, `H1/H3/H5`) -> `[DEFERRED P6]` (`F1–F7`, XXL-Scaling) -> `[DEFERRED P8]` (WebRTC-Stern `1+5`, `I1–I5`, `K2/K3/K5/K6/K7/K8`, `H2/H4/H6`).
 - **Historische `v1.4` Meilenstein-Referenz (bewahrt für Vollständigkeit):**
 | Urspr. Phase | Fokus | Urspr. Kerninhalte |
 |---|---|---|

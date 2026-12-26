@@ -49,10 +49,10 @@
 - **`[IMPLEMENTED v1.7-P4]` #16 Live-Ziel-Fadenkreuz & `B1–B5` Feedback**:
   - Live-Fadenkreuz: **Rot** (pulsierend `<=1 Hz`, `.is-target-in-range`) wenn Gegner in LOS & `<= maxRange`; **Gelb/Orange** (`.is-target-out-of-range` + `#tw-crosshair-range` Distanz) bei `> maxRange`; sonst Weiß.
   - Post-Shot: `B1` Hit-Marker (`Rot=Hit`, `Gelb=>maxRange`, `Blau=Schild`, `Gold=Krit`, `Weiß=Miss`), `B2` Spieler-Treffer-Flash (**`<=0.10s`!**) + Shake + Richtungs-Indikator (`#tw-damage-dir`), `B4` Low-HP `<30%` / Low-Ammo `<25%`.
-- **`[PLANNED P5]` Formations-Radar-Ring, `K8` TAB-1–5 & Kontext-Radial (`Kritik #11`)**:
+- **`[PLANNED P5b]` Formations-Radar-Ring, `K8` TAB-1–5 & Kontext-Radial (`Kritik #11`, `src/ui/tacticalRadial.js`)**:
   - Kompakter **Formations-Radar-Ring (`~72×72px`)** für `H+1..4` Formationen (`G6`, Toggle).
   - `K8`: Im `TAB`-Visier Auswahl von Anzahl `1–5` Einheiten + Formation.
-  - Kontextsensitives Ping-/Radial-System entlastet `DEFAULT_KEYBINDS_TABLE`.
+  - Kontextsensitives Radial-Menü (`MMB`/`Y` halten `>0.25s`, primärer Weg für Formationen/Flanken/Befehle; `MMB`/`Y` kurz = Smart-Ping inkl. Commander-Fokus; Waffenrad sauber auf `KeyB` — `[SUPERSEDED by P5b]` bzgl. früherer `MMB`-Waffenrad-Belegung) entlastet `DEFAULT_KEYBINDS_TABLE`.
 - **`TAB`-Taktik-Visier**: Halbtransparentes Overlay, Maus entsperrt -> Minimap (`TACTICAL_SKETCH_PEN` RMB `6s`, max `20` Pkt, allianzisoliert), `Go-Codes`, Cluster-Stances, Wegpunkte, `Geister-Ping`, `Live-Chip-Override`, `CARGO_DRONE` (+ Wind-Drift-Pfeil & Tiefflug-Toggle), `RECON_SWEEP`-Linie, `[BERGEN / ABSCHLEPPEN]`, Teampartner-Mute, Ceasefire-Button.
 - **Drohnen-Leitposten-HUD**: Frei / Follow / Orbit / Top-Down (beachtet Anti-Stealth-Sensor-Sichtbarkeitsregel, `03` §5).
 - **Overlays**: `V` = `QUICK_CHAT` (`12` Nachrichten + Auto-Ping) | `F1` = Kontext-Live-Spickzettel (`EGO`/`DRONE`/`TAB_VISOR`/`SPECTATOR`) | `ESC` = Pause + `SETTINGS_MODAL`.
@@ -62,7 +62,7 @@
 - **`[IMPLEMENTED v1.6]`**: Colorblind-Formen (`Kreis`/`Dreieck`/`Raute`), `computeRadarHeadingAngle(yaw) = atan2(-Math.cos(rawYaw), -Math.sin(rawYaw))`, Drohnen-Symbol + Sichtkegel, `TACTICAL_SKETCH_PEN` (`RMB`, `6s`, max `20` Pkt, allianzisoliert), `Ghost-Path`, `ClusterLinks`, `ReconSweep`, `CargoDrone`-Winddrift, Hex-Arena-Umriss.
 - **Reine taktische Karte (User-Entscheidung Stufe 3)**: `TILE.MUD` und `TILE.ICE` werden im Radar absichtlich auf Bodenfarbe **`#182838`** gerendert (kein Wetter-/Eis-Overlay im Radar).
 - **`[IMPLEMENTED v1.7-P2]` #2 Sechseck-Radar & spielerzentrierter Viewport**: Bei Hex-Arenen Clip & Rahmen **sechseckig** statt rund; ab `>70m` Arena-Größe automatisch auf Spieler/Drohne zentriert (`RADAR_VIEW_DIAMETER_M = 70`), echte Grenzen laufen dynamisch ins Bild.
-- **`[PLANNED P5]` `G7` Rundradar-Bot-Statusfarben**: Statusfarben **grün / rot / gelb / blau** für Bot-Zustände, Formen für Colorblind, **`1x/s`-Update**.
+- **`[PLANNED P5b]` `G7` Rundradar-Bot-Statusfarben**: Statusfarben **grün / rot / gelb / blau** für Bot-Zustände, Formen für Colorblind, **`1x/s`-Update**.
 
 ## 4. WERKSTATT (`workshopView.js`) & 3-SPALTEN-CHIP-EDITOR (`chipEditor.js`)
 - **Werkstatt (`[IMPLEMENTED v1.6]`)**:
@@ -134,19 +134,20 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
   - `ghost` Sniper Schulter-Anschlag-Sequenz (`ghostAimTimer = 0.95`, `sniperAiming` vor Schuss; Sound/Blitz/Rückstoß erst bei `<= 0.63`, danach weiches Absenken).
 - **Tests**: `tests/preP5Paket1c.test.js` (29. Test-Suite, `145/145 PASS`).
 
-## 10. `v1.9-ui` HAUPTMENÜ-REDESIGN, HINTERGRUND-WAHL & OUTLINE-TOGGLE (`[PLANNED v1.9-ui / v1.9-gfx2]`)
+## 10. `v1.9-ui` HAUPTMENÜ-REDESIGN, HINTERGRUND-WAHL & OUTLINE-TOGGLE (`[PLANNED v1.9-ui / v1.9-feel2 / P5c / v1.9-gfx2]`)
 - **Hauptmenü (`[PLANNED v1.9-ui]`, `src/ui/ui.js`, `src/ui/theme.css`)**: Umstellung auf das globale Sci-Fi-Glass/Bezel-Design-System (`08_SPEC` §10) bei Erhalt von Branding **`TACTICAL WARFARE`**, `#tw-menu-testmode`-Starter, `[LIVE-GALERIE]`, `Arena-Duell [VORSCHAU]` und Quests-Panel.
 - **Hauptmenü-Hintergrund wählbar (`[PLANNED v1.9-ui]`)**: Nutzer kann zwischen **Live-Arena-Überflug** (Default) und **3D-Hangar** (`setHangarMode(true/false)`) umschalten (Settings Tab 1 / kompakter Menü-Umschalter).
 - **Grafik-Einstellungen (`settingsModal.js` Tab 1)**:
   - **`[PLANNED v1.9-gfx1]`** Neues Preset **`ENHANCED`** (`PERFORMANCE` / `LOW` / `STANDARD` / `ENHANCED` / `HIGH` / `ULTRA`).
   - **`[PLANNED v1.9-gfx2]`** Optionaler **Comic-Outlines-Toggle** (`graphics.outlines`: Default `AN` auf `STANDARD`/`ENHANCED`, Default **`AUS`** auf `HIGH`/`ULTRA` für realistischen Gritty-PBR-Look wie im Referenz-Screenshot, jederzeit frei umschaltbar!).
-- **HUD Treffer- & Low-HP-Polish (`[PLANNED v1.9-ui / P5]`, `combatHud.js`, `theme.css`)**:
+- **HUD Treffer- & Low-HP-Polish (`[PLANNED v1.9-ui / P5c]`, `combatHud.js`, `theme.css`)**:
   - Größerer/klarerer `#tw-damage-dir`-Richtungsbogen (`~220px` Radius) + dezentes seitliches Aufleuchten des Bildschirmrands passend zur Trefferrichtung (`<=0.85 s` Ausfaden, Flash-Anteil `<=0.10 s`; Winkelsign `worldAngle - yaw` im Live-Test gegenprüfen!).
   - Optional dezente statische Scanline-/Störstreifen-Textur am Rand bei `< 15 % HP` (kein schnelles Flackern, Ego-only).
   - *Doku-Fix:* Veralteten Kommentar `0.52s` in `combatHud.js:686` bei Gelegenheit auf real `0.10s` korrigieren.
 - **Kontrast-Guardrail (`[PLANNED v1.9-ui]`, kein blasses Weiß/Cyan auf hellen Flächen!):** Alle Fadenkreuze, Hitmarker & Waben-HUD-Akzente nutzen satte Signalfarben + **`2px` tiefschwarze Außenkontur (`#05080d`)** (volle Lesbarkeit auf Schnee, Sand, Beton & Nacht).
 - **Waben-Munitions-HUD (`[PLANNED v1.9-ui]`, rechts unten):** 3er-Hex-Cluster (Haupt-Wabe = Magazin-Zahl + 6-Segment-Hex-Rand + umlaufender Reload-Sweep; obere Neben-Wabe = Gesamt-Reserve; seitliche/untere Neben-Wabe = aktive Waffe & Slots `1–3`).
-- **Dickeres, `2.5–3×` größeres Bot-/Waffen-Fadenkreuz & Hitmarker (`[PLANNED v1.9-ui]`):** `36–44 px`, Balkenstärke `3px` + `2px` `#05080d` Außenkontur; 6 SVG-Presets (Sturm-Kreuz, Shotgun-Kreis, Sniper-Chevron, Mörser-Skala, Panzer-Doppelkreuz Amber `#FFB300` + Smaragd `#00E676`, Drohnen-Klammer); Farben: Neutral **Neongrün `#39FF14`** (opt. **Amber `#FFB300`**), Feind in Reichweite **Signal-Rot `#FF1744`**, Zerstörbares **Leucht-Orange `#FF6D00`**, außer Reichweite **Goldgelb `#FFD600`**; Hitmarker (`<=0.10s`, `3px` + Schwarzrand): **Goldgelb `#FFD600`** Normal/Rüstung, **Tief-Kobalt `#2979FF`** Schild, **Orange `#FF6D00`** Krit/Kopfschuss, **Karmesinrot `#FF1744` Doppel-X** Kill.
+- **Dickeres, `2.5–3×` größeres Bot-/Waffen-Fadenkreuz & Hitmarker (`[PLANNED v1.9-ui]`):** `36–44 px`, Balkenstärke `3px` + `2px` `#05080d` Außenkontur; 6 SVG-Presets (Sturm-Kreis/Kreuz, Shotgun-Kreis, Sniper-Chevron, Mörser-Skala, Panzer-Doppelkreuz Amber `#FFB300` + Smaragd `#00E676`, Drohnen-Klammer); Farben: Neutral **Neongrün `#39FF14`** (opt. **Amber `#FFB300`**), Feind in Reichweite **Signal-Rot `#FF1744`**, Zerstörbares **Leucht-Orange `#FF6D00`**, außer Reichweite **Goldgelb `#FFD600`**; Hitmarker (`<=0.10s`, `3px` + Schwarzrand): **Goldgelb `#FFD600`** Normal/Rüstung, **Tief-Kobalt `#2979FF`** Schild, **Orange `#FF6D00`** Krit/Kopfschuss, **Karmesinrot `#FF1744` Doppel-X** Kill.
 - **Waben-Formations-HUD (`[PLANNED v1.9-ui]`):** `#tw-formation-hud` als `64–72 px` Bienenwabe mit Spieler zentral + allen Bot-Markern ebenfalls in **Sechseck-/Wabenform** (keine runden Punkte).
 - **Optionale 2D-Visier-Randtropfen / Frost (`[PLANNED v1.9-gfx1]`):** Abschaltbare dezente Tropfen/Eiskristalle am äußeren Visier-Rand bei Regen/Schnee (`0` Bot-Rüstungs-Last).
-- **Epilepsie-sicherer Ego-Defekt-Glitch (`[PLANNED P5]`, `<25% HP`):** Alle `3–6s` kurzer (`<=0.08s`), ruhiger lokaler HUD-/Visier-Glitch (Scanline/Rand-Funke), **sofortiger Reset nach Heilung (`>=30% HP`)**.
+- **Statisches Ego-Tod-Visier (`#tw-death-visor`, `[PLANNED v1.9-feel2]`, `0` Extra-DC):** Glasriss + dezente dunkle Öl-/Rußspritzer am Rand + **CSS/SVG-Hex-Waben-Iris (`--hex-open: 1 -> 0`)** + zentraler roter `SIGNAL LOST`-Punkt (`03` §3, epilepsie-sicher ohne Stroboskop!).
+- **Epilepsie-sicherer Ego-Defekt-Glitch (`[PLANNED P5c]`, `<25% HP`):** Alle `3–6s` kurzer (`<=0.08s`), ruhiger lokaler HUD-/Visier-Glitch (Scanline/Rand-Funke), **sofortiger Reset nach Heilung (`>=30% HP`)**.

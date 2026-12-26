@@ -95,15 +95,18 @@
 | **`POSSESSION_UPLINK`** | **`KeyJ`** *(v1.6 Fix!)* | `KeyB` | `EGO`, `DRONE` |
 | `CMD_WAIT` / `CMD_FOLLOW` / `CMD_COVER_ME` | `KeyQ` / `KeyX` / `KeyH` | `KeyQ` / `KeyE` / `KeyR` | `EGO`, `DRONE` |
 | **`CMD_FLANK_*`** (L/R/BL/BR) | **`KeyF+Digit1..4`** *(v1.6 Fix — bleibt Flanke!)* | `KeyF+Digit1..4` | `EGO`, `DRONE` |
-| **`CMD_FORMATIONS`** *(Kreis/Linie/Keil/Halbrund, Toggle / `H+0` auflösen)* | **`KeyH+Digit1..4`** *(`[PLANNED P5]`, `G6`, konfliktfrei zu Flanke!)* | — | `EGO`, `DRONE` |
+| **`CMD_FORMATIONS`** *(Kreis/Linie/Keil/Halbrund, Toggle / `H+0` auflösen — Profi-Shortcut neben Kontext-Radial)* | **`KeyH+Digit1..4`** *(`[PLANNED P5b]`, `G6`, konfliktfrei zu Flanke!)* | — | `EGO`, `DRONE` |
 | `CMD_RETREAT` | `KeyG` | `KeyG` | `EGO`, `DRONE` |
 | `TACTICAL_VISOR` / `GO_CODE_A..C` | `Tab` / `Digit1..3` | gleich | `GLOBAL` / `TAB_VISOR, DRONE` |
 | `REBOOT_SLOT_1..6` / `WEAPON_SLOT_1..3` | `Digit1..6` / `Digit1..3` | gleich | `REBOOT` / `EGO` |
 | `QUICK_CHAT` / `TOP_DOWN_SNIPPET` / `DRONE_CAMERA` | `KeyV` / `KeyT` / `KeyK` | gleich | `GLOBAL` / `EGO` / `GLOBAL` |
-| `SMART_PING` / `VOICE_PTT` / `TACTICAL_CEASEFIRE` / `MUTE_AUDIO` | `MouseMiddle`/`KeyY` / `KeyC` / `KeyP` / `KeyN` | gleich | `GLOBAL` |
+| **`SMART_PING` / `COMMANDER_FOCUS`** | **`MouseMiddle kurz (<=0.25s)` / `KeyY kurz (<=0.25s)`** *(`[PLANNED P5b]`: auf Feind = automatische Commander-Fokus-Markierung; `KeyQ` bleibt konfliktfrei `CMD_WAIT`!)* | gleich | `GLOBAL` |
+| **`TACTICAL_RADIAL`** *(`[PLANNED P5b]`, `Kritik #11`)* | **`MouseMiddle halten (>0.25s)` / `KeyY halten (>0.25s)`** *(Primärweg für Formationen, Flanken & Direktbefehle, `src/ui/tacticalRadial.js`)* | gleich | `EGO`, `DRONE` |
+| `WEAPON_WHEEL` | **`KeyB`** (+ Mausrad / `Digit1..3`; *frühere Doppelbelegung `MouseMiddle -> Waffenrad` & `KeyQ -> Commander-Fokus` = `[SUPERSEDED by P5b]`*) | — | `EGO`, `DRONE` |
+| `VOICE_PTT` / `TACTICAL_CEASEFIRE` / `MUTE_AUDIO` | `KeyC` / `KeyP` / `KeyN` | gleich | `GLOBAL` |
 | `CONTEXT_HELP` / `FIELD_MANUAL` / `DEV_MODE` / `PAUSE_MENU` | `F1` / `Shift+F1` / `F2` / `Escape` | gleich | `GLOBAL` |
-| Testmodus-Shortcuts (`main.js`/`playerController.js`) | `F4` Env-Edit · `F5` Alle Waffen · `Ctrl+E` Test-Panel · `B`/Mittelklick Waffenrad | — | `test_mode` |
-| **`FREE_LOOK`** *(`[PLANNED P5]`, `G4`)* | **`AltLeft`** (trennt `cameraYaw`/`bodyYaw`; Befehle nutzen `bodyYaw`) | — | `EGO` |
+| Testmodus-Shortcuts (`main.js`/`playerController.js`) | `F4` Env-Edit · `F5` Alle Waffen · `Ctrl+E` Test-Panel · `B` Waffenrad *(ehem. `Mittelklick` `[SUPERSEDED by P5b]`)* | — | `test_mode` |
+| **`FREE_LOOK`** *(`[PLANNED P5b]`, `G4`)* | **`AltLeft`** (trennt `cameraYaw`/`bodyYaw`; Befehle nutzen `bodyYaw`) | — | `EGO` |
 
 - `QUICK_CHAT_CATALOG` (12, `V`-Taste + Karten-Ping): `[1] Angriff auf mein Ziel!` | `[2] Sammelpunkt bei GO_A!` | `[3] Flanke decken / Rückzug!` | `[4] Halte Position / Verteidigen!` | `[5] Brauche Luftpost / Munition hier!` | `[6] Reparatur / Techniker benötigt!` | `[7] Bitte Bereich mit Flare ausleuchten!` | `[8] Ziel markiert — Artillerie-Feuer!` | `[9] Tunnelbohrer-Alarm (Untergrund)!` | `[10] Panzer / Ace-Veteran gesichtet!` | `[11] Verstanden / Bin unterwegs!` | `[12] Bitte Waffenstillstand (Kurze Pause)!`
 - **`VOICE_PACKS_PRESETS`** (vollständige Stil-Beschreibungen):

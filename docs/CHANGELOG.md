@@ -2,6 +2,27 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-plan3 — Spec-Konsolidierung: P5a/P5b/P5c-Split, Chip-Executoren, Comic-Explosionen/Zerfall, Ego-Tod-Hex-Iris, Radial/MMB-Entwirrung & Doku-Archiv] — 2026-12-26 *(docs/ only)*
+### Added
+- **Phase-5-Split & neue Traceability-IDs (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`)**: `P5A-CHIP-EXEC`, `P5B-RADIAL-MMB`, `P5C-COMIC-VFX`, `FEEL2-EGO-DEATH`, `HYGIENE-MODULAR`.
+- **Fehlende Chip-Laufzeit-Executoren (`00` §4/§5, `04` §2)**: Fokus-Modul **`src/gameplay/botChipExecutors.js`** in vorgezogenem **`P5a`** (`main.js` übergibt `sapperSystem` & `wreckSystem` neben `itemsSystem` an `botManager.update()`).
+- **Comic-Mehrphasen-Explosionen & Zerfall (`01A` §7.5, `02` §11, `07` §12, `P5c`)**: Fokus-Modul **`src/world/explosionEffects.js`** (gezackter 3D-Comic-Stern + schwarze `BackSide`-Outline im `InstancedMesh`, `1–2` DC, `<=0.10s`-Peak, 2-Ebenen-Rauchpilz in `solidPool.smoke`, 5 Bot-Profile), Headshot-Kopf-Explosion (`headPivot.visible = false` + Respawn-Reset), Overkill-Zerfall (`MAX_DISMEMBER_BOTS = 6`, `0.7–1.2s`, Fallback `solidPool.debris`), 2-Stufen-Panzertod (Normal = Stichflamme `0.45s`; Anti-Tank = Blitz + `0.15s` fliegender `siege_tank`-Turm `2–3m`).
+- **Ego-Tod-Hex-Iris (`03` §3, `05A` §10, `08` §10, `v1.9-feel2`)**: Synchroner Kamera-Sturz nach Gewichtsklasse (`lastHitDir` ab `P5c`) + statisches SVG **`#tw-death-visor`** (Glasriss/Ölspritzer, `<=0.08s`-Impuls, kein Stroboskop) + Hex-Waben-Iris (`--hex-open: 1 -> 0`) + roter `SIGNAL LOST`-Punkt → Bezier-Uplink (`0.45–0.65s`). **Guardrail:** `possession.onBotDeath().duration === 0.8` (`tests/possessionController.test.js:97–98`) bleibt unverändert.
+- **Zero-Loss-Archive (`HYGIENE-MODULAR`)**: `docs/ROADMAP_ARCHIVE.md` (`Phase 0` bis `v1.9-p2b`) und `docs/CHANGELOG_ARCHIVE.md` (`v1.8-stage3` bis `v1.4-final`) + ZIP-Hygiene-Regel im `ROADMAP_PROGRESS.md` (nur aktuellstes ZIP-Paar im Repo-Root ab `P5a`).
+- **Geplante Fokus-Module & zentrale `CHASSIS_STATS`-Flags (`00` §5, `01A` §7.5)**: `botChipExecutors.js` (`P5a`), `weatherParticles.js` (`v1.9-gfx1`), `unitAnimations.js` (`v1.9-feel2`/`P5c`), `explosionEffects.js` (`P5c`), `tacticalRadial.js` (`P5b`); zentrale `CHASSIS_STATS`-Metadaten ab `v1.9-feel1`.
+
+### Changed
+- **Aktive Phasen-Reihenfolge (`ROADMAP_PROGRESS.md`, `BUILD_STATUS.md`, `00` §14)**: `P5a` (**`NEXT`**, vorgezogen direkt nach `v1.9-p2b` / `5350570`) → `v1.9-ui` → `v1.9-audio` → `v1.9-gfx1` → `v1.9-feel1` → `v1.9-feel2` → `v1.9-p3` → `P5b` → `P5c` → `v1.9-gfx2` → `Phase 7` → `[DEFERRED]` `Phase 6` & `Phase 8`.
+- **`HITZONE_CONFIG` & KI-Zielhöhe (`01A` §7.1, `03` §2, `04` §7, `P5c`)**: Relative Trefferhöhe `relY = (hitPoint.y - baseY) / hitHeight` (`CHASSIS_STATS.hitHeight` statt `1.75m`) + 2D-Dot-Product (`back 1.25x`), kein Multi-Collider-Mesh; `arms 0.6x` = `[SUPERSEDED by P5c]` (mit `torso` zusammengelegt); Fahrzeuge/Drohnen ohne Humanoid-Headshot-Stun; Sniper-Headshot-KI (`ghost` `relY≈0.86` stationär/markiert, `0.65` + Jitter bei `speed > 2.5 m/s`).
+- **`HIT_IMPACT_CONFIG` (`01A` §7.4, `P5c`)**: Wiederverwendet `CROWD_SEPARATION_CONFIG.massByChassis` aus `v1.9-p2b`.
+- **Startprompt in `ROADMAP_PROGRESS.md`**: Auf `P5a` (`main @ 5350570` + `v1.9-plan3`) umgestellt.
+
+### Fixed
+- **Konfliktlösung `MMB`/`Y`/`Q`/`B` (`01C` §5, `03` §1.3/§4, `05A` §2, `08` §10, `P5b`)**: `MouseMiddle` war zuvor dreifach belegt und `KeyQ` kollidierte mit `CMD_WAIT` — gelöst: `MMB`/`KeyY` kurz (`<=0.25s`) = Smart-Ping + automatische Commander-Fokus-Markierung, `MMB`/`KeyY` halten (`>0.25s`) = **Taktik-Kontext-Radial-Menü** (`src/ui/tacticalRadial.js`), `KeyB` = Waffenrad, `KeyQ` = `CMD_WAIT` (`H+1..4`/`F+1..4` bleiben Profi-Shortcuts).
+- **Widerspruchsfreier Ego-Tod vs. Unit-Test**: `tests/possessionController.test.js:97–98` (`duration === 0.8`) ausdrücklich gegen visuelle Verlängerung abgesichert (`deathVisorTimer`).
+
+---
+
 ## [v1.9-p2b — PRE-P5-Welle Paket 2B: Home-Zones, KI, Kampf-Logik, Ketten-Separation & Abstandshaltung (`#8`, `#9/#15`, `#5`, `#7`, `#19`, `#28`, `#29`)] — 2026-12-26 *(lokal)*
 ### Added
 - **Neue SOT-Configs in `src/config/unitsConfig.js` (§13, re-exportiert über `balanceConfig.js`)**: `HOME_ZONE_CONFIG`, `AI_AUTOFIRE_CONFIG`, `CROWD_SEPARATION_CONFIG`, `ENGAGEMENT_RANGE_CONFIG` (+ erweitert: `AEGIS_SHIELD_CONFIG` & `CHASSIS_STATS.aegis` mit `150` Schild-HP, `10.0s` Feld-/ `2.0s` Home-Verzögerung, `2.5x` Home-Rate, `empDamageMult: 3.0`).
@@ -145,203 +166,6 @@ Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
 ---
 
-## [v1.8-stage3 — Stufe 3: P0/P1-Fixes, DEBT-POSS-Entflechtung & Zero-Loss-Spec-Sync] — 2026-12-25
-### Added
-- **`CORE_EVENTS.COMBAT_MISS` (`'combat:miss'`) & `CORE_EVENTS.PLAYER_HIT` (`'player:hit'`)** in `src/core/eventBus.js`.
-- **`spawnWaveBots()`** in `src/gameplay/spawnUtils.js` (deterministisches Wave-Spawning inkl. `hpScale = 1 + (wave-1)*0.12` für `endless_survival` und Duplikat-Guard für `horde_bastion` W1).
-- **`resolveWeaponEffectiveRanges()`** in `src/gameplay/chipEvaluatorCore.js` und exportiertes **`resolveMortarDeploy()`** in `src/gameplay/weapons.js`.
-- **`tests/stage3AuditFixes.test.js`** als 26. Test-Suite (10 Regressions-Tests für `A1`–`C10`).
-
-### Changed
-- **`DEBT-POSS` final entflochten**: `updateAutonomousBots()`, `stepAutonomousMove()` und Kollisions-/Turn-Helfer aus `src/gameplay/possession.js` (1534 -> 690 Zeilen) entfernt und vollständig in `src/gameplay/botManager.js` (alleiniger KI-/Locomotion-Owner; exportiert `VEHICLE_TURN_BEFORE_MOVE`, `TURN_FULL_SPEED_RAD = 22°`, `TURN_CREEP_MAX_RAD = 45°`, `TURN_CREEP_SPEED_SCALE = 0.35`, `getEffectiveRadius`, `setAiEnabled`) überführt. `possession.js` exportiert nun `hasPrio5Emergency` und `getActiveBotIds`.
-- **Zero-Loss-Spec-Sync** in `docs/specs/` (`00`, `01B`, `01C` §6.4 16 `AUDIO_KEY_ALIASES`, `02` §9 Winter-Eis-Overlay, `03` `SCOPED_WEAPON_CONFIG` / Bug #4 `22°/45°` mit `18° [SUPERSEDED]` / `HEAVY_MORTAR` `rangeMultiplier=1.9` / B2/B5 / Bug #13 / `DEBT-POSS`, `04` ehrlicher Action-Status & `smoothGridPath()`, `05A` Galerie/HUD-IDs/Minimap `#182838`/`WORKSHOP_BOOTCAMP_REQUIREMENTS`, `06` `MODE_WAVE_SPAWN`, `BACKLOG_TRACEABILITY.md` `STAGE-3-AUDIT`) sowie `BUILD_STATUS.md`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`.
-- **Hygiene & Tests**: `chipEditor.js` `ensureBotDefaults()` entfernt `sensors: []` und klont `condParams`; `modeManager.js` bereinigt doppeltes `'ghost'` in `SNIPER_FOG_RECON` & `test_mode`; Header-Kommentare in `playerController.js`, `audioEngine.js` & `uiAudioConfig.js` auf `129 Keys` aktualisiert; `tests/phase4VisualFeedback.test.js` (`checkLineOfSight`) & `tests/muzzleOrigins.test.js` (`createBotManager`) angepasst.
-
-### Fixed
-- **A1 `MODE_WAVE_SPAWN`-Listener** in `src/main.js` implementiert (`horde_bastion` W2–W5 & `endless_survival` W2+/PUSH).
-- **A2 B2/B5 Spieler-Trefferfeedback & Combat-Events**: `notifyIfActivePlayerDamaged()` in `src/main.js` verdrahtet KI-, Mörser-, Item- und Drohnen-Absturz-Treffer auf `playerController.notifyDamaged()` (`player:hit` + `<=0.10s` Flash + Shake + Richtung + `player_hit`); `weapons.js` emittiert `combat:miss` bei Ray- & Mörser-Fehlschüssen.
-- **A3 Bug-#13-Regression**: `abortHomeRecharge` (`lastHitAt ?? lastHitTime` / Feind `<=18m` LOS) bricht ausschließlich passives `bot.isRechargingAtHome` ab und blockiert weder manuelles `RETREAT` noch Prio-5-Notfallrückzug.
-- **A4 `heavy_mortar_walker` Deploy-Reichweite**: `resolveMortarDeploy()` nutzt `deploy.rangeMultiplier = 1.9` (`50->95m`, generisch `40->76m`) statt nichtexistentem `deploy?.rangeBonus`.
-- **A5 `juggernaut` Chips & `A_OVERLOAD`**: widerspruchsfreier Stack (P5 `A_OVERLOAD <15%/6m`, P4 `A_RETREAT <30%`, P3 `A_GROUND_SLAM`, P2 `A_FIRE`, P1 `A_MOVE`) + echte `1.5s`-Laufzeit-Ausführung (`overload_alarm`, `120 DMG`, `6m`, bricht `BREACH_WALL`/`LOW_WALL`/`GATE`, `sentToRepairBay = true`, `hp = 0`).
-- **B6 `unitGalleryModal.js`**: `CARGO_DRONE` HP aus `CARGO_DRONE_CONFIG.hp` (`60`), alle `18` `soundKeys` gegen `AUDIO_REGISTRY` validiert, veraltete Chassis-/Waffen-IDs & Thumbnail-Offset (`spotter_drone`/`interceptor_drone`) bereinigt.
-- **B7 `playerController.js`**: Live-Fadenkreuz nutzt `weapons.checkLineOfSight` (mit `{ grid: arena?.grid }`) und `hasSimpleVoxelLos` prüft `blocksLos` statt `blocksLOS`.
-- **B8 `crashingDrones`**: in `bootstrap()`-Scope gehoben, in `loadArenaById`/`abortBattle`/`clearTeamBots` geleert, `'CARGO_DRONE'` ergänzt und Wrack-Erzeugung an den Bodenaufprall `(cd.x, cd.z)` verlagert.
-- **`botManager.js` `activeBus`-Fix**: `init()` überschreibt einen per Konstruktor injizierten Event-Bus nicht mehr durch `defaultEventBus`; `scanTickIdx`-Parität für gestaffelte Zielscans bewahrt.
-
 ---
 
-## [v1.8-spec-consolidation — Zero-Loss Spec Consolidation & b4391ac Sync] — 2026-12-25
-*Nur `docs/` geändert + Backup-ZIP `TACTICAL_WARFARE_SPECS_v1.8-zero-loss.zip` — KEIN `src/`-/`tests/`-Edit, KEIN Build.*
-### Added
-- **`ZERO_LOSS_SPEC_GOVERNANCE`** in `docs/specs/SPEC_INDEX.md` §2.1, `00_SPEC_CORE_ARCHITECTURE.md` §15 und `docs/ROADMAP_PROGRESS.md` (Zero Semantic Deletion, Split statt Kürzen, explizite `[NON-GOAL]`/`[SUPERSEDED]`-Disposition, automatisches Zero-Loss-Audit, ehrliche `[OPEN DEBT]`-Tags).
-- **`docs/specs/BACKLOG_TRACEABILITY.md`**: Vollständige 1:1-Rückverfolgungsmatrix für `DELTA_SPEC_v1.5.md`, `Neue_Ideen_Brainstorming.txt` (`A1–I5` + `R1–R16`), `Bot_Upgrade_Brainstorming_.txt` (`J1–J8` inkl. 10 `J7`-Risiken + `K1–K8`), `Kritik_Schwachstellen.txt` (`#1–#20`), User-Bugs (`#1–#16`) & Code-Schulden.
-- **`05A_SPEC_UI_HUD_WORKSHOP_CODEX.md`** & **`05B_SPEC_EDITORS_REPLAY_DEVMODE.md`** (verlustfreier Split der bisherigen `05_SPEC_UI_EDITORS_REPLAY.md`).
-
-### Changed
-- **Zero-Loss-Wiederherstellung aller Phase-0-Kürzungen** aus den hochgeladenen Pre-Phase-0-Specs (`00–08`) und `d18567e:08_SPEC`:
-  - `00`: komplettes **31-Key**-IndexedDB-JSON-Schema (`schemaVersion` + `30` Daten-Blöcke), alle 35+ `eventBus`-Events (+ `combat:miss`/`player:hit`), vollständiges 18-Feld-`CommandFrame`-JSON, Save-Migration, Backup-Vault-Details, `dirty`-Flag-Regel (`Kritik #7`), `P0`-Erfolgskriterium.
-  - `01A`: vollständige `J1` 10-Attribut-Tabelle + P7-Hart-Caps + `J7` (10 Guardrails), `K7` Config-Namen, `EPILEPSY_SAFETY_CONFIG`/`MUZZLE_FLASH_CONFIG`/`COMBAT_FEEDBACK_CONFIG`, `spotter_drone` + `POINT_DEFENSE_LASER` (`b4391ac`), `200×200`-Cap.
-  - `01B`: exakter Live-Sync aller 17 `DEFAULT_CHIP_CONFIGS` (`b4391ac`), `rangeOverride:true` (`G1`), `F1` (`A_DUCK`/`C_DUCKING`, `62 -> 64` `[DEFERRED P6]`).
-  - `01C`: alle 12 Trophäen-Freischaltbedingungen, `AIR_EVENTS`/`GROUND_EVENTS`-Details, `EDITOR_PREFABS_CATALOG`-Tiles, `VOICE_PACKS_PRESETS`-Stile, alle **`129` offiziellen `AUDIO_REGISTRY`-Keys** (`114+6+9`), konfliktfreie Keybinds (`KeyF+1..4` Flanke / **`KeyH+1..4`** Formationen `[PLANNED P5]` / `AltLeft` Free-Look).
-  - `02`: `TILE.WATER`, alle Missions-Ziele (`VIP_CELL`..`ENERGY_NODES`), `NEUTRAL_SPAWN`, 3 `NEUTRAL_HARDPOINTS`, kuratierte Maps, `C5`, `F5/F6`, `D1–D4`, Nacht-/Wind-/Kamera-Details.
-  - `03`: Anti-Stealth-Drohnen-Regel, alle 10 `TAB`-Aktionen, `LOW_PROFILE`, `FIRING_RANGE`-Spawns/Schalter, `A5` (3 Granat-Typen), `A8` (Einschlag-Blitz `<=0.10s`), `K2/K3/K8`, `Kritik #10` Anti-Autobattler.
-  - `04`: vollständige 62-Chip-Semantik, `aiWorker`-Message-Schema, Archetyp-Tile-Nutzung, `TETHER`/`TRIGGER`/`FALLBACK`-Semantik, P0/P1/P3-Gegner-/Konter-KI, `AI_TAKEOVER_FALLBACK`, `G9`.
-  - `06`: vollständige `M1–M10` Bootcamp-Blöcke, 7 Missions-Abläufe + `H1–H6`, `HORDE_BASTION` `W1–W5`, WebRTC-Format-Balancing (`1v1/2v1/2v2/2v2v2`), `POST_MATCH_ALL_CHAT`, `K6`/`K2`, MVP/Coach/Dispatch, Chronicle-Filter, Roster-Sortierungen, 4-Achsen-Radar-Formeln, 6 Ranglisten.
-  - `07`: Bauteil-Mapping, `OPTION_A_V1_5_REFERENCE` (archiviertes `INDUSTRIAL` `#8C96A6`, dunklere Struktur-Hexes & wärmere Licht-Presets), `PIVOT_TREE`, 18-Einheiten-Tabelle inkl. Team-Zonen/`.glb`, Prop-Maße, `TRIANGLE_BUDGET`, `EXTENSION CHECKLIST`.
-  - `08`: `COLORBLIND_CSS_OVERRIDES`, komplette **62-Symbol-Vektormotiv-Tabelle** (`d18567e`), `CHIP_ERROR_BADGES`-Trigger-Tabelle, `9x2`-Galerie (`18` Modelle ohne Podest/Scroll), Phase-4 Typografie, `hasBlockingModalOpen()`, Frame-Step `-1f/+1f`.
-- **`ROADMAP_PROGRESS.md` & `BUILD_STATUS.md`**: Commit-Hashes, Phase-5-Startprompt, `25` Test-Dateien, `129` Audio-Keys, ehrlicher `[OPEN DEBT]`-Vermerk für **`possession.js:879 updateAutonomousBots()`**.
-
-### Removed
-- `docs/specs/05_SPEC_UI_EDITORS_REPLAY.md` (verlustfrei ersetzt durch `05A` + `05B`).
-
----
-
-## [v1.7-phase4 — Konsolidiert (Phase 0–4) + Juggernaut/Radar-KI-Fix] — 2026-12-25
-### Added
-- **#5 Artikulierte Mehr-Gelenk-2-Bone-IK**: `heavy_mortar_walker` (4 Beine, 4-Takt-Gang) & `leech` (6 Beine, Tripod-Gang) mit `hipYawPivot`, `thighLen`, `kneePivot` & `shinLen` über `solve2BoneIK` (`mortar` bleibt **2-beinig**).
-- **A7 Hohles Panzerrohr (`BackSide`)**: `addHollowBarrelBore` für `siege_tank` (2x), `light_apc` (1x), `heavy_mortar_walker` (1x).
-- **A6 & Epilepsie-Schutz**: `EPILEPSY_SAFETY_CONFIG`, `MUZZLE_FLASH_CONFIG` (`default 0.06s`, `max 0.08s`, `cap 0.10s`) und `COMBAT_FEEDBACK_CONFIG` in `src/config/uiAudioConfig.js` (via `balanceConfig.js` re-exportiert).
-- **#16 Live-Ziel-Fadenkreuz & `B1–B5` Kampf-Feedback**: Vertikale Zylinder-Hitbox + LOS in `playerController.js`, `.is-target-in-range` (rot `<=1Hz`), `.is-target-out-of-range` (gelb/orange + `#tw-crosshair-range`), Hit-Marker-Farben (`hit`/`out_of_range`/`shield`/`crit`/`miss`), Richtungs-Indikator (`#tw-damage-dir`), Low-HP (`<30%`), Low-Ammo (`<25%`).
-- **9 neue Audio-Keys (`120 -> 129`)**: `menu_main`, `menu_workshop`, `menu_chip_editor`, `menu_gallery`, `menu_codex`, `menu_settings`, `weapon_reload_start`, `weapon_reload_done`, `weapon_ready`.
-- `tests/phase4VisualFeedback.test.js` (4/4 PASS).
-
-### Changed
-- **Live-Galerie (`unitGalleryModal.js`)**: Kompaktes 2-Reihen-Grid (`repeat(9, minmax(0, 1fr))`) ohne Scrollen, ohne Podest, Drohnen sauber zentriert ohne Lichtkegel.
-- **Typografie (`theme.css`)**: Fette, technisch/futuristische Großbuchstaben-Labels (`font-weight: 700`, `letter-spacing: 0.06em`, `text-transform: uppercase`).
-- **Mörser-Granaten (`worldRenderer.js`)**: Drehende 3D-Granaten entlang des Geschwindigkeitsvektors mit kompakter Rauchspur; Warnring-Puls auf `<= 1 Hz` gedeckelt.
-- **Epilepsie-Caps**: Hit-Flash `<= 0.10s`, Deckenlampen `<= 1 Hz` (`4.0 rad/s`), `mine_dog`-LEDs `<= 1 Hz`.
-
-### Fixed
-- **Juggernaut- & Radar-Bot-KI (`chipsConfig.js`)**: `juggernaut` zieht sich nicht mehr ab `40% HP` in die Home-Zone zurück (neu: `18%`), und Prio 3 `A_FIRE` nutzt `S_THREAT` statt `S_COVER`. `awacs_rover` (Radar-Bot) flieht nicht mehr bei jedem Gegner in `12m` und markiert Gegner jetzt aktiv per `F_MARK` (`S_RADAR`, ohne invertiertes `C_NO_ENEMY`). `aegis` `A_FIRE` ebenfalls von `S_COVER` auf `S_THREAT` korrigiert.
-- **Konsolidierung Phase 1–3**: `TACTICAL_WARFARE_v1.7-phase3.zip` vollständig wiederhergestellt und auf `origin/main` konsolidiert (`81735d7` + Phase 4).
-
----
-
-## [1.7.0-p3 — Phase 3: Bewegung, Kollision, Drohnen-Absturz & KI-Fix-Welle B] — 2026-12-25
-### Fixed
-- **#4 Fahrzeuge drehen erst vor Fahrt**: `siege_tank`, `light_apc`, `awacs_rover`, `heavy_mortar_walker` drehen in `src/gameplay/possession.js` zuerst auf `moveYaw` und fahren erst ab `|Δyaw| <= 18°` vorwärts.
-- **#7 Stau-Erkennung nach Separation**: `netProgress` wird jetzt **nach** der Bot-Separation gemessen (`< 0.15m / 0.5s`) und erzwingt Flanken-Umweg + frische BFS-Route.
-- **#8 Drohnen-Absturz + Boden-AoE**: Abgeschossene fliegende Drohnen (`spotter_drone`, `interceptor_drone`, `cargo_drone`) stürzen in `src/main.js` mit `gravity = 14` & Rauchspur ab und detonieren am Boden (`2.5m` Kern `55 DMG`, `5.5m` Streifschaden `18 DMG`).
-- **#10 Reale Delta-Animation**: `unitBuilders.js` bevorzugt `unitState.actualSpeed` und animiert Beine, Räder & Ketten nur noch bei echter Bewegung (`> 0.08 m/s`) bzw. Drehung.
-- **#11 Echter Kollisionsradius & 8-Punkt-Check**: Alle `0.26m`-Clamps in `possession.js` durch `getBotCollisionRadius(bot)` (echter `CHASSIS_STATS`-Radius) + 8-Punkt-Kreis-Check + sanfte Ecken-Entkeilung ersetzt.
-- **#12 Mörser-Distanzband**: `mortar` und `heavy_mortar_walker` halten in `possession.js` aktiv `[minRange + 2.0m, maxRange - 3.0m]` (Rückzug/Seitenschritt bei `< minBand`).
-- **#13 Home-Aufladen bricht bei Beschuss ab**: Beschuss (`<= 3.0s`) oder Feind in `<= 18m` LOS bricht `isRechargingAtHome` sofort ab und wechselt in den Kampf.
-- **Zusatz — Standard-Chips im Chip-Editor**: `src/ui/chipEditor.js` füllt leere `chipStack`s in `ensureBotDefaults()` automatisch aus `getDefaultChipStack(bot.chassisId)`.
-- **Zusatz — Panzer & Mörser meiden Häuser/Innenräume**: `aiWorker.js` (`directBFS`) & `botManager.js` (`indoorMask` aus `arena.ceilingMask`) routen `siege_tank`, `light_apc`, `heavy_mortar_walker` & `mortar` bevorzugt außen um überdachte Innenräume herum (mit Fallback falls Ziel selbst drinnen liegt).
-
-### Changed
-- `docs/ROADMAP_PROGRESS.md`, `docs/BUILD_STATUS.md`, `docs/specs/03_SPEC_GAMEPLAY_POSSESSION.md`, `docs/specs/04_SPEC_CHIPS_AI_WORKER.md`: Phase 3 auf `DONE`, **Phase 4** auf `NEXT` gesetzt.
-
----
-
-## [1.7.0-p2 — Phase 2: Bugfix-Welle A + Audio/Arena/Drohnen/Survival-Fixes] — 2026-12-25
-### Fixed
-- **#1 Hex Testmodus Default**: `modeManager.js` nutzt jetzt `'hex_fortress'` und `ui.js` `'hex'` als Standard-Layout.
-- **#2 Sechseck-Radar & zentrierter Viewport**: `src/ui/minimap.js` clippt & rahmt Hex-Arenen sechseckig und zentriert ab `>70m` Arena-Größe automatisch auf den aktiven Bot bzw. die Drohne (`RADAR_VIEW_DIAMETER_M = 70`).
-- **#3 Pause-Klick Jump**: `src/main.js` erlaubt im Testmodus-Pausemodus (`isDroneMode()` + Pause) per LMB auf einen anvisierten eigenen `inspectedBot` das sofortige Entpausieren, Verlassen der Drohne und Einspringen (`switchTo(..., { instant: true })`).
-- **#6 Boden-Decals waagerecht**: Die beiden fehlerhaften 3-Argument-`spawnDecal(...)`-Aufrufe in `src/world/worldRenderer.js` wurden auf 1 Objekt korrigiert; `clampWallDecal()` und `resolveTileHit()` (`src/gameplay/weapons.js`) richten Boden-Decals plan auf `y=0.018` (`nx=0, ny=1, nz=0`) aus.
-- **#9 Rauch-Decay**: `wreckSmokeEmitters.remainingSec` ist jetzt an `Math.max(2.0, sinkAfterSec - 2.0)` gekoppelt; Thermal-Vent-Rauch ist zeitlich/mengenmäßig gedeckelt.
-- **#14 Explosions- & Rauch-Skalierung**: `spawnBotExplosion()` skaliert Feuerball, Trümmer & Rauch stufenlos über `sizeFactor = Math.pow(radius / 0.55, 1.35)`.
-- **#15 `TILE.WALL`-Decal vs. `CORE_WALL`-Ricochet**: Normale/Außenwände (`TILE.WALL`, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke) erhalten Einschusslöcher ohne Standard-Abpraller; nur `TILE.CORE_WALL` / `reflectsBallistic: true` (`src/world/arenaRegistry.js`) prallt 1× mit `skipDecal: true` ab. `LASER` behält 3× Ricochet.
-- **Einzelmelodie / Siegesmelodie**: `stopFlowMusicVoices()` in `src/audio/audioEngine.js` beendet `victory`/`defeat_death`/`level_start` beim Wechsel des Musik-Kontexts (Rückkehr ins Menü).
-- **F11 Vollbild-Audio-Recovery**: `audioEngine.js` reagiert auf `resize`, `fullscreenchange` und `visibilitychange`, um den AudioContext fortzusetzen und Musik-Loops neu zu synchronisieren.
-- **Arena-Größen-Cap `200×200`**: `300×300`/`400×400` Optionen entfernt (`src/ui/ui.js`) und `modeManager.js` hart auf `50..200` begrenzt.
-- **Testarena Re-Entry**: `loadArena()` stellt Sichtbarkeit aller Szenen-Roots sicher (`chunkRoot`, `botsRoot`, `propsRoot`, `poolsRoot`); `startModeSession()` setzt `hangarOrbit=false`, `topDown=false`, `setHangarMode(false)`.
-- **Drohnen-Flughöhe**: `interceptor_drone` & `flightAltitude > 0` in `isDroneBot()` (`playerController.js`) sowie in den `isDrone`-Checks (`possession.js`) ergänzt.
-- **Endloswelle (`endless_survival`)**: `modeManager.js` startet nach Wave-Clear einen `4.0s`-Timer und feuert `MODE_WAVE_SPAWN`; `main.js` spawnt die nächste, stärkere Welle (mit HP-Skalierung) aus dem Home-Bereich.
-
-### Changed
-- `tests/testModeAndArenaPanel.test.js` an den `200×200`-Cap und `hex_fortress`-Default angepasst (`99/99 PASS`).
-- `docs/ROADMAP_PROGRESS.md`, `docs/BUILD_STATUS.md`, `docs/specs/02_SPEC_ARENA_WORLD_RENDERER.md`, `docs/specs/05_SPEC_UI_EDITORS_REPLAY.md`: Phase 2 auf `DONE`, Phase 3 auf `NEXT`, sowie alle abgestimmten User-Zusatzpunkte in P3/P4/P5/P7 hinterlegt.
-
----
-
-## [1.7.0-p1 — Phase 1: Determinismus, Config-Split, Audio-120 & Worker-Parität] — 2026-12-25
-Commit: `7e17dc4`
-### Added
-- `src/core/rng.js`: Deterministischer PRNG (`mulberry32` + `sfc32`, `createRng`, `simRng`, `simRandom`, `resetSimRng`, `fork`, `shuffle`, Module Interface Contract).
-- `src/core/fixedStep.js`: Fester 60-Hz-Simulations-Akkumulator (`FIXED_DT = 1/60`, `MAX_SUB_STEPS = 4`).
-- 5 fokussierte Config-Sub-Module in `src/config/`: `unitsConfig.js`, `chipsConfig.js`, `worldEnvConfig.js`, `metaProgressionConfig.js`, `uiAudioConfig.js` (zyklenfrei).
-- `src/gameplay/chipEvaluatorCore.js`: Schlankes, geteiltes KI-Evaluations-Modul (imports nur `chipsConfig.js`, `unitsConfig.js`, `weaponsRegistry.js`) für 100 % Parität zwischen Sync- und Worker-Pfad.
-- `tests/phase1DeterminismAndParity.test.js`: Neue Suite für PRNG-Determinismus, `Math.random`-Freiheit in `src/gameplay/`, `FIXED_DT`-Akkumulator, 5er-Config-Split, Audio-`120`, `testerMode`/Bootcamp-Gate, volle Sync/Worker-Parität (32 Bots inkl. Mortar-Lead, Overclock, `holdFire`, Flank/Retreat, Nacht/Nebel-Flare) und `mapRevision`-Invalidierung.
-- `PERF_CONFIG.fixedDtSec = 1/60` & `PERF_CONFIG.maxSubSteps = 4`.
-- `getWorkshopPurchaseGate()`, `isTesterModeEnabled()` & `WORKSHOP_BOOTCAMP_REQUIREMENTS` in `src/ui/workshopView.js`.
-- `notifyTileChanged()`, `getMapRevision()`, `getStaleBatchesDiscarded()` in `botManager.js` sowie `createWorkerState()` & `processWorkerMessage()` in `aiWorker.js`.
-
-### Changed
-- `src/config/balanceConfig.js`: Auf 100 % abwärtskompatiblen 24-LOC-Barrel-Re-Export umgestellt (verifizierte 100 %-Export-Parität).
-- `STARTER_UNLOCKED_UNITS`: Auf 5 Starter erweitert (`['scout', 'hunter', 'aegis', 'mule', 'mortar']`), synchron zu `STARTER_BOTS` & `tests/saveMigration.test.js`.
-- `AUDIO_REGISTRY` (`src/config/uiAudioConfig.js`): Alle 6 v1.5 Keys (`bot_explode`, `cmd_wait`, `cmd_follow`, `cmd_guard`, `cmd_flank`, `cmd_retreat`) offiziell aufgenommen (**120 eindeutige Keys**); `tests/configIntegrity.test.js` (`114 -> 120` + `rng`-Contract) aktualisiert.
-- Alle `Math.random()`-Aufrufe in `src/gameplay/` (`weapons.js`, `possession.js`, `items.js`, `careerManager.js`, `spawnUtils.js`, `wreckSystem.js`) sowie in `src/world/environmentSystem.js` & `src/main.js` auf `simRng` umgestellt (`simRng.reseed(session?.seed ?? 1337)` bei Arena-Load).
-- `src/main.js`: `tick()` nutzt `fixedStep.advance()` (mit Kamera-/Pause-Guard für Drohne & >60 Hz) und verdrahtet `handleTileChanged` über `weaponsSystem`, `itemsSystem`, `sapperSystem` und `environmentSystem` auf `botManager.notifyTileChanged`.
-- `TEST_STARTING_SCRAP` (`main.js`, `devMode.js`, `settingsModal.js`) und Werkstatt-Käufe (`workshopView.js`) hinter `userSettings.gameplay.testerMode` / `testerUnlockAll` bzw. Bootcamp-Fortschritt gekapselt.
-- `docs/specs/SPEC_INDEX.md`, `00`, `01A`, `01B`, `01C`, `04`, `05`, `06`, `docs/ROADMAP_PROGRESS.md`, `docs/BUILD_STATUS.md`: Alle `[PLANNED P1]`-Einträge auf `[IMPLEMENTED v1.7-P1]` / `DONE` gesetzt; **Phase 2** ist `NEXT`.
-- Build-ZIP: `TACTICAL_WARFARE_v1.7-phase1.zip` (inkl. aller 12 neuen/aktualisierten Specs) ersetzt `TACTICAL_WARFARE_v1.6-mortar-ballistics.zip`.
-
-### Fixed
-- 6 vorbestehende veraltete v1.4-Test-Assertions an den dokumentierten `v1.5`/`v1.6`-IST-Stand angeglichen (ohne Produktivcode zu ändern), sodass `npm test` wieder vollständig grün läuft (**99/99 PASS**):
-  - `tests/muzzleOrigins.test.js`: 20 Ticks statt 1 Tick für v1.6 Turret Aim-Lock (`angleDiff < 0.05`).
-  - `tests/unitBuilders.test.js`: v1.5 `CONTOUR_COLOR_HEX` (`#18222E`), Gelenkfarbe (`#334357`) & 12:00-Mittagslicht-Rig (`0x9ec9f2` / `0x5c6e84` / `0xfff8eb` / `1.75` / `#8CA6C2`).
-  - `tests/visualRadarAudioFixes.test.js`: v1.5 `ARMY_BLUE`-Rüstung (`#5B7696` / `#7492B5`), Frame/Waffen (`#334357` / `#2A3442`) & `INDUSTRIAL`-Arena-Palette.
-  - `tests/tacticalBatchFixes.test.js`: v1.5 Option A Team-Westen (`#38BDF8` / `#FB7185`), Army-Blue-Basis (`#5B7696`), Drohnen-WASD-Horizontalflug & `DRONE_MAX_Y = 50.0`.
-
-### Removed
-- `PAKET_B_AUDIO_ENTRIES`, `LOCAL_AUDIO_REGISTRY` und `LOCAL_AUDIO_KEYS` aus `src/audio/audioEngine.js`.
-- `// TODO: TEST_OVERRIDE`-Sonderwege aus `src/config/unitsConfig.js`, `src/main.js` und `src/ui/workshopView.js`.
-- Veraltetes `TACTICAL_WARFARE_v1.6-mortar-ballistics.zip`.
-
----
-
-## [Phase 0 — Spec- & Architektur-Neubau] — 2026-12-25
-### Added
-- `docs/specs/SPEC_INDEX.md`: Zentrale Routing-Matrix (max. 1–2 Specs pro Aufgabe), globale Invarianten & Status-Tag-Legende.
-- `docs/specs/01A_SPEC_UNITS_WEAPONS_COMBAT.md`, `01B_SPEC_CHIPS_AI_DATA.md`, `01C_SPEC_WORLD_META_UI_AUDIO.md`: Verlustfreier 3er-Split der bisherigen Balance-Spec inkl. aller `v1.5`/`v1.6` Felder (`WEAPONS_REGISTRY`, §12 Combat-Configs, `17` `DEFAULT_CHIP_CONFIGS`, `v1.6` Keybinds, `114+6` Audio-Keys).
-- `docs/ROADMAP_PROGRESS.md`: Lebender Phasen-Tracker (`Phase 0 DONE` -> `Phase 1 NEXT` -> `P2–P5, P7 PENDING` -> `P6, P8 DEFERRED`) inkl. Copy-Paste-Startprompts & Gemini-Modus-Empfehlung.
-- `docs/CHANGELOG.md`: Dieses Änderungsprotokoll.
-
-### Changed
-- `docs/specs/00_SPEC_CORE_ARCHITECTURE.md` sowie `02`–`08`: Auf 100 % IST-Abdeckung von `v1.6-mortar-ballistics` (`d18567e`) aktualisiert; alle beschlossenen `v1.7`-Punkte (20-Punkte-Architekturkritik + Bug-Analyse `#1`–`#16`) sauber als `[PLANNED]`, `[DEFERRED]` oder `[NON-GOAL]` getrennt.
-- `docs/BUILD_STATUS.md`: Auf `v1.6 + Phase 0` Stand aktualisiert (46 `src/`-Dateien, 22 Test-Suiten, aktive Feature-Flags & Guardrails).
-
-### Removed
-- `docs/specs/01_SPEC_BALANCE_DATA.md` (ersetzt durch `01A`, `01B`, `01C`).
-- `docs/specs/DIFF_SPEC_GRAFIK_ROBOTER_RADAR_SQUAD.md` & `docs/specs/DIFF_SPEC_TEAMFARBEN_DROHNE_MASSENSCHLACHT_FIXES.md` (vollständig in `00`–`08` konsolidiert).
-
-### Decisions Fixed in Phase 0
-- `TAB`-Visier (Solo): `[PLANNED P5]` `0.20x` Zeitlupe (statt `0.0x` Hard-Freeze).
-- Audio-Keys: `6` v1.5 Keys (`bot_explode`, `cmd_*`) werden in Phase 1 offiziell in `AUDIO_REGISTRY` (`120` Keys) aufgenommen.
-- Keybinds: `v1.6` Layout bleibt (`KeyJ`=Possession, `KeyF+Digit1..4`=Flanke, `AltLeft`=`FREE_LOOK` in P5).
-- Spinnenbeine (`#5`): Beinanzahl aller Chassis unverändert (`mortar` bleibt 2-beinig); artikulierte Gelenk-IK in P4 für `heavy_mortar_walker` (4 Beine) & `leech` (6 Beine).
-- Wand-Einschusslöcher (`#15`): `TILE.WALL`/Außenwände zeichnen in P2 wieder Einschusslöcher; nur `TILE.CORE_WALL` reflektiert Standard-Geschosse (`skipDecal:true`).
-- Aktive vs. zurückgestellte Phasen: `P1–P5` und `P7` aktiv; `P6` (Destructible Cover/Scaling) und `P8` (WebRTC/Editor/Atmosphäre) zurückgestellt (`DEFERRED`).
-- Gestrichen (`[NON-GOAL]`): `E4` (Blutung), `F8` (Decken-HP), `K1` (2-Ebenen), `J2` (12 neue Bot-Attribute).
-
----
-
-## [1.6.0 — Mortar Ballistics, Weapons Config & Visual Polish] — 2026-12-24 / 2026-12-25
-Commits: `5632cfe`, `934b5dc`, `706b7c9`, `d18567e`
-### Added
-- Turret Aim-Lock (`CHASSIS_TURN_RATES`, `0.05 rad`), animierte gegenläufige Panzerketten (`updateTankTrackCleats`), 2-Bone analytische IK (`solve2BoneIK` für Biped & `mine_dog`), zweistufige schwere Explosionen (`pendingExplosions`) & aufsteigende Rauchfahnen (`wreckSmokeEmitters`).
-- Mörser-Ballistik (`fireMortarShot`): Flugzeit-Projektil (ersetzt Sofort-Schaden vollständig), Schwerkraft `9.8`, `windDriftFactor`, Lead-Prediction (`computeLeadTargetPos`), 3D-Parabel-Linie (`mortarArcLine`) & Boden-Aufprallring.
-- `v1.6-weapons`-Config-Paket in `weaponsRegistry.js` (`maxRange`, `minRange`, `falloff`, `reloadSec`, `spinUpSec`, `burst`, `rechargeSec`, `projectile`, `dot`, `crit`, `shieldPenetration`, `deploy`, `weatherMod`, `chain`) und `balanceConfig.js` §12 (`OVERHEAT_CONFIG`, `ARMOR_CONFIG`, `HITZONE_CONFIG` [disabled], `AEGIS_SHIELD_CONFIG`, `DOME_SHIELD_CONFIG`, `TIME_ZONE_CONFIG`, `SMOKE_CONFIG`, `ACID_CONFIG`, `AIM_DELAY_BY_WEAPON`, `SUPPRESSION_CONFIG`, `PEEK_CONFIG`, `TERRAIN_MOD_CONFIG`, `WEAPON_RANGE_CONFIG`, `SOLAR_HARVESTER_CONFIG`, `OVERCHARGED_CAPACITOR_CONFIG`, `MORTAR_BALLISTICS_CONFIG`).
-### Changed
-- Alte Build-ZIPs bereinigt; nur `TACTICAL_WARFARE_v1.6-mortar-ballistics.zip` behalten.
-
----
-
-## [1.5.0 — DELTA_SPEC Pakete A–D, 3D Environment, Default Chips & Tactical Fixes] — 2026-12-24
-Commits: `165c0c5`, `7f22f38`, `21bdd0b`, `2b6dd10`, `def57a8`, `ecbe07f`, `959fe89`, `e2f47f3`, `7a4c93b`, `8efdc68`
-### Added
-- **Paket A**: 12:00-Uhr-Mittagslicht (`SKY_RIG_PRESETS.DAY`), 4 wählbare `ARENA_THEMES` (`ARMY_BLUE`, `TACTICAL_SLATE`, `DESERT_SAND`, `ARCTIC_ICE`), Armeeblau-Basis-Panzerung, 3D-Mündungsfeuer, Bot-Explosionen, Wall-Decal-Kantenclamp & Decken-Decals.
-- **Paket B**: Drohnen-Steuerung `3.0–50.0m`, Drohnen-Kampf auf Flughöhe, `1.0m` Bot-Abstand + `+1.1m` Rohr-Clearance, `140°` `FOLLOW`-Halbkreis, Fadenkreuz-Direktbefehle (`<=25m`), Mausrad-Waffenwechsel, 6 neue Audio-Keys (`bot_explode`, `cmd_*`) in `audioEngine.js`.
-- **Paket C**: Linksbündige Munitions-Box + `#FF3D00`-Balken, kontextuelles `E=Pedestal` (`<2.5m`), Waffen-Auswahl-Rad (`B`/Mittelklick), Radar-Winkel-Fix + Drohnen-Marker, duale Testmodus-Umwelt-Regler, `5` `STARTER_BOTS`, `7` `solo_std`-Gegner, temporärer `TEST_STARTING_SCRAP=9999`.
-- **Paket D**: 3-Zonen-Hauptmenü + `[SPIEL BEENDEN]` + `Arena-Duell / Team-Skirmish [VORSCHAU]`, interaktive 3D-Live-Galerie (`src/ui/unitGalleryModal.js`, 18 Einheiten), Chip-Editor Upgrades (Bot-Dropdown, klickbare Fehler, `[?]`-Zeilen-Info), Home-Feld `10%/s` Recharge & `80%` Return, Drohnen-Pause-Inspection, `F4` Env-Edit-Modus, 3D-Team-HP-Balken.
-- Volle 3D-Umwelt/Wetter/Wind/Air-&-Ground-Events + Flammenwerfer-Kegel (`ecbe07f`).
-- **Tactical Fixes & Defaults**: Sniper-Scope-Zoom, Keybinds `J`=Possession & `F+1..4`=Flanke, Cooldown-Balken, `F5` Alle-Waffen-Toggle, `abortBattle()`-Fix + gepinnter Abbrechen-Button, 5-Prio-`DEFAULT_CHIP_CONFIGS` für alle 17 Chassis, exakte Laufmündungs-Ursprünge (`computeBotMuzzleOrigin` + `tests/muzzleOrigins.test.js`).
-
----
-
-## [1.4-final — Initial Complete P0–P4 Build] — 2026-12-22 / 2026-12-23
-Commits: bis `b081585`
-### Added
-- Vollständige P0–P4 Basis: Vite + Three.js (`^0.188.0`), SOT (`17` Units, `20` Waffen, `62` Chips, `114` Audio-Keys), `CommandFrame`, IndexedDB `1.4-final`, `.twarfare.bak`, `Voxel-DDA`, `16x16` Chunks, `bunker_courtyard` (Hex, 4-Tile-Türen), `mazeGenerator` (`<=400x400`), `spawnUtils`, `aiWorker`, `sapperSystem`, `wreckSystem`, `commandPost`, `chipEditor`, `workshopView`, `settingsModal`, `fieldManualModal`, `editor`, `arenaTestPanel` (`Ctrl+E`), `devMode` (`F2`), 21+ Test-Suiten (`87/87 PASS`).
+> **Ältere Einträge (`v1.8-stage3` bis `v1.4-final`):** siehe [`docs/CHANGELOG_ARCHIVE.md`](CHANGELOG_ARCHIVE.md) (100 % Zero-Loss ausgelagert).

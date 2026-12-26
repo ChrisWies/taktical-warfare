@@ -177,8 +177,8 @@
 - **Epilepsie-Guardrail**: Bloom (`ULTRA`), Wandlampen-Flackern (`D2`) & `ION_STORM`-Blitze unterliegen strikt `<=0.10s` / `<=1 Hz`.
 - **Wetter- & Oberflächen-Details (`[PLANNED v1.9-gfx1 / v1.9-gfx2]`):** `v1.9-gfx1` backt Waben-/Technikplan-Wandtexturen in `textureAtlas.js` (`0` Extra-DC) + optionale 2D-Visier-Randtropfen (keine Tropfen auf 3D-Bot-Rüstungen); `v1.9-gfx2` (`HIGH`/`ULTRA`) ergänzt nassen PBR-Glanz & leichten Frost-Tint auf Bot-Rüstungen bei Regen/Schnee.
 
-## 12. 18-BOT SCHUSS-DYNAMIK, HUMPELN, HEILUNGS-RESET & VIEWMODELS (`[PLANNED v1.9-gfx1 / v1.9-feel1 / v1.9-feel2 / P5]`)
-- **3rd-Person-Schuss-Dynamik für alle 18 Einheiten (`[PLANNED v1.9-feel2]`, `0` Extra-Draw-Calls, reine Pivot-Transforms in `unitBuilders.js`):**
+## 12. 18-BOT SCHUSS-DYNAMIK, HUMPELN, HEILUNGS-RESET & VIEWMODELS (`[PLANNED v1.9-gfx1 / v1.9-feel1 / v1.9-feel2 / P5c]`)
+- **3rd-Person-Schuss-Dynamik für alle 18 Einheiten (`[PLANNED v1.9-feel2]`, `0` Extra-Draw-Calls, reine Pivot-Transforms im Fokus-Modul `src/world/models/unitAnimations.js`):**
 
 | Einheit | Dynamik beim Schuss / Einsatz (reine Pivot-Animation) |
 |---|---|
@@ -202,7 +202,7 @@
 | `CARGO_DRONE` | Entlastungs-Sprung (`+0.15m` hoch) beim Abwurf der Luftpost-Kiste |
 
 - **Bot-Humpeln (`<30% HP`) & sofortiger Heilungs-Reset (`>=30% HP`, `[PLANNED v1.9-gfx1]`):** Asymmetrische `walkPhase` + leichte `bodyPivot`-Seitenneigung (`roll ~0.14 rad`) bei Lauf-/Spinnen-Bots; bei Heilung über `>=30% HP` (Healing Point/Home-Zone/`A_HEAL`) weicher `0.25s`-Übergang zurück in Normalgang + **sofortiger Stopp** von Funken, Blitzen, Rauch & neuen Öltropfen.
-- **Modulare 3D-Viewmodels (`[PLANNED v1.9-feel1]`):** 5–6 Rigs an Ego-Kamera + gedämpfte Servo-Trägheit (`3–5°`) & Gang-Bobbing; `v1.9-feel2` ergänzt den 3D-Sniper-Laser-Volumenstrahl (`InstancedMesh`, `~0.022–0.035m`) & `P5` die richtungsabhängigen Kopftreffer-/Todesanimationen (`01A` §7.5).
+- **Modulare 3D-Viewmodels & `P5c` Zerfall-/Explosions-Module (`[PLANNED v1.9-feel1 / v1.9-feel2 / P5c]`):** 5–6 Rigs an Ego-Kamera + gedämpfte Servo-Trägheit (`3–5°`) & Gang-Bobbing (`v1.9-feel1`); 3D-Sniper-Laser-Volumenstrahl (`InstancedMesh`, `~0.022–0.035m`, `v1.9-feel2`); richtungsabhängige Kopftreffer-/Todesanimationen, `hitRock`, **Headshot-Kopf-Explosion** (`headPivot.visible = false`), **Overkill-Pivot-Zerfall** (`MAX_DISMEMBER_BOTS = 6`) & 2-Stufen-Panzertod in **`src/world/models/unitAnimations.js`** (`P5c`, `01A` §7.5); **Comic-Mehrphasen-Explosionen** (Zackenstern + schwarze `BackSide`-Outline + 2-Ebenen-Rauchpilz + 5 Bot-Profile, `A5`/`A8`/`C1`/`C5`) in **`src/world/explosionEffects.js`** (`P5c`, `02` §11).
 
 ## 13. `v1.9-p2b` SCHILD-, KETTEN-/RAD- & HOME-ZONE-VISUALS (`[IMPLEMENTED v1.9-p2b]`)
 - **Ägis-Schild-Haltbarkeit (`#19`, `unitBuilders.js` + `weapons.js` + `combatHud.js`):** `aegisRimMeshes = [topRim, botRim]`; `updateUnitAnimation()` skaliert `aegisGlowMesh.material.opacity` (`0.16 + 0.24 * shieldRatio`), färbt unter `35%` Schild-HP auf Warn-Amber (`#ffab00`) und blendet `aegisGlowMesh` + `aegisRimMeshes` bei `aegisShieldBroken` / `<= 0` vollständig aus (`shieldPivot` dreht auf `0.72`). Bruch löst `16` Funken (`#00e5ff`), `'shield_hit'` + `'window_break'` & `hitFlashTimer = 0.10s` aus; HUD zeigt `SCHILD: <hp>/<max>` bzw. `SCHILD: GEBROCHEN`.

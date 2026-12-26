@@ -77,7 +77,7 @@
 ### 4.1 `[IMPLEMENTED v1.6]` Combat & Consistency Configs (`unitsConfig.js` / `balanceConfig.js` §12)
 - `OVERHEAT_CONFIG`: `afterSec=4.0`; `lockoutSec=1.5`.
 - `ARMOR_CONFIG`: Alle Chassis `{flat:0, percent:0}`, außer `juggernaut={flat:0, percent:0.25, upgradedPercent:0.50}`.
-- `HITZONE_CONFIG`: **`enabled=false`** *(Config vorhanden, Runtime `[PLANNED P5]`, §7)*; `head=1.5`; `torso=1.0`; `legs=0.75`.
+- `HITZONE_CONFIG`: **`enabled=false`** *(Config vorhanden, Runtime `[PLANNED P5c]`, §7.1: ohne `arms`, `relY`/`hitHeight` + `back 1.25x`)*; `head=1.5`; `torso=1.0`; `legs=0.75`.
 - `WEAPON_UPGRADE_RULES`: `optRangePerLv=0.10`; `maxRangeScales=false`; `spreadPerLv=-0.12`; `magPerLv=0.20`; `dmgPerLv=0.10`; `dotScales=true`.
 - `AEGIS_SHIELD_CONFIG`: `arcDeg=110`; `heightMin=0`; `heightMax=2.2`.
 - `DOME_SHIELD_CONFIG`: `hp=300`; `coreHp=50`; `coreRadius=0.5`.
@@ -88,7 +88,7 @@
 - `SUPPRESSION_CONFIG`: `minShots=3`; `windowSec=1.0`.
 - `PEEK_CONFIG`: `durationSec=1.5`; `cooldownSec=2.5`.
 - `TERRAIN_MOD_CONFIG`: `mud.speed=0.65`; `ice.slipFactor=1.0`.
-- `WEAPON_RANGE_CONFIG`: `defaultFalloffMin=0.3`; `meleeHardCap=2.5`; **`applyToBots=false`** *(Runtime `[PLANNED P5]` Abgleich mit `RANGE_KEEPING_BASE`)*; `applyToHitscan=true`; `applyToProjectile=true`; `applyToExplosive=true`; `falloffCurve='linear'`; `showInCodex=true`; `showInDevOverlay=true`.
+- `WEAPON_RANGE_CONFIG`: `defaultFalloffMin=0.3`; `meleeHardCap=2.5`; **`applyToBots=false`** *(Runtime `[PLANNED P5a]` Abgleich mit `RANGE_KEEPING_BASE`)*; `applyToHitscan=true`; `applyToProjectile=true`; `applyToExplosive=true`; `falloffCurve='linear'`; `showInCodex=true`; `showInDevOverlay=true`.
 - `WEAPON_HUD_RULES`: `hudColorEqualsTracer=true` | `WEAPON_DESC_TEMPLATE='Optimal {optRange} m, max {maxRange} m'`.
 - `SOLAR_HARVESTER_CONFIG`: `dayStart='07:00'`; `dayEnd='18:00'`; `dayRegenHp=2`; `dayEnergyBonus=0.15`; `nightRegenHp=1`.
 - `OVERCHARGED_CAPACITOR_CONFIG`: `fireRateBonus=0.20`; `overheatAfterSec=4.0`; `lockoutSec=1.5`.
@@ -163,9 +163,9 @@
 - **`[IMPLEMENTED v1.7-P2]` `EXPLOSION_SCALE_CONFIG` (#9, #14)**: `sizeFactor = Math.pow(radius / 0.55, 1.35)`; skaliert Feuerball-Radius, Trümmeranzahl/-Größe und Rauchdichte stufenlos über `CHASSIS_STATS[id].radius`; Rauch-Emitter stoppt **`2.0s` vor `sinkAfterSec`** der zugehörigen Trümmer/Wracks.
 - **`[IMPLEMENTED v1.7-P3]` `DRONE_CRASH_CONFIG` (#8)**: `gravity=14.0`, `coreRadius=2.5m` (`55 DMG`), `outerRadius=5.5m` (`18 DMG`, linearer Falloff).
 - **`[IMPLEMENTED v1.7-P4]` `MUZZLE_FLASH_CONFIG` (`A6`)**: siehe §4.2 (`default=0.06s`, `max=0.08s`, `cap=0.10s`).
-- **`[PLANNED P5]` `MORTAR_PROJECTILE_VISUAL` (`A5`, `K7`)**: Konfiguriert die 3 sichtbaren Mörser-Granat-Typen (`Standard` / `Schwer` / `Leucht`: Mesh-Skala, Emissive-Farbe, Rauchspur-Dichte, Einschlag-Flash `<=0.10s`).
-- **`[PLANNED P5]` TTK- & Pacing-Uplift (`Kritik #9`)**: Basis-HP aller Chassis **`+40% .. +60%`** (verhindert <1s-Tod vor AI-Hysterese `0.6s`); Deckungsschutz schärfen; `UPLINK_COOLDOWN_SEC=6..8s` nach manuellem Possession-Wechsel (ausgenommen `EMERGENCY_EJECT` & `test_mode`).
-- **`[PLANNED P5]` `HITZONE_CONFIG` aktivieren (`E1/E2/E3/E5`, OHNE `E4`)**: `enabled=true`, `head=1.5x (+0.5s Stun; Sniper/Railgun Sofort-Kill)`, `torso=1.0x`, `legs=0.75x (-30% Slow 3s)`, `arms=0.6x`, `back=1.25x`; `battleScars`: max `3`/Bot bei `dmg >= 20`, Entfernung nur in Homebase/`FULL_REPAIR`.
+- **`[PLANNED P5c]` `MORTAR_PROJECTILE_VISUAL` (`A5`, `K7`)**: Konfiguriert die 3 sichtbaren Mörser-Granat-Typen (`Standard` / `Schwer` / `Leucht`: Mesh-Skala, Emissive-Farbe, Rauchspur-Dichte, Einschlag-Flash `<=0.10s`).
+- **`[PLANNED P5a]` TTK- & Pacing-Uplift (`Kritik #9`)**: Basis-HP aller Chassis **`+40% .. +60%`** (verhindert <1s-Tod vor AI-Hysterese `0.6s`); Deckungsschutz schärfen; `UPLINK_COOLDOWN_SEC=6..8s` nach manuellem Possession-Wechsel (ausgenommen `EMERGENCY_EJECT` & `test_mode`).
+- **`[PLANNED P5c]` `HITZONE_CONFIG` aktivieren (`E1/E2/E3/E5`, OHNE `E4`)**: `enabled=true`; gelöst über relative Trefferhöhe `relY = (hitPoint.y - baseY) / hitHeight` (`CHASSIS_STATS[id].hitHeight` statt fixer `BOT_HEIGHT = 1.75`) + 2D-Dot-Product (`back=1.25x`), **kein Multi-Collider-Mesh** (`0` Extra-DC). Humanoide/Läufer: `head > 0.78` (`1.5x`, `+0.5s Stun`, Sniper/Railgun Sofort-Kill), `torso 0.34..0.78` (`1.0x`), `legs < 0.34` (`0.75x`, `-30% Slow 3s`). **`arms=0.6x` = `[SUPERSEDED by P5c]`** *(mit `torso=1.0x` zusammengelegt gegen gefühlten Zufallsschaden auf 30–40m).* Fahrzeuge/Panzer (`siege_tank`, `light_apc`, `awacs_rover`, `mole_sapper`) & Drohnen erhalten keinen Humanoid-Headshot-Stun, dafür Heck-Krit (`back=1.25x`) & optional Ketten-/Antriebs-Slow (`relY < 0.30`). `battleScars`: max `3`/Bot bei `dmg >= 20`, Entfernung nur in Homebase/`FULL_REPAIR`.
 - **`[DEFERRED P6]` `COVER_HP_CONFIG` (`F2`, `K7`)**: `WALL=Infinity` (unzerstörbar), `LOW_WALL=100`, `HIGH_WALL=300`, `BREACH_WALL=c4Only`, `CRATE=40`, `weaponDamage`-Tabelle (z. B. `MG=10`, `TANK_CANNON=120`), Debris-Schwellen `70/40/10%`.
 - **`[DEFERRED P6/P8]` `BUILDING_CONFIG` (`K7`, `I2`)** & **`[DEFERRED P8]` `BUILDING_PREFAB_CONFIG` (`K7`, `I3`)**: Eigenschaften für Editor-Klötzchen-Gebäude (zerstörbar, Einsturz-Schwelle, Fenster, Farbe) und `4 -> 8+` Prefabs (`05B` §4).
 
@@ -194,10 +194,10 @@
 ### 7.3 `[NON-GOAL]` (Explizit gestrichen)
 - `E4` (Blutung / Traumatischer Schock), `F8` (Decken-HP / Decken-Löcher), `K1` (2-Ebenen-Vertikalität), `J2` (12 neue Bot-Attribute: *Krit-Chance, Rüstungsdurchdringung, Magazin, Rückstoß-Kontrolle, Hitzebeständigkeit, EMP-Resistenz, Schild-Regeneration, Tarnung, Bergungs-Speed, Funk-Energie-Regen, Bewegungs-Rauschen, Kletter-/Rampen-Speed*).
 
-### 7.4 `HIT_IMPACT_CONFIG` (`[PLANNED P5]`, neben `Kritik #9` TTK-Uplift)
+### 7.4 `HIT_IMPACT_CONFIG` (`[PLANNED P5c]`, baut auf `P5a` TTK-Uplift & `v1.9-p2b` Massen auf)
 - **IST-Diagnose (`weapons.js:509–558`)**: `applyDamageToBot()` zieht aktuell nur HP ab + `hitFlashTimer = 0.52` (+ `lastHitAt`/`lastAttackerPos`) — kein Pushback, kein Federungs-Wackeln, kein Schuss-/Reload-Stagger (`recoilOffset` nur beim eigenen Schuss).
-- **1. Visuelles Federungs-Wackeln (`hitRock` in `unitBuilders.js`, `0` Kollisions-Risiko)**: Gedämpfter Feder-Impuls auf `bodyPivot`/`turretPivot` in Einschlagrichtung (`~0.35–0.5 s`; schwere Einheiten `~4–7°` Pitch/Roll).
-- **2. Positions-Pushback (`Kaliber ÷ Masse`, über `resolveCircleWallCollision()`, Cap `<= 1.0 m/s`)**:
+- **1. Visuelles Federungs-Wackeln (`hitRock` in `unitAnimations.js`, `0` Kollisions-Risiko)**: Gedämpfter Feder-Impuls auf `bodyPivot`/`turretPivot` in Einschlagrichtung (`~0.35–0.5 s`; schwere Einheiten `~4–7°` Pitch/Roll).
+- **2. Positions-Pushback (`Kaliber ÷ Masse`, über `resolveCircleWallCollision()`, Cap `<= 1.0 m/s` — *nutzt direkt `CROWD_SEPARATION_CONFIG.massByChassis` aus `v1.9-p2b`, keine doppelte Massen-Tabelle!*):**
   - `SMG`/`MG`/`BURST`: **`0 m`** (nur minimales Zucken).
   - Schwere Waffen (`SNIPER`, `AUTO_CANNON`, `RAILGUN`, `TANK_CANNON`, `MORTAR`, `C4`, `OVERLOAD`): leicht (`scout`, `hunter`, `ghost`, `leech`) `0.25–0.65 m` | mittel (`aegis`, `mortar`, `engi`) `0.12–0.35 m` (Schild rutscht leicht mit Funken) | schwer (`siege_tank`, `juggernaut`, `heavy_mortar_walker`) `0.04–0.15 m` + starkes `hitRock`.
   - Synergie mit `#28`: Rückstoß löst passende rückwärtige Ketten-/Radbewegung aus.
@@ -207,17 +207,21 @@
   - **Wirkung**: Schusskadenz (`fireCd`/`aiFireCd`) **`+0.35–0.55 s`**; laufendes Magazin-Nachladen (`reloadTimer`) **nicht** auf `0` zurücksetzen, nur kurz **`+0.30–0.45 s`** pausieren/verzögern; bei MG-Dauerfeuer optional nur leichtes **Suppression-`+spread` (`~0.8 s`)**.
   - **Ego-Kamera-Kick**: Schwerer Treffer (`>= 20 DMG`) stößt Ego-Kamera kurz **`~1–2°`** von der Trefferrichtung weg an.
 
-### 7.5 Ego-Augenhöhen, `DOME_SHIELD`-Ausbau & Richtungsabhängige 18-Bot-Todesanimationen (`[PLANNED v1.9-feel1 / P5]`)
-- **Bot-spezifische Ego-Augenhöhen (`[PLANNED v1.9-feel1]`, `CHASSIS_STATS[id].eyeHeight`):**
-  - `mine_dog` / `leech` / `mole_sapper`: `~1.00–1.10m` | `scout` / `ghost`: `~1.35–1.40m` | `hunter` / `aegis` / `mortar` / `engi` / `mule`: `~1.50–1.60m` | `siege_tank` / `light_apc` / `awacs_rover` (Turmluke): `~1.75–1.90m` | `juggernaut` / `heavy_mortar_walker`: `~2.15–2.30m` | Drohnen (`spotter_drone`, `interceptor_drone`, `CARGO_DRONE`): `flightAltitude`.
-- **`DOME_SHIELD`-Ausbau (`[PLANNED P5]`, `DOME_SHIELD_CONFIG`):**
+### 7.5 Zentrale `CHASSIS_STATS`-Metadaten, `DOME_SHIELD`-Ausbau, Headshot-Pop, Overkill & 18-Bot-Todesanimationen (`[PLANNED v1.9-feel1 / P5a / P5c]`)
+- **Zentrale `CHASSIS_STATS`-Metadaten (`[PLANNED v1.9-feel1]`, ersetzt duplizierte Chassis-Sets):**
+  - `bodyClass`, `hasHeadHitzone`, `isDrone`, `isHeavyVehicle`, `viewmodelType`, `eyeHeight` und `hitHeight`.
+  - **Ego-Augenhöhen (`eyeHeight`):** `mine_dog` / `leech` / `mole_sapper`: `~1.00–1.10m` | `scout` / `ghost`: `~1.35–1.40m` | `hunter` / `aegis` / `mortar` / `engi` / `mule`: `~1.50–1.60m` | `siege_tank` / `light_apc` / `awacs_rover` (Turmluke): `~1.75–1.90m` | `juggernaut` / `heavy_mortar_walker`: `~2.15–2.30m` | Drohnen (`spotter_drone`, `interceptor_drone`, `CARGO_DRONE`): `flightAltitude`.
+  - **Echte Trefferhöhen (`hitHeight`, löst fixes `BOT_HEIGHT = 1.75m` ab):** `mine_dog`/`leech`/`mole_sapper`: `~0.95–1.15m` | `scout`/`ghost`: `~1.60m` | `hunter`/`aegis`/`mortar`/`engi`/`mule`: `~1.75m` | `siege_tank`/`light_apc`/`awacs_rover`: `~1.9–2.1m` | `juggernaut`/`heavy_mortar_walker`: `~2.35m`.
+- **`DOME_SHIELD`-Ausbau (`[PLANNED P5a]`, `DOME_SHIELD_CONFIG`):**
   - **Einweg-Ballistik:** Eigene Schüsse aus dem Inneren nach außen gehen frei durch (`dist(shooter, dome) < r && shooter.team === dome.team`); Feindfeuer von außen wird geblockt (schwere Piercing-Waffen `RAILGUN`/`TANK_CANNON` durchdringen gedämpft).
   - **Status-Anzeige:** Laufzeit + HP-Verbrauch sichtbar durch Farbstufen (`Blau/Smaragd → Amber → Rot`) sowie schrumpfenden Energie-Ring am Boden/Scheitel (`1` Instanz).
   - **Regen- / `ION_STORM`-Synergie (epilepsie-sicher & planbar):** Bei Starkregen / `ION_STORM` unruhiges Pulsieren (`<=1 Hz`) + Regen-Funken + **planbar `+50%` Energieverlust oder `25%` Streuschaden** statt unfairem Zufallsdurchlass.
   - **KI-Schutz-Rückzug:** Beschädigte Verbündete (`<50% HP`) in `<15m` ziehen sich in eine eigene aktive Glocke zurück bis Cap `<=4` Bots/Glocke.
-- **Richtungsabhängige Kopftreffer & Gewichtsklassen-Todesanimationen (`[PLANNED P5]`, `lastHitDir` / `lastHitZone`, alle 18 Einheiten):**
+- **Richtungsabhängige Kopftreffer, Headshot-Pop, Overkill-Zerfall & Gewichtsklassen-Todesanimationen (`[PLANNED P5c]`, Fokus-Modul `src/world/models/unitAnimations.js`, alle 18 Einheiten):**
   - `applyDamageToBot()` speichert normierten Schussrichtungsvektor `lastHitDir` + `lastHitZone` (aus `HITZONE_CONFIG`).
   - **Nicht-tödlicher Kopftreffer (`HITZONE_CONFIG.head`):** `headPivot` knickt in `lastHitDir` weg (`±0.55 rad`) und richtet sich nach dem `0.5s`-Stun wieder auf.
+  - **Headshot-Kopf-Explosion (`hasHeadHitzone: true`):** Bei tödlichem Headshot wird `headPivot.visible = false` gesetzt (`0` Extra-DC; **zwingender Reset `headPivot.visible = true` bei Respawn/Reuse!**) + Mini-Flash `<=0.08s` + `4–6` Helm-/Funken-Splitter aus `solidPool.debris` + kurzer Hals-Funkenstrahl; der kopflose Körper fällt danach regulär gerichtet in `lastHitDir`.
+  - **Overkill-Körperteile-Auseinanderfliegen (`MAX_DISMEMBER_BOTS = 6` gleichzeitig):** Bei tödlichem Treffer durch schwere/explosive Waffen (`TANK_CANNON`, `ROCKET_LAUNCHER`, `MORTAR`, `HEAVY_MORTAR`, `RAILGUN`, `MINE_C4`, `A_OVERLOAD`, `FRAG_GRENADE` oder `finalDmg >= 65` auf Bots mit `maxHp <= 180`): Sofort-Explosion statt Umfallen; vorhandene Bot-Pivots (`headPivot`, `bodyPivot`, `leftArmPivot`, `rightArmPivot`, `leftLegPivot`, `rightLegPivot`, `weaponPivot`) werden **ohne Geometrie-/Material-Klone** getrennt, mit Velocity (`lastHitDir` + Radial-Streuung + Aufwärts-Impuls `3–6 m/s`) & Drehimpuls versehen, prallen `1×` am Boden ab (`y ≈ 0.15`) und skalieren/blenden zwischen `0.7s..1.2s` sauber aus → `disposeUnitGroup()`. **Overflow (`> 6` gleichzeitig):** automatischer Fallback auf `1-Draw-Call` `solidPool.debris` mit großen teamfarbenen Platten.
   - **Prozedurale Todesanimationen (`dyingBots`-Pool-Cap `10–12`, kollisionsfrei -> erst am Boden Explosion + Verschwinden; Pool-Überlauf -> Sofort-Explosion):**
     - *Leichte Humanoide (`scout`, `ghost`, `0.55–0.65s`):* Kopf knickt in `lastHitDir`, Visor erlischt sofort, schnelles Kippen in `lastHitDir` -> Explosion.
     - *Mittlere Humanoide (`hunter`, `aegis`, `mortar`, `0.70–0.85s`):* Visor aus, kurzes Einknicken (`0.20s`), Schild/Mörserrohr kippt mit in `lastHitDir` -> Explosion.
@@ -225,7 +229,7 @@
     - *Kleiner Spinnenbot & Hund (`leech`, `mine_dog`, `0.55–0.70s`):* Einschlagseite hebt leicht ab, Kippen/Überschlag in `lastHitDir`, `6`/`4` Beine zucken/klappen ein -> Explosion.
     - *Schwerer Spinnen-Walker (`heavy_mortar_walker`, `1.25–1.50s`):* Sensor/Mörser neigt in `lastHitDir`, hintere Beine geben ungleichmäßig nach, Rumpf sackt durch, **verharrt `~0.25s`** qualmend, kippt schwer in `lastHitDir` -> schwere Explosion.
     - *Kompakte Ketten-/Rad-Bots (`engi`, `mole_sapper`, `mule`, `awacs_rover`, `0.70–0.90s`):* `engi` Oberkörper knickt über Hüftkragen in `lastHitDir` + verharrt `0.25s`; `mole_sapper` Bohrer stoppt ruckartig + Wanne neigt in `lastHitDir`; `mule`/`awacs_rover` nicken in `lastHitDir` (`awacs_rover` Radar-Dom knickt ab).
-    - *Schwere Panzerfahrzeuge (`light_apc`, `siege_tank`, `0.65–0.95s`):* Wanne zuckt in `lastHitDir`, Turm verkantet schief, Rauch-/Funkenstoß aus Luke (`0.45–0.65s`), danach 2-Stufen-Explosion (opt. Turmdach-Debris bei `siege_tank`) + sauberer Zerfall ohne blockierende Dauer-Wracks.
+    - *Schwere Panzerfahrzeuge — 2-Stufen-Panzertod (`light_apc`, `siege_tank`, `awacs_rover`, `0.65–0.95s`):* **Normaler Kill** (MG/Burst/Autokanone): Wanne stoppt/zuckt in `lastHitDir`, Turm verkantet schief, `0.45s` Stichflamme/Rauch aus Luke -> Comic-Burst + Rauchpilz; **Schwerer Anti-Tank-Kill** (`TANK_CANNON`, `ROCKET_LAUNCHER`, `MINE_C4`, `A_OVERLOAD`): sofortiger Durchschlag-Blitz am Trefferpunkt, nach `0.15s` **fliegt beim `siege_tank` der Turm/Lukendeckel `2–3m` rotierend in die Luft** + hoher Rauchpilz (sauberer Zerfall ohne blockierende Dauer-Wracks).
     - *Flugdrohnen (`spotter_drone`, `interceptor_drone`, `CARGO_DRONE`):* `DRONE_CRASH_CONFIG`-Absturz erweitert um **Absturz-Drall in `lastHitDir`**.
 
 ### 7.6 `[IMPLEMENTED v1.9-p2b]` Home-Zone-, KI-Dauerfeuer-, Ägis-Schild-, Separation- & Abstands-Configs (`src/config/unitsConfig.js` §13)
