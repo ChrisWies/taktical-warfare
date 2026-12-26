@@ -193,10 +193,25 @@
   - **Cull *vor* Play/Decode**: `dist > maxDist` bzw. im Drohnen-Modus verbotene Kategorie -> `{ played: false, reason: 'CULLED_DIST' }` (`0` Web-Audio-Nodes).
   - **Globales SFX-Limit (`~20–24` Stimmen)** mit Priorität *UI/Funk > Explosion > Schuss > Motor > Schritt*.
   - **Polish**: Explosions-Schallverzögerung (`dist / 343 m/s`, Cap `0.22 s`), kurzes Ducking (`-6 dB` / `~0.4 s` bei Explosion `< 15 m`), Micro-Pitch (`±5 %`), Schritt-Cooldown (`~0.35–0.5 s`); optional später Wand-Dämpfung via `checkLineOfSight()` (`lowpass × 0.65`).
-  - **Geplante `+5` neue Keys (`129 -> 134`, alle mit prozeduralem `synth`-Fallback, überschreibbar durch eigene `.wav`/`.mp3`)**:
-    - `low_hp_vent` — schweres Roboter-„Atmen“ (Kühllüfter-/Hydraulik-Zischen, `< 30 % HP`, alle `~1.5 s`, Ego-only `0 %` in Drohne; Fallback: gefiltertes Rauschen mit weichem Auf-/Ab-Fade)
-    - `low_hp_pulse` — tiefer „Metall-Herzschlag“ / Reaktor-Pumpen (`< 15 % HP`, Ego-only; Fallback: `sine`/`triangle` `72 → 42 Hz`)
-    - `low_hp_servo_glitch` — gelegentliches Servo-Stottern / Funken-Knistern (`< 15 % HP`, Ego-only; Fallback: kurzes `square`/`sawtooth`-Knistern)
-    - `hit_armor_heavy` — schwerer Hüllen-/Panzertreffer (Kanone/Mörser/Railgun; Fallback: `140 → 45 Hz` + Rausch-Kick)
-    - `hit_explosion_muffle` — kurzes „Benommen“-Dumpfwerden bei Nah-Explosion (`< 15 m`; triggert `lowpass`-Ducking `~0.4–0.5 s`)
-    - Vorhandene Keys `player_hit` & `shield_hit` bleiben bestehen und können ebenfalls mit eigenen Dateien veredelt werden. *(Epilepsie-Safety: alle Rhythmen strikt `< 1 Hz`.)*
+  - **Geplante `+17` neue Keys (`129 -> 146`, alle mit prozeduralem `synth`-Fallback, überschreibbar durch eigene `.wav`/`.mp3`)**:
+    - *Bestehende `+5` (Low-HP & Treffer-Feedback):*
+      - `low_hp_vent` — schweres Roboter-„Atmen“ (Kühllüfter-/Hydraulik-Zischen, `< 30 % HP`, alle `~1.5 s`, Ego-only `0 %` in Drohne; Fallback: gefiltertes Rauschen mit weichem Auf-/Ab-Fade)
+      - `low_hp_pulse` — tiefer „Metall-Herzschlag“ / Reaktor-Pumpen (`< 15 % HP`, Ego-only; Fallback: `sine`/`triangle` `72 → 42 Hz`)
+      - `low_hp_servo_glitch` — gelegentliches Servo-Stottern / Funken-Knistern (`< 15 % HP`, Ego-only; Fallback: kurzes `square`/`sawtooth`-Knistern)
+      - `hit_armor_heavy` — schwerer Hüllen-/Panzertreffer (Kanone/Mörser/Railgun; Fallback: `140 → 45 Hz` + Rausch-Kick)
+      - `hit_explosion_muffle` — kurzes „Benommen“-Dumpfwerden bei Nah-Explosion (`< 15 m`; triggert `lowpass`-Ducking `~0.4–0.5 s`)
+    - *Neue `+12` (`v1.9-plan4` — Squad-Funk, Announcer, Kampffeld & zerstörbare Staffage):*
+      - `squad_callout_fire` (`comms/voiceSynth`) — kurzer Funk-Einzeiler-Impuls bei Salve/Zielerfassung
+      - `squad_callout_warn` (`comms/voiceSynth`) — Funk-Warnimpuls bei Schildbruch / einfliegendem Mörser
+      - `squad_callout_support` (`comms/voiceSynth`) — Funk-Impuls bei Reparatur / Munition / `DOME_SHIELD`
+      - `squad_callout_kill` (`comms/voiceSynth`) — Funk-Bestätigung bei Ziel ausgeschaltet
+      - `announcer_headshot` (`flow/voiceSynth`) — markantes „HEADSHOT!“-Callout bei Spieler-Kopftreffer (abschaltbar über Callouts/Voice-Regler)
+      - `mortar_incoming` (`combat/sfx`) — abfallendes Anflug-Pfeifen in den letzten `~1.0s` vor Einschlag (`<16m` um Spieler)
+      - `bullet_near_miss` (`combat/sfx`) — scharfes „Zing/Snap“-Vorbeizischen bei knappem Streifschuss (`<1.5m` am Ego-Kopf)
+      - `prop_metal_clang` (`world/sfx`) — hohles Metall-Scheppern (Blechfässer, Warnschilder)
+      - `prop_glass_lamp` (`world/sfx`) — Glas-Plopp + Funken (Wandlampen, Neonröhren, Monitore)
+      - `prop_steam_hiss` (`world/sfx`) — lautes Zischen (angeschossene Dampf-/Druckrohre)
+      - `prop_ceramic_shatter` (`world/sfx`) — trockenes Keramik-/Stein-Bersten (Pflanzkübel, Isolatoren, Sandsäcke)
+      - `prop_barrel_boom` (`world/sfx`) — kurzer Zisch-Vorspann + kompakter Knall bei roten Gefahrengut-Fässern
+    - **Upgrade bestehender Keys (`v1.9-audio`):** `crate_break` erhält einen satteren **2-Schicht-Holz-Berst-Synth**; `window_break` & `crate_break` werden ab `P5a` mit Weltkoordinaten `(x, z)` räumlich ortbar emittiert. Vorhandene Keys `player_hit` & `shield_hit` bleiben bestehen und können ebenfalls mit eigenen Dateien veredelt werden.
+    - **Last-Stand-Spannungs-Akzent (`<=2` Bots/Team):** `audioEngine.js` zieht bei knappen Gefechten dezent den intensiveren Musik-Layer (`STAGE_3_OVERDRIVE`) hoch *(Epilepsie-Safety: alle Rhythmen strikt `< 1 Hz`.)*

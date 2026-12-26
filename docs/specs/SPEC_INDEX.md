@@ -1,5 +1,5 @@
 # SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
-# TACTICAL WARFARE v1.9-p2b IST / v1.9-plan3 Zero-Loss Spec
+# TACTICAL WARFARE v1.9-p2b IST / v1.9-plan4 (Spec-Freeze vor P5a)
 # Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 31 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
@@ -15,7 +15,8 @@
 - `EXPLICIT_CONFIG_NAMES (K7)`: `BUILDING_CONFIG` (`[DEFERRED P6/P8]`), `BUILDING_PREFAB_CONFIG` (`[DEFERRED P8]`, `I3`), `MORTAR_PROJECTILE_VISUAL` (`[PLANNED P5c]`, `A5`), `MUZZLE_FLASH_CONFIG` (`[IMPLEMENTED v1.7-P4]`, `A6`), `COVER_HP_CONFIG` (`[DEFERRED P6]`, `F2`), `BOT_UPGRADE_CONFIG` (`[PLANNED P7]`, `J1/J3–J8`).
 - `MODULAR_FOCUS_FILES (HYGIENE-MODULAR)`: Neue Subsysteme als schlanke Fokus-Module anlegen (`botChipExecutors.js` `P5a`, `weatherParticles.js` `v1.9-gfx1`, `unitAnimations.js` `v1.9-feel2`/`P5c`, `explosionEffects.js` `P5c`, `tacticalRadial.js` `P5b`) + zentrale `CHASSIS_STATS`-Flags (`bodyClass`, `hitHeight`, `eyeHeight`, `hasHeadHitzone`, `isDrone`, `isHeavyVehicle`, `viewmodelType` in `v1.9-feel1`).
 - `60_FPS_iGPU`: Preset `standard` = `MeshLambertMaterial`, `128px` Atlas, `shadows=false`, `bloom=false`, `16x16` Chunked `InstancedMesh`, 1-Draw-Call-Pools (Decals, Debris, Smoke, Tracers, Muzzle, Explosion, Blob-Shadows).
-- `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`; wächst erst mit `F1` `A_DUCK`/`C_DUCKING` `[DEFERRED P6]` auf `64`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | **`129` offizielle `AUDIO_REGISTRY`-Keys** (`[IMPLEMENTED v1.7-P4]`: `114` Kern + `6` v1.5 + `9` Phase-4).
+- `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`; wächst erst mit `F1` `A_DUCK`/`C_DUCKING` `[DEFERRED P6]` auf `64`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | **`129` offizielle `AUDIO_REGISTRY`-Keys IST** (`[IMPLEMENTED v1.7-P4]`: `114` Kern + `6` v1.5 + `9` Phase-4; Ziel **`146`** in `[PLANNED v1.9-audio]` mit `+17` Keys).
+- `PAD_SPLIT (P5a)`: `TILE.RESUPPLY` = reines **Munitions-Pad** (`+50%` Ammo, Gold-Amber-Patrone) | `TILE.MED_PAD` = separates **Heil-Pad** (`+20%` HP, grünes `+`-Kreuz).
 - `EPILEPSY_SAFETY` (`[IMPLEMENTED v1.7-P4]`): `EPILEPSY_SAFETY_CONFIG` (`maxFlashSec=0.10s`, `maxPulseHz=1.0`, `maxLampFlickerRadPerSec=4.0`, `maxLedBlinkHz=1.0`); `MUZZLE_FLASH_CONFIG` (`default 0.06s`, `max 0.08s`, `cap 0.10s`); Bloom nur `ultra` (opt. `high`).
 - `WALL_DECAL_VS_RICOCHET` (`[IMPLEMENTED v1.7-P2]` #15): Normale/Außenwände (`TILE.WALL`, `LOW_WALL`, `HIGH_WALL`, `CRATE`, Boden, Decke) = **Einschussloch, kein Standard-Abpraller** (`LASER` behält `3x` Ricochet); **nur** `TILE.CORE_WALL` / `reflectsBallistic:true` = `1x` ballistischer Abpraller (`skipDecal:true`).
 - `LEG_DESIGN` (`[IMPLEMENTED v1.7-P4]` #5): Beinanzahl aller Chassis bleibt unverändert (`mortar` bleibt **2-beinig**!); `heavy_mortar_walker` (4 Beine) & `leech` (6 Beine) nutzen artikulierte Mehr-Gelenk-2-Bone-IK.

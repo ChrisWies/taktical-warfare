@@ -154,3 +154,6 @@
 - **Statisches Ego-Tod-Visier (`#tw-death-visor`, `[PLANNED v1.9-feel2]`, `0` Extra-DC):** Glasriss + dezente dunkle Öl-/Rußspritzer am Rand + **CSS/SVG-Hex-Waben-Iris (`--hex-open: 1 -> 0`)** + zentraler roter `SIGNAL LOST`-Punkt (`03` §3, epilepsie-sicher ohne Stroboskop!).
 - **Kontext-Radial-Menü (`src/ui/tacticalRadial.js`, `[PLANNED P5b]`):** Sci-Fi-Glass-Sechseck-Ring auf `MMB`/`Y` halten (`>0.25s`) im `v1.9-ui`-Design-System (`#05080d`-Kontrast, `#38bdf8`/`#FF9100`-Akzente).
 - **Epilepsie-sicherer Ego-Defekt-Glitch (`[PLANNED P5c]`, `<25% HP`):** Alle `3–6s` kurzer (`<=0.08s`), ruhiger lokaler HUD-/Visier-Glitch (Scanline/Rand-Funke), **sofortiger Reset nach Heilung (`>=30% HP`)**.
+- **Taktik-Kill-Feed (`#tw-kill-feed`, `[PLANNED v1.9-ui]`):** Oben rechts im Glass/Bezel-Design (`max 4 Zeilen`, `4.5s` Fade, `#05080d`-Grund, Team-/Event-Kontrastfarben).
+- **Squad-Funk-Einzeiler (`[PLANNED P5b]`) & Comic-Treffer-Callouts (`[PLANNED P5c]`):** Kompakte `1.8s`-Funkzeile + `0.5s`-Comic-Badges (`HEADSHOT!`/`ARMOR!`/`SHIELD BREAK!`/`OVERKILL!`, dicke `#05080d`-Kontur, abschaltbar in Settings).
+- **Wabenförmige Live-Arena-Anzeigetafel (`[PLANNED v1.9-gfx1]`):** **Sechseck-/Waben-Rahmen (NICHT rechteckig!)** passend zur Hex-Arena und zum Waben-HUD, dunkler `#05080d`-Grund mit klaren `BLAU : ROT`-Zählern & kurzem Event-Flash (`HEADSHOT!` / `TANK DOWN!`).

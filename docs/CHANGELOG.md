@@ -2,6 +2,19 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-plan4 — Spec-Freeze vor `P5a`: Comic-Outlines, glatte Hex-Mauer, Mauer-Bots, wabenförmige Anzeigetafel, Home-Überdachung/Werkbank, zerstörbare Staffage, `MED_PAD`/`RESUPPLY` & `146` Audio-Keys] — 2026-12-26 *(docs/ only)*
+### Added
+- **Neue Traceability-IDs (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`)**: `P5A-BATTLEFIELD-FLOW`, `GFX1-COMIC-UNIFY`, `GFX1-PERIMETER-LIFE`, `AUDIO-COMMS-JUICE`.
+- **`P5a` Kampffeld-Fluss (`02` §6.1/§8, `03` §2, `04` §5/§7)**: `A_SMOKE_COVER` blockt KI-`LOS` (`6–8s`); **`2–3` intakte `TILE.WINDOW`/Gebäude** (`3–4` groß); KI schießt via `allowBreakableSightline` durch `WINDOW` (*`TILE.CRATE` bleibt Spieler-Ziel / Kreuzfeuer*); `window_break`/`crate_break` mit `(x, z)`; `buildMine()` Default `allowContours`; **`TILE.MED_PAD`** (`+20%` HP alle `4.0s`, `>3.0s` ohne Treffer, grünes `+`-Kreuz) getrennt von **`TILE.RESUPPLY`** (`+50%` Ammo, Gold-Amber-Patrone); opportunistisches KI-Item-/`MED_PAD`-Aufsammeln (`<=14m` LOS, `<75% HP`/`<65% Ammo` oder `!isFiring`).
+- **`v1.9-ui` & `v1.9-audio` (`01C` §6.6, `05A` §10, `08` §10)**: Kompakter Taktik-Kill-Feed (`#tw-kill-feed`, max `4` Zeilen, `4.5s` Fade); Audio-Ziel **`129 -> 146` Keys** (`+17` inkl. `squad_callout_*`, **`announcer_headshot`**, `mortar_incoming`, `bullet_near_miss`, `prop_metal_clang`, `prop_glass_lamp`, `prop_steam_hiss`, `prop_ceramic_shatter`, `prop_barrel_boom`) + `crate_break`-2-Schicht-Holz-Synth + Last-Stand-Musik-Layer (`<=2` Bots/Team).
+- **`v1.9-gfx1` (`02` §8/§11, `07` §11, `08` §10)**: Einheitliche `BackSide`-Comic-Outlines (`crate`/`breachWall`/`column`/`pedestal`/`gate`/`switchBox`, ohne `wall`-Gitter!), `drops`/`wrecks`-Outlines, Fresnel-Ink-Rim im `smoke`-Shader (`0` Extra-DC), `#05080d`-Rand für Warnringe/Parabel; **glatte 6-Seiten-Hex-Außenmauer** (`getHexVerticesWorld()`, Grid unverändert!) + `6` Eck-Bastionen (`4` Rechteck) + Stützpfeiler/Betonsockel/Wehrgang/Sektor-Codes + **`perimeterTopType`** (Stacheldraht/Laserzaun/Panzer-Zinnen); **Home-Zone-Überdachung + Werkbank-Kulisse** (Schweißfunken `<=1 Hz`); **wabenförmige Live-Arena-Anzeigetafel** (`1` DC, nicht rechteckig!); **zerstörbare Staffage-Props** (Lampen, Dampfrohre, Schaltkästen, Blech-/Gefahrengut-Fässer, Kübel/Sandsäcke, 0 Pathfinding-Risiko); **`2–4` Außenmauer-Deko-Bots** (Zuschauer, Wehrgang-Patrouille mit Duck-Gag, `REC`-Drohne); längere Mörser-Rauchspur (`1.0–1.3s`), `DECAL_SCORCH`-Krater & Support-Strahlen (`engi` grün / `mule` amber).
+- **`v1.9-feel1` / `v1.9-feel2` / `P5b` / `P5c` / `v1.9-gfx2`**: Viewmodel-Outlines (`feel1`), **Comic-3D-Projektile (`2` DC, `scale 1.15–1.18`)**, Mündungs-Nachqualm (`1.0–1.5s`, `juggernaut` orange Lauf-Glühen) & Sieges-Geste (`feel2`); Spotter-Mörser-Synergie (`-35%` Streuung), Squad-Funk-Einzeiler & 3D-Befehls-Quittung (`P5b`); Comic-Treffer-Callouts (`HEADSHOT!`/`ARMOR!`/`SHIELD BREAK!`/`OVERKILL!`) + `announcer_headshot`, Nachlade-/Deploy-Signale schwerer Gegner, 2-farbiger Comic-Zacken-Mündungsblitz & Naheinschlag-Druckwelle `<6m` (`P5c`); schwenkende **Suchscheinwerfer** (`EVENING`/`NIGHT`, `<=0.3 Hz`, `HIGH`/`ULTRA`) & Last-Stand-Amber (`<=0.5 Hz`, `v1.9-gfx2`).
+
+### Changed
+- **Spec-Freeze vor `P5a`:** `ROADMAP_PROGRESS.md`, `BUILD_STATUS.md` und `SPEC_INDEX.md` markieren `v1.9-plan4` als finalen Spec-Stand vor der Umsetzung von `P5a` (`11` Punkte).
+
+---
+
 ## [v1.9-plan3 — Spec-Konsolidierung: P5a/P5b/P5c-Split, Chip-Executoren, Comic-Explosionen/Zerfall, Ego-Tod-Hex-Iris, Radial/MMB-Entwirrung & Doku-Archiv] — 2026-12-26 *(docs/ only)*
 ### Added
 - **Phase-5-Split & neue Traceability-IDs (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`)**: `P5A-CHIP-EXEC`, `P5B-RADIAL-MMB`, `P5C-COMIC-VFX`, `FEEL2-EGO-DEATH`, `HYGIENE-MODULAR`.
