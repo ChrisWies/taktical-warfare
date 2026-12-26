@@ -1,6 +1,6 @@
 # BUILD_STATUS.md — TACTICAL WARFARE (IST: `v1.9-p1b` / Basis `60f114f` `v1.9-p1`)
 
-- **Code-Stand (`HEAD` Basis)**: `60f114f` (`v1.9-p1`) + **`v1.9-p1b` (PRE-P5-Welle Paket 1B, lokal committed, Push wartet auf OK)** (`package.json`: `1.4.0`, **`54` JS-Dateien in `src/`**, **`6` Offline-`.woff2`-Fonts in `public/fonts/`**).
+- **Code-Stand (`HEAD` Basis)**: `60f114f` (`v1.9-p1`) + **`v1.9-p1b` (PRE-P5-Welle Paket 1B, `753ecfb` auf `main`)** (`package.json`: `1.4.0`, **`54` JS-Dateien in `src/`**, **`6` Offline-`.woff2`-Fonts in `public/fonts/`**).
 - **Spec-Stand**: **`v1.9-p1b` (Zero-Loss-Spec-Sync abgeschlossen)** — **`14` verlustfreie Modul-Specs** in `docs/specs/` (inkl. `05A/05B`-Split, `BACKLOG_TRACEABILITY.md`, `ZERO_LOSS_SPEC_GOVERNANCE`), plus `ROADMAP_PROGRESS.md`, `CHANGELOG.md` & `BUILD_STATUS.md`.
 - **Nächster Schritt**: **`v1.9-p2a`** (Endloswelle `#3`, Drohnen-LMB `#6`, Mörser-Zielgrenzen `#23`, Auto-Reload `#24`), dann **`v1.9-p2b`**, **`v1.9-p3`**, danach **Phase 5** (Pacing/TTK, `0.20x` Zeitlupe, `FREE_LOOK`, `H+1..4`-Formationen, `HITZONE_CONFIG`).
 - **Test-Suiten (`tests/` = **`28` Dateien**)**: **`139/139 PASS, 0 fail`** (`tests/preP5Paket1b.test.js` als 28. Suite ergänzt; `vite build: OK`, alle 6 `.woff2`-Dateien in `dist/fonts/`).
