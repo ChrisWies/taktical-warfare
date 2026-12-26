@@ -134,4 +134,9 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
   - `ghost` Sniper Schulter-Anschlag-Sequenz (`ghostAimTimer = 0.95`, `sniperAiming` vor Schuss; Sound/Blitz/Rückstoß erst bei `<= 0.63`, danach weiches Absenken).
 - **Tests**: `tests/preP5Paket1c.test.js` (29. Test-Suite, `145/145 PASS`).
 
-
+## 10. `v1.9-ui` HAUPTMENÜ-REDESIGN, HINTERGRUND-WAHL & OUTLINE-TOGGLE (`[PLANNED v1.9-ui / v1.9-gfx2]`)
+- **Hauptmenü (`[PLANNED v1.9-ui]`, `src/ui/ui.js`, `src/ui/theme.css`)**: Umstellung auf das globale Sci-Fi-Glass/Bezel-Design-System (`08_SPEC` §10) bei Erhalt von Branding **`TACTICAL WARFARE`**, `#tw-menu-testmode`-Starter, `[LIVE-GALERIE]`, `Arena-Duell [VORSCHAU]` und Quests-Panel.
+- **Hauptmenü-Hintergrund wählbar (`[PLANNED v1.9-ui]`)**: Nutzer kann zwischen **Live-Arena-Überflug** (Default) und **3D-Hangar** (`setHangarMode(true/false)`) umschalten (Settings Tab 1 / kompakter Menü-Umschalter).
+- **Grafik-Einstellungen (`settingsModal.js` Tab 1)**:
+  - **`[PLANNED v1.9-gfx1]`** Neues Preset **`ENHANCED`** (`PERFORMANCE` / `LOW` / `STANDARD` / `ENHANCED` / `HIGH` / `ULTRA`).
+  - **`[PLANNED v1.9-gfx2]`** Optionaler **Comic-Outlines-Toggle** (`graphics.outlines`: Default `AN` auf `STANDARD`/`ENHANCED`, Default **`AUS`** auf `HIGH`/`ULTRA` für realistischen Gritty-PBR-Look wie im Referenz-Screenshot, jederzeit frei umschaltbar!).

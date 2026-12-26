@@ -137,4 +137,12 @@
 - **Chip-Editor-Kategorien (`src/ui/chipEditor.js`)**: `CHIP_CATEGORY_ORDER = ['SENSOR', 'BEDINGUNG', 'AKTION', 'FUNK']`; der frühere **`ALLE`**-Tab ist entfernt *(`[SUPERSEDED by v1.9-p1c]`)*, Default `categoryFilter = 'SENSOR'`. `.tw-tab-bar` wird nur gerendert, wenn `getInsertableCategoriesForRow()` mindestens `1` Kategorie mit noch einfügbarem Chip liefert (bei `AKTION`+`FUNK` belegt, `6/6`-Zeile oder vollem `ACE`-Hauptslot: keine Tabs bis `[X]` löscht).
 - **Hauptmenü & Start-Footer (`src/ui/ui.js`, `src/ui/theme.css`)**: `LIVE-3D-HANGAR · TROPHY_CABINET` (`.tw-hangar-caption`), `LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT`, `[Strg+E · F4 Umwelt]` und `v1.5`-Logo-Badge entfernt *(`[SUPERSEDED by v1.9-p1c]`)*; `.tw-start-footer` nutzt `justify-content: flex-end;` (`flex-shrink: 0;`) mit `.tw-corner-tools { margin-left: auto; }` und zeigt `soundsReloadNote` nur nach aktivem Sound-Reload als inline `.tw-badge.is-ok`.
 
-
+## 10. `v1.9-ui` SCI-FI GLASS/BEZEL DESIGN-SYSTEM & HAUPTMENÜ-REDESIGN (`[PLANNED v1.9-ui]`)
+- **Zielbild (Referenz-Screenshot, CSS/HTML/SVG — `0` FPS-Verlust auf Intel iGPU!)**: Abkehr von schlichtem flachem Schwarz + Text hin zu **abgeschrägten Sci-Fi-Glas-Panels** (`clip-path` / SVG-Rahmen mit abgeschnittenen Ecken, `backdrop-filter: blur(8px)`, feine `1px`-Stahl-Bezel & Eck-Nieten/Laschen), die **als globale Design-Tokens in `src/ui/theme.css`** definiert werden — damit alle späteren UIs (`v1.9-p3` Chip-Explain, Phase 5 HUD/Radial/Radar, Phase 7 Werkstatt) automatisch den Look erben!
+- **Branding bleibt `TACTICAL WARFARE`** (kein Umbenennen auf `DURCHBRUCH`; leuchtender Cyan-Weiß-Titel + technischer Untertitel).
+- **Hauptmenü-Elemente (`v1.9-ui`, erster Schritt des Gesamt-Redesigns)**:
+  - **Obere Statusleiste**: Dunkles halbtransparentes Glas mit kompakten **Pill-Badges** (`SCRAP` gold, `POWER-SCORE` blau, `BRACKET`, `RATING`, links Zielkreuz-Icon, rechts Audio-Toggle + kleines Versions-Tag).
+  - **Linkes Kommandopanel**: 5 matte Stahl-Aktionskarten mit klaren Linien-Icons + Untertitel; Primär-CTA (`EINSATZ STARTEN`) mit blauem Innen-Glow & `#38bdf8`-Akzentrahmen; darunter kompakte Sekundär-Pill (`Bootcamp überspringen` falls neu).
+  - **Schlanke untere Fußleiste**: Kompakte Key-Hinweise & Werkzeug-Buttons (inkl. `Reload sounds`, Settings, Codex `[?]`, `[KAMERA / SHOWCASE]`).
+  - **Wahlweiser Hintergrund**: Umschaltbar zwischen **Live-Arena-Überflug** (Default wie seit `v1.9-p1b`) und **3D-Hangar** (`worldRenderer.setHangarMode(true/false)` existiert bereits!).
+  - **Fokus-Regel**: Bestehende Funktionalität (`#tw-menu-testmode`-Starter, `[LIVE-GALERIE]`, `Arena-Duell [VORSCHAU]`, Quests-Container) bleibt 100 % erhalten und wird nur optisch im neuen System gerahmt.
