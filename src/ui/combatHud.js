@@ -670,7 +670,7 @@ export function createCombatHud() {
     return false;
   }
 
-  function renderHud(ctx) {
+  function renderHud(ctx, dt = 0.12) {
     if (!rootEl) return;
     lastCtx = ctx;
     const activeBot = ctx.activeBot ?? null;
@@ -732,7 +732,8 @@ export function createCombatHud() {
         if (aliveKey !== lastAliveKey) {
           hudThrottle.markDirty('alive', { counts, modeTitle, aliveKey });
         }
-        hudThrottle.flush(dt, {
+        const flushDt = Number.isFinite(dt) && dt > 0 ? dt : 0.12;
+        hudThrottle.flush(flushDt, {
           alive: ({ counts: c, modeTitle: mt, aliveKey: ak }) => {
             lastAliveKey = ak;
             if (els.aliveModeTitle) els.aliveModeTitle.textContent = mt;
@@ -1247,8 +1248,9 @@ export function createCombatHud() {
       fps = fpsTime > 0 ? fpsSamples / fpsTime : 0;
       fpsSamples = 0;
       fpsTime = 0;
+      const stepDt = refreshAccum;
       refreshAccum = 0;
-      renderHud(ctx);
+      renderHud(ctx, stepDt);
     }
   }
 
@@ -1294,7 +1296,7 @@ export function createCombatHud() {
     toggleWeaponWheel,
     isWeaponWheelOpen: () => weaponWheelOpen,
     isStatsOpen: () => statsOpen,
-    renderNow: (ctx) => renderHud(ctx),
+    renderNow: (ctx) => renderHud(ctx, 0.12),
   };
   return api;
 }

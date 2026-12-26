@@ -30,6 +30,7 @@ import { createCommandPostSystem } from '../src/gameplay/commandPost.js';
 import { createItemsSystem } from '../src/gameplay/items.js';
 import { createPossessionController } from '../src/gameplay/possession.js';
 import { createWeaponsSystem } from '../src/gameplay/weapons.js';
+import { createCombatHud } from '../src/ui/combatHud.js';
 import { createUiDirtyThrottle } from '../src/ui/uiDirtyThrottle.js';
 import { arenaRegistry, TILE } from '../src/world/arenaRegistry.js';
 import { generateArena } from '../src/world/mazeGenerator.js';
@@ -553,4 +554,121 @@ test('P5a #9, #10 & #11: Smoke LOS block, 2-3/3-4 windows, allowBreakableSightli
 
   wSys.dispose();
   items.dispose();
+});
+
+test('P5a Regression: combatHud.update() & renderNow() flush hudThrottle with defined dt and live DOM without ReferenceError', () => {
+  const makeStubEl = (id = '') => {
+    const children = new Map();
+    const classes = new Set();
+    const el = {
+      id,
+      hidden: false,
+      textContent: '',
+      innerHTML: '',
+      firstChild: null,
+      options: [],
+      style: {
+        cssText: '',
+        width: '',
+        opacity: '',
+        display: '',
+        transform: '',
+        setProperty() {},
+      },
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        toggle: (c, force) => {
+          const next = typeof force === 'boolean' ? force : !classes.has(c);
+          if (next) classes.add(c);
+          else classes.delete(c);
+          return next;
+        },
+        contains: (c) => classes.has(c),
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      appendChild(child) {
+        if (child?.id) children.set(`#${child.id}`, child);
+        return child;
+      },
+      insertBefore(child) {
+        if (child?.id) children.set(`#${child.id}`, child);
+        return child;
+      },
+      insertAdjacentElement() {},
+      querySelector(sel) {
+        if (!children.has(sel)) {
+          const sub = makeStubEl(sel.startsWith('#') ? sel.slice(1) : '');
+          children.set(sel, sub);
+        }
+        return children.get(sel);
+      },
+      querySelectorAll() { return []; },
+      getContext() { return null; },
+      remove() {},
+      setAttribute() {},
+      getAttribute() { return null; },
+    };
+    return el;
+  };
+
+  const registry = new Map();
+  const rootEl = makeStubEl('tw-hud-root');
+  const uplinkWrap = makeStubEl('tw-uplink-wrap');
+  const uplinkFill = makeStubEl('tw-uplink-fill');
+  const uplinkLabel = makeStubEl('tw-uplink-label');
+  registry.set('tw-hud-root', rootEl);
+  registry.set('tw-uplink-wrap', uplinkWrap);
+  registry.set('tw-uplink-fill', uplinkFill);
+  registry.set('tw-uplink-label', uplinkLabel);
+
+  const prevDocument = globalThis.document;
+  const prevWindow = globalThis.window;
+  const hud = createCombatHud();
+  try {
+    globalThis.window = {
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    globalThis.document = {
+      getElementById: (id) => registry.get(id) ?? null,
+      createElement: () => makeStubEl(''),
+      body: makeStubEl('body'),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+
+    hud.init();
+    const aliveCounter = rootEl.querySelector('#tw-test-alive-counter');
+    const testAliveOwn = aliveCounter.querySelector('#tw-test-alive-own');
+    const testAliveEnemy = aliveCounter.querySelector('#tw-test-alive-enemy');
+
+    const blue1 = { id: 'b1', team: 'TEAM_BLUE', hp: 100, maxHp: 100, x: 2, z: 2, chassisId: 'scout' };
+    const blue2 = { id: 'b2', team: 'TEAM_BLUE', hp: 100, maxHp: 100, x: 4, z: 2, chassisId: 'hunter' };
+    const red1 = { id: 'r1', team: 'TEAM_RED', hp: 100, maxHp: 100, x: 10, z: 10, chassisId: 'scout' };
+
+    hud.update(0.15, {
+      isTestMode: true,
+      allBots: [blue1, blue2, red1],
+      slotState: { phase: 'ACTIVE', uplinkCooldownTimer: 3.5, uplinkCooldownMax: 7.0 },
+    });
+    assert.equal(testAliveOwn.textContent, 'BLAU: 2/2');
+    assert.equal(testAliveEnemy.textContent, 'ROT: 1/1');
+    assert.ok(uplinkLabel.textContent.includes('UPLINK CD: 3.5s'), `Unexpected uplinkLabel: ${uplinkLabel.textContent}`);
+
+    hud.renderNow({
+      isTestMode: false,
+      activeSession: { mode: 'solo_std' },
+      allBots: [blue1, red1],
+    });
+    assert.equal(testAliveOwn.textContent, 'BLAU: 1/1');
+    assert.equal(testAliveEnemy.textContent, 'ROT: 1/1');
+  } finally {
+    hud.dispose();
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
 });

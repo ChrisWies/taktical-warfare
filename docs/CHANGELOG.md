@@ -8,7 +8,7 @@ Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 - **Neues Fokus-Modul `src/ui/uiDirtyThrottle.js` (`Kritik #7` `UI_DIRTY_FLAG_THROTTLE`):** `18 Hz` `dirty`-Flag-Coalescing in `ui.js` & `combatHud.js`.
 - **Neue SOT-Exports in `src/config/unitsConfig.js` (re-exportiert über `balanceConfig.js`):** `UPLINK_COOLDOWN_SEC = 7.0`, `TAB_VISOR_CONFIG` (`soloTimeScale: 0.20`), `COVER_PROTECTION_CONFIG` (`lowWallDamageMult: 0.72`), `MED_PAD_CONFIG`, `AI_PICKUP_CONFIG`, `UI_THROTTLE_CONFIG` (`targetHz: 18`), `ANTI_AUTOBATTLER_CONFIG` (`player: 1.0`, `allyAi: 0.85`, `enemyAi: 0.55`, `aiDoorwayYieldSec: 1.2`).
 - **Pad-Split `TILE.MED_PAD = 24`:** `getMedPadTexture()` (grünes `+`-Kreuz in smaragdgrünem Rahmen, alle `16` `ATLAS_SLOTS` bewahrt), `buckets.medPad` in `worldRenderer.js`, `2` symmetrische Pads in `bunker_courtyard` & `1–2` symmetrische BFS-erreichbare Pads per Sub-RNG `medRng` in `mazeGenerator.js` (`+20%` HP alle `4.0s` nach `>3.0s` unbeschossen).
-- **`tests/phase5aCorePacingAndFlow.test.js`** als 32. Test-Suite (`164/164 PASS, 0 fail`).
+- **`tests/phase5aCorePacingAndFlow.test.js`** als 32. Test-Suite (`165/165 PASS, 0 fail` inkl. DOM-gemocktem `combatHud.js`-Regressionstest).
 
 ### Changed
 - **Uniformer TTK-Uplift (`+50%` Basis-HP):** Alle `17` Kampf-Chassis in `CHASSIS_STATS` erhöht (`CARGO_DRONE_CONFIG.hp = 60` unverändert); `tests/voxelDdaWeapons.test.js` liest HP dynamisch (Guardrails `:100` & `:121` unverändert!).
@@ -20,6 +20,7 @@ Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 - **ZIP-Hygiene:** 15 ältere Root-ZIPs entfernt; nur `TACTICAL_WARFARE_p5a.zip` & `TACTICAL_WARFARE_SPECS_p5a.zip` im Repo-Root.
 
 ### Fixed
+- **Hotfix (`src/ui/combatHud.js`):** Fehlenden `dt`-Parameter in `renderHud(ctx, dt = 0.12)` ergänzt (`update()` übergibt akkumuliertes `stepDt`, `renderNow()` `0.12`, `flushDt`-Guard). Zuvor warf `hudThrottle.flush(dt, ...)` nach `0.12s` `ReferenceError: dt is not defined`, wodurch der `rAF`-Loop (`tick()` in `src/main.js`) starb und Kampf-/Testmodus schwarz/eingefroren blieben. Verifiziert via Playwright & Browser-Check (`0` Fehler in Startbildschirm, Testmodus & Solo-Run) + DOM-gemocktem Regressionstest (`165/165 PASS`).
 - `playerController.js` synchronisiert `bot.isCrouching = isCrouching` für konsistenten `LOW_WALL`/`SILL`-Deckungsschutz.
 - `botManager.js` setzt `bot._retreatDomeId = null` zurück, sobald ein Bot keinen aktiven `DOME_SHIELD`-Rückzug mehr hat.
 - Legacy-Tests `possessionController.test.js` & `preP5Paket2a.test.js` rücken sauber über `UPLINK_COOLDOWN_SEC` vor; `voxelDdaWeapons.test.js` prüft dynamisch gegen `CHASSIS_STATS`.
