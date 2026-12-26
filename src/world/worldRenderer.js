@@ -2273,23 +2273,45 @@ export function createWorldRenderer({
         }
       }
 
-      // Active Mortar Impact Target Rings (reuse existing AIR_EVENTS ring pool; fallback = omit if pool absent)
+      // Active Mortar Impact Target Rings (combined: steady team-colored outer ring + inner <=1Hz pulsing red impact ring)
       for (let i = 0; i < activeMortarProjectilesRef.length && emIdx < 64; i += 1) {
         const mp = activeMortarProjectilesRef[i];
         if (!mp || !(mp.impactMarker ?? mp.weaponDef?.impactMarker) || !mp.impactPos) continue;
         const remaining = Math.max(0, (mp.flightTime ?? 0) - (mp.elapsed ?? 0));
         const warnSec = mp.impactWarnSec ?? mp.weaponDef?.impactWarnSec ?? MORTAR_BALLISTICS_CONFIG.impactWarnSec;
-        const inWarn = remaining <= warnSec;
-        const pulse = inWarn ? (0.78 + Math.sin(timeAccum * EPILEPSY_SAFETY_CONFIG.maxLampFlickerRadPerSec) * 0.22) : 1.0;
-        const r = Math.max(0.5, mp.splashRadius ?? 3.0) * pulse;
-        _pos.set(mp.impactPos.x, (mp.impactPos.y ?? 0) + 0.07, mp.impactPos.z);
+        const baseR = Math.max(0.5, mp.splashRadius ?? 3.0);
+        const impactX = mp.impactPos.x;
+        const impactY = mp.impactPos.y ?? 0;
+        const impactZ = mp.impactPos.z;
+
+        // Outer ring: permanent throughout flight, steady team color
+        _pos.set(impactX, impactY + 0.07, impactZ);
         _quat.identity();
-        _scale.set(r, 1, r);
+        _scale.set(baseR, 1, baseR);
         _m4.compose(_pos, _quat, _scale);
         glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
         _color.set(getTeamColor(mp.team ?? mp.shooter?.team ?? 'NEUTRAL_HOSTILE'));
         glowPool.eventMarkers.setColorAt(emIdx, _color);
         emIdx += 1;
+
+        // Inner ring: pulsing red (<=1Hz epilepsy-safe) strictly inside outer ring during final warnSec
+        if (remaining <= warnSec && emIdx < 64) {
+          const warnOmega = Math.min(
+            EPILEPSY_SAFETY_CONFIG.maxLampFlickerRadPerSec,
+            EPILEPSY_SAFETY_CONFIG.maxPulseHz * Math.PI * 2,
+          );
+          const warnProgress = warnSec > 0 ? Math.max(0, Math.min(1, 1 - remaining / warnSec)) : 1;
+          const pulseWave = 0.5 + 0.5 * Math.sin(timeAccum * warnOmega);
+          const innerR = baseR * (0.34 + warnProgress * 0.28 + pulseWave * 0.14);
+          _pos.set(impactX, impactY + 0.085, impactZ);
+          _quat.identity();
+          _scale.set(innerR, 1, innerR);
+          _m4.compose(_pos, _quat, _scale);
+          glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
+          _color.set('#ff1744');
+          glowPool.eventMarkers.setColorAt(emIdx, _color);
+          emIdx += 1;
+        }
       }
 
       glowPool.eventMarkers.count = emIdx;

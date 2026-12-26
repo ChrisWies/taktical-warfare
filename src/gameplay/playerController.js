@@ -1187,6 +1187,8 @@ export function createPlayerController({
       scopeZoom = Math.max(scopeCfg.minZoom, Math.min(scopeCfg.maxZoom, scopeZoom || scopeCfg.defaultZoom));
     }
     sniperScopeActive = canSniperScope;
+    bot.sniperAiming = Boolean(bot.chassisId === 'ghost' && (isAds || sniperScopeActive || (bot.sniperHoldTimer ?? 0) > 0));
+    bot.isSpinningUp = Boolean(frame?.fire && canFire && (activeWpn?.spinUpSec ?? 0) > 0);
     const targetFov = canSniperScope
       ? Math.max(10, Math.min(42, 72 / Math.max(1.5, scopeZoom)))
       : 72;

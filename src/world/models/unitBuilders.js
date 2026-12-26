@@ -253,6 +253,31 @@ function createTaperedVBoxGeometry(topW, bottomW, height, depth, bevel = 0.028) 
   return geo;
 }
 
+/**
+ * Creates a stadium-profile (rounded front & rear ends) track housing geometry
+ * spanning [-width/2, +width/2] on X, [-radius, +radius] on Y, and [-(zHalf+radius), +(zHalf+radius)] on Z.
+ */
+function createRoundedTrackHousingGeometry(width, zHalf, radius, bevel = 0.02) {
+  const b = Math.min(bevel, Math.min(width, radius * 2) * 0.25);
+  const innerR = Math.max(0.01, radius - b);
+  const shape = new THREE.Shape();
+  shape.absarc(zHalf, 0, innerR, -Math.PI / 2, Math.PI / 2, false);
+  shape.absarc(-zHalf, 0, innerR, Math.PI / 2, (3 * Math.PI) / 2, false);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, width - b * 2),
+    bevelEnabled: true,
+    bevelThickness: b,
+    bevelSize: b,
+    bevelSegments: 1,
+    curveSegments: 8,
+  });
+  geo.center();
+  geo.rotateY(Math.PI / 2);
+  return geo;
+}
+
 export function resolveTeamAccentColor(teamId, palette = COLORBLIND_PALETTES.STANDARD) {
   const pal = palette ?? COLORBLIND_PALETTES.STANDARD;
   const isStandardPal = !palette
@@ -389,6 +414,9 @@ function createBaseUnitGroup(chassisId, mats) {
       mineCylinders: [],
       drillPivot: null,
       minigunBarrelPivot: null,
+      minigunBarrelPivotLeft: null,
+      minigunBarrelPivots: [],
+      leftBarrelPivot: null,
       radarDishPivot: null,
       radarSweepRing: null,
       magPulseShieldMesh: null,
@@ -412,6 +440,8 @@ function createBaseUnitGroup(chassisId, mats) {
       trackPhaseR: 0,
       lastYaw: null,
       recoil: 0,
+      minigunSpinVel: 0,
+      sniperAimBlend: 0,
       stutterPhase: 0,
       time: 0,
       hitFlashing: false,
@@ -1479,28 +1509,41 @@ function buildEngiUnit(mats, showContours) {
     pos: [0, 0.32, 0], outline: true, showContours,
   });
 
-  // Tracked base treads + 6 outlined wheels with lug bars + 12 animated track cleats per side
-  const wheelGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.24, 8);
+  // Tracked base treads (rounded stadium housings) + 6 outlined wheels with lug bars + 12 flush animated track cleats per side
+  const wheelGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.24, 8);
   wheelGeo.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wheelGeo);
-  const cleatGeo = createChamferedBoxGeometry(0.24, 0.032, 0.075, 0.006);
+  const cleatGeo = createChamferedBoxGeometry(0.23, 0.032, 0.075, 0.006);
   root.userData.ownedGeometries.push(cleatGeo);
   const ENGI_CLEAT_COUNT = 12;
+  const engiTrackCfg = {
+    xLeft: -0.30,
+    xRight: 0.30,
+    zHalf: 0.30,
+    r: 0.148,
+    yCenter: 0.165,
+    zCenter: 0,
+    trackHalfW: 0.30,
+    housingRadius: 0.14,
+    cleatHalfThick: 0.016,
+  };
   for (const side of [-1, 1]) {
-    addPart(root, createChamferedBoxGeometry(0.22, 0.28, 0.86, 0.03), mats.frameMat, root, {
-      pos: [side * 0.30, 0.16, 0], outline: true, showContours,
+    const trackMesh = addPart(root, createRoundedTrackHousingGeometry(0.22, 0.30, 0.14, 0.018), mats.frameMat, root, {
+      pos: [side * 0.30, 0.165, 0], outline: true, showContours,
     });
-    addPart(root, createChamferedBoxGeometry(0.24, 0.08, 0.78, 0.02), mats.armorMat, root, {
-      pos: [side * 0.30, 0.31, 0], showContours,
+    trackMesh.name = 'tw_track_housing';
+    trackMesh.userData.isRoundedTrackHousing = true;
+    addPart(root, createChamferedBoxGeometry(0.24, 0.055, 0.64, 0.015), mats.armorMat, root, {
+      pos: [side * 0.30, 0.355, 0], showContours,
     });
-    for (const zOff of [-0.26, 0, 0.26]) {
-      const wPivot = createPivotGroup(`engiWheel_${side}_${zOff}`, side * 0.30, 0.14, zOff);
+    for (const zOff of [-0.28, 0, 0.28]) {
+      const wPivot = createPivotGroup(`engiWheel_${side}_${zOff}`, side * 0.30, 0.165, zOff);
       root.add(wPivot);
       const wm = new THREE.Mesh(wheelGeo, mats.weaponMat);
       wPivot.add(wm);
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
-      addPart(wPivot, new THREE.BoxGeometry(0.26, 0.032, 0.17), mats.accentMat, root, {
+      addPart(wPivot, new THREE.BoxGeometry(0.25, 0.032, 0.17), mats.accentMat, root, {
         contour: false,
       });
       pivots.wheelPivots.push(wPivot);
@@ -1510,12 +1553,18 @@ function buildEngiUnit(mats, showContours) {
     const trackArr = side < 0 ? pivots.trackLinksLeft : pivots.trackLinksRight;
     for (let t = 0; t < ENGI_CLEAT_COUNT; t += 1) {
       const cleat = new THREE.Mesh(cleatGeo, mats.weaponMat);
-      cleat.position.set(side * 0.30, 0.315, 0);
+      cleat.position.set(side * 0.30, 0.313, 0);
       root.add(cleat);
       trackArr.push(cleat);
     }
   }
-  pivots.trackConfig = { xLeft: -0.30, xRight: 0.30, zHalf: 0.38, r: 0.155, yCenter: 0.16, zCenter: 0, trackHalfW: 0.30 };
+  pivots.trackConfig = engiTrackCfg;
+  updateTankTrackCleats(pivots.trackLinksLeft, 0, {
+    xPos: engiTrackCfg.xLeft, zHalf: engiTrackCfg.zHalf, r: engiTrackCfg.r, yCenter: engiTrackCfg.yCenter, zCenter: engiTrackCfg.zCenter,
+  });
+  updateTankTrackCleats(pivots.trackLinksRight, 0, {
+    xPos: engiTrackCfg.xRight, zHalf: engiTrackCfg.zHalf, r: engiTrackCfg.r, yCenter: engiTrackCfg.yCenter, zCenter: engiTrackCfg.zCenter,
+  });
 
   // V-shaped upright technician torso mounted directly on waist collar + utility chest pouches
   pivots.bodyPivot.position.set(0, 0.32, 0);
@@ -1770,24 +1819,31 @@ function buildJuggernautUnit(mats, showContours) {
     });
   }
 
-  // Left arm rotary minigun assembly (stationary barrels)
-  addPart(pivots.leftArmPivot, createChamferedBoxGeometry(0.24, 0.24, 0.36, 0.02), mats.weaponMat, root, {
-    pos: [-0.08, -0.38, -0.34], outline: true, showContours,
+  // Left arm: rotating 6-barrel MINIGUN (`minigunBarrelPivotLeft`) + ammo drum + left muzzle anchor
+  const leftBarrelPivot = createPivotGroup('leftBarrelPivot', -0.08, -0.38, -0.34);
+  pivots.leftArmPivot.add(leftBarrelPivot);
+  pivots.leftBarrelPivot = leftBarrelPivot;
+  addPart(leftBarrelPivot, createChamferedBoxGeometry(0.26, 0.26, 0.38, 0.025), mats.weaponMat, root, {
+    pos: [0, 0, 0], outline: true, showContours,
   });
-  addPart(pivots.leftArmPivot, new THREE.CylinderGeometry(0.10, 0.10, 0.22, 8), mats.frameMat, root, {
-    pos: [-0.22, -0.44, -0.32], rot: [0, 0, Math.PI / 2], contour: false,
+  addPart(leftBarrelPivot, new THREE.CylinderGeometry(0.11, 0.11, 0.24, 8), mats.frameMat, root, {
+    pos: [-0.15, -0.06, 0.02], rot: [0, 0, Math.PI / 2], contour: false,
   });
+  const minigunSpinLeft = createPivotGroup('minigunBarrelPivotLeft', 0, 0, -0.46);
+  leftBarrelPivot.add(minigunSpinLeft);
+  pivots.minigunBarrelPivotLeft = minigunSpinLeft;
   for (let i = 0; i < 6; i += 1) {
     const a = (i / 6) * Math.PI * 2;
-    addPart(pivots.leftArmPivot, new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6), mats.weaponMat, root, {
-      pos: [-0.08 + Math.cos(a) * 0.075, -0.38 + Math.sin(a) * 0.075, -0.78], rot: [Math.PI / 2, 0, 0], contour: false,
+    addPart(minigunSpinLeft, new THREE.CylinderGeometry(0.024, 0.024, 0.70, 6), mats.weaponMat, root, {
+      pos: [Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0], rot: [Math.PI / 2, 0, 0], contour: false,
     });
   }
-  addPart(pivots.leftArmPivot, new THREE.CylinderGeometry(0.105, 0.105, 0.06, 8), mats.frameMat, root, {
-    pos: [-0.08, -0.38, -0.96], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
+  addPart(minigunSpinLeft, new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8), mats.frameMat, root, {
+    pos: [0, 0, -0.22], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
+  addMuzzleAnchor(minigunSpinLeft, root, 0, 0, -0.36, 'muzzle_juggernaut_L');
 
-  // Right arm: rotating 6-barrel MINIGUN (`minigunBarrelPivot`) + ammo drum
+  // Right arm: rotating 6-barrel MINIGUN (`minigunBarrelPivot`) + ammo drum + right muzzle anchor (added last for default barrelSide=1)
   pivots.barrelPivot.position.set(0.08, -0.38, -0.34);
   pivots.rightArmPivot.add(pivots.barrelPivot);
   addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.26, 0.26, 0.38, 0.025), mats.weaponMat, root, {
@@ -1809,7 +1865,8 @@ function buildJuggernautUnit(mats, showContours) {
   addPart(minigunSpin, new THREE.CylinderGeometry(0.11, 0.11, 0.06, 8), mats.frameMat, root, {
     pos: [0, 0, -0.22], rot: [Math.PI / 2, 0, 0], contour: false, outline: true, showContours,
   });
-  addMuzzleAnchor(minigunSpin, root, 0, 0, -0.36, 'muzzle_juggernaut');
+  addMuzzleAnchor(minigunSpin, root, 0, 0, -0.36, 'muzzle_juggernaut_R');
+  pivots.minigunBarrelPivots = [minigunSpinLeft, minigunSpin];
 
   return root;
 }
@@ -1830,40 +1887,75 @@ function buildMoleSapperUnit(mats, showContours) {
   addPart(pivots.bodyPivot, createWedgeGeometry(0.76, 0.34, 1.06, 0.56, 0.03), mats.armorMat, root, {
     pos: [0, 0.18, 0.05], outline: true, showContours,
   });
-  const moleCleatGeo = createChamferedBoxGeometry(0.20, 0.03, 0.075, 0.005);
+  const moleCleatGeo = createChamferedBoxGeometry(0.195, 0.03, 0.075, 0.005);
   root.userData.ownedGeometries.push(moleCleatGeo);
   const MOLE_CLEAT_COUNT = 12;
+  const moleTrackCfg = {
+    xLeft: -0.44,
+    xRight: 0.44,
+    zHalf: 0.36,
+    r: 0.127,
+    yCenter: 0.12,
+    zCenter: 0.05,
+    trackHalfW: 0.44,
+    housingRadius: 0.12,
+    cleatHalfThick: 0.015,
+  };
   for (const side of [-1, 1]) {
-    addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.18, 0.24, 0.96, 0.02), mats.frameMat, root, {
+    const trackMesh = addPart(pivots.bodyPivot, createRoundedTrackHousingGeometry(0.18, 0.36, 0.12, 0.015), mats.frameMat, root, {
       pos: [side * 0.44, 0.12, 0.05], outline: true, showContours,
     });
-    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.035, 0.045, 0.68), mats.accentMat, root, {
-      pos: [side * 0.535, 0.16, 0.05], contour: false,
+    trackMesh.name = 'tw_track_housing';
+    trackMesh.userData.isRoundedTrackHousing = true;
+    addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.035, 0.045, 0.64), mats.accentMat, root, {
+      pos: [side * 0.535, 0.12, 0.05], contour: false,
     });
     const trackArr = side < 0 ? pivots.trackLinksLeft : pivots.trackLinksRight;
     for (let t = 0; t < MOLE_CLEAT_COUNT; t += 1) {
       const cleat = new THREE.Mesh(moleCleatGeo, mats.weaponMat);
-      cleat.position.set(side * 0.44, 0.25, 0.05);
+      cleat.position.set(side * 0.44, 0.247, 0.05);
       pivots.bodyPivot.add(cleat);
       trackArr.push(cleat);
     }
   }
-  pivots.trackConfig = { xLeft: -0.44, xRight: 0.44, zHalf: 0.42, r: 0.13, yCenter: 0.12, zCenter: 0.05, trackHalfW: 0.44 };
+  pivots.trackConfig = moleTrackCfg;
+  updateTankTrackCleats(pivots.trackLinksLeft, 0, {
+    xPos: moleTrackCfg.xLeft, zHalf: moleTrackCfg.zHalf, r: moleTrackCfg.r, yCenter: moleTrackCfg.yCenter, zCenter: moleTrackCfg.zCenter,
+  });
+  updateTankTrackCleats(pivots.trackLinksRight, 0, {
+    xPos: moleTrackCfg.xRight, zHalf: moleTrackCfg.zHalf, r: moleTrackCfg.r, yCenter: moleTrackCfg.yCenter, zCenter: moleTrackCfg.zCenter,
+  });
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.28, 0.06, 0.05), mats.visorMat, root, {
     pos: [0, 0.34, -0.32], contour: false,
   });
 
-  // Large conical rotating front drill head (anthracite)
-  const drillPivot = createPivotGroup('drillPivot', 0, 0.18, -0.58);
+  // Stationary drill socket & stepped mounting flange deeply seated into the wedge chassis
+  addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.225, 0.235, 0.26, 8), mats.frameMat, root, {
+    pos: [0, 0.18, -0.35], rot: [Math.PI / 2, 0, 0], contour: false,
+  });
+  const drillFlange = addPart(pivots.bodyPivot, new THREE.CylinderGeometry(0.255, 0.255, 0.07, 10), mats.armorHighlightMat, root, {
+    pos: [0, 0.18, -0.465], rot: [Math.PI / 2, 0, 0], outline: true, showContours,
+  });
+  drillFlange.name = 'tw_mole_drill_flange';
+
+  // Large conical rotating front drill head (anthracite) with overlapping drive coupling ring
+  const drillPivot = createPivotGroup('drillPivot', 0, 0.18, -0.49);
   pivots.bodyPivot.add(drillPivot);
   pivots.drillPivot = drillPivot;
-  addPart(drillPivot, new THREE.ConeGeometry(0.24, 0.58, 8), mats.weaponMat, root, {
-    pos: [0, 0, -0.24], rot: [-Math.PI / 2, 0, 0], outline: true, showContours,
+  addPart(drillPivot, new THREE.CylinderGeometry(0.245, 0.25, 0.07, 10), mats.frameMat, root, {
+    pos: [0, 0, -0.02], rot: [Math.PI / 2, 0, 0], contour: false,
   });
-  addPart(drillPivot, new THREE.TorusGeometry(0.17, 0.03, 6, 8), mats.frameMat, root, {
-    pos: [0, 0, -0.06], contour: false,
+  const drillCone = addPart(drillPivot, new THREE.ConeGeometry(0.24, 0.60, 8), mats.weaponMat, root, {
+    pos: [0, 0, -0.32], rot: [-Math.PI / 2, 0, 0], outline: true, showContours,
   });
-  addMuzzleAnchor(drillPivot, root, 0, 0, -0.53, 'muzzle_mole_sapper');
+  drillCone.name = 'tw_mole_drill_cone';
+  addPart(drillPivot, new THREE.TorusGeometry(0.21, 0.025, 6, 8), mats.frameMat, root, {
+    pos: [0, 0, -0.10], contour: false,
+  });
+  addPart(drillPivot, new THREE.TorusGeometry(0.135, 0.022, 6, 8), mats.frameMat, root, {
+    pos: [0, 0, -0.32], contour: false,
+  });
+  addMuzzleAnchor(drillPivot, root, 0, 0, -0.62, 'muzzle_mole_sapper');
 
   // 3 yellow C4 charges strapped to back
   for (let i = 0; i < 3; i += 1) {
@@ -2450,19 +2542,32 @@ function buildSiegeTankUnit(mats, showContours) {
   meta.hasIndependentTurret = true;
   meta.veteranMountPos = [0, 1.72, 0];
 
-  // Wide tracked sponsons + armored side skirts + 8 outlined road wheels + 18 animated track cleats per side
-  const wg = new THREE.CylinderGeometry(0.22, 0.22, 0.48, 8);
+  // Wide rounded tracked sponsons + armored side skirts + 8 outlined road wheels + 18 flush animated track cleats per side
+  const wg = new THREE.CylinderGeometry(0.21, 0.21, 0.48, 8);
   wg.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wg);
-  const cleatGeo = createChamferedBoxGeometry(0.49, 0.045, 0.13, 0.008);
+  const cleatGeo = createChamferedBoxGeometry(0.48, 0.045, 0.13, 0.008);
   root.userData.ownedGeometries.push(cleatGeo);
   const TRACK_CLEAT_COUNT = 18;
+  const tankTrackCfg = {
+    xLeft: -0.88,
+    xRight: 0.88,
+    zHalf: 0.98,
+    r: 0.265,
+    yCenter: 0.29,
+    zCenter: 0,
+    trackHalfW: 0.88,
+    housingRadius: 0.25,
+    cleatHalfThick: 0.0225,
+  };
   for (const side of [-1, 1]) {
-    addPart(root, createChamferedBoxGeometry(0.46, 0.50, 2.44, 0.03), mats.frameMat, root, {
-      pos: [side * 0.88, 0.30, 0], outline: true, showContours,
+    const trackMesh = addPart(root, createRoundedTrackHousingGeometry(0.46, 0.98, 0.25, 0.022), mats.frameMat, root, {
+      pos: [side * 0.88, 0.29, 0], outline: true, showContours,
     });
-    addPart(root, createChamferedBoxGeometry(0.50, 0.16, 2.42, 0.025), mats.armorMat, root, {
-      pos: [side * 0.88, 0.60, 0], showContours,
+    trackMesh.name = 'tw_track_housing';
+    trackMesh.userData.isRoundedTrackHousing = true;
+    addPart(root, createChamferedBoxGeometry(0.50, 0.12, 2.12, 0.02), mats.armorMat, root, {
+      pos: [side * 0.88, 0.635, 0], showContours,
     });
     // Angled armored side skirt plates
     addPart(root, createWedgeGeometry(0.12, 0.32, 2.26, 0.72, 0.02), mats.armorHighlightMat, root, {
@@ -2471,14 +2576,14 @@ function buildSiegeTankUnit(mats, showContours) {
     addPart(root, new THREE.BoxGeometry(0.04, 0.055, 2.04), mats.accentMat, root, {
       pos: [side * 1.21, 0.52, 0], contour: false,
     });
-    for (const zOff of [-0.90, -0.30, 0.30, 0.90]) {
-      const wPivot = createPivotGroup(`tankRoadWheel_${side}_${zOff}`, side * 0.88, 0.24, zOff);
+    for (const zOff of [-0.92, -0.31, 0.31, 0.92]) {
+      const wPivot = createPivotGroup(`tankRoadWheel_${side}_${zOff}`, side * 0.88, 0.28, zOff);
       root.add(wPivot);
       const wm = new THREE.Mesh(wg, mats.weaponMat);
       wPivot.add(wm);
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
-      addPart(wPivot, new THREE.BoxGeometry(0.50, 0.05, 0.34), mats.accentMat, root, {
+      addPart(wPivot, new THREE.BoxGeometry(0.50, 0.05, 0.32), mats.accentMat, root, {
         contour: false,
       });
       pivots.wheelPivots.push(wPivot);
@@ -2488,11 +2593,18 @@ function buildSiegeTankUnit(mats, showContours) {
     const trackArr = side < 0 ? pivots.trackLinksLeft : pivots.trackLinksRight;
     for (let t = 0; t < TRACK_CLEAT_COUNT; t += 1) {
       const cleat = new THREE.Mesh(cleatGeo, mats.weaponMat);
-      cleat.position.set(side * 0.88, 0.55, 0);
+      cleat.position.set(side * 0.88, 0.555, 0);
       root.add(cleat);
       trackArr.push(cleat);
     }
   }
+  pivots.trackConfig = tankTrackCfg;
+  updateTankTrackCleats(pivots.trackLinksLeft, 0, {
+    xPos: tankTrackCfg.xLeft, zHalf: tankTrackCfg.zHalf, r: tankTrackCfg.r, yCenter: tankTrackCfg.yCenter, zCenter: tankTrackCfg.zCenter,
+  });
+  updateTankTrackCleats(pivots.trackLinksRight, 0, {
+    xPos: tankTrackCfg.xRight, zHalf: tankTrackCfg.zHalf, r: tankTrackCfg.r, yCenter: tankTrackCfg.yCenter, zCenter: tankTrackCfg.zCenter,
+  });
 
   // Heavy multi-layer sloped tank hull (chassis)
   pivots.bodyPivot.name = 'chassis';
@@ -2752,8 +2864,8 @@ function updateTankTrackCleats(cleats, phaseDist, xPosOrCfg) {
   if (!cleats || cleats.length === 0) return;
   const isCfg = xPosOrCfg && typeof xPosOrCfg === 'object';
   const xPos = isCfg ? xPosOrCfg.xPos : xPosOrCfg;
-  const zHalf = isCfg ? xPosOrCfg.zHalf : 1.02;
-  const r = isCfg ? xPosOrCfg.r : 0.27;
+  const zHalf = isCfg ? xPosOrCfg.zHalf : 0.98;
+  const r = isCfg ? xPosOrCfg.r : 0.265;
   const yCenter = isCfg ? xPosOrCfg.yCenter : 0.29;
   const zCenter = isCfg ? (xPosOrCfg.zCenter ?? 0) : 0;
   const straightLen = zHalf * 2;
@@ -2773,7 +2885,7 @@ function updateTankTrackCleats(cleats, phaseDist, xPosOrCfg) {
       const a = (s - straightLen) / r;
       z = zHalf + Math.sin(a) * r;
       y = yCenter + Math.cos(a) * r;
-      rotX = -a;
+      rotX = a;
     } else if (s < straightLen * 2 + arcLen) {
       const u = s - (straightLen + arcLen);
       z = zHalf - u;
@@ -2783,7 +2895,7 @@ function updateTankTrackCleats(cleats, phaseDist, xPosOrCfg) {
       const a = (s - (straightLen * 2 + arcLen)) / r;
       z = -zHalf - Math.sin(a) * r;
       y = yCenter - Math.cos(a) * r;
-      rotX = Math.PI - a;
+      rotX = Math.PI + a;
     }
     const c = cleats[i];
     c.position.set(xPos, y, z + zCenter);
@@ -3025,23 +3137,88 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   }
 
   if (pivots.barrelPivot) {
+    const baseX = pivots.barrelPivot.userData.baseX ?? pivots.barrelPivot.position.x;
+    const baseY = pivots.barrelPivot.userData.baseY ?? pivots.barrelPivot.position.y;
     const baseZ = pivots.barrelPivot.userData.baseZ ?? pivots.barrelPivot.position.z;
     const baseRotX = pivots.barrelPivot.userData.baseRotX ?? pivots.barrelPivot.rotation.x;
+    pivots.barrelPivot.userData.baseX = baseX;
+    pivots.barrelPivot.userData.baseY = baseY;
     pivots.barrelPivot.userData.baseZ = baseZ;
     pivots.barrelPivot.userData.baseRotX = baseRotX;
     if (chassisId === 'mortar') {
       pivots.barrelPivot.rotation.x = baseRotX + anim.recoil * 0.9;
-    } else {
+    } else if (chassisId !== 'ghost') {
       pivots.barrelPivot.position.z = baseZ + anim.recoil * 0.65;
     }
   }
-  if (pivots.rightArmPivot && anim.recoil > 0.001) {
+  if (pivots.leftBarrelPivot) {
+    const lBaseZ = pivots.leftBarrelPivot.userData.baseZ ?? pivots.leftBarrelPivot.position.z;
+    pivots.leftBarrelPivot.userData.baseZ = lBaseZ;
+    pivots.leftBarrelPivot.position.z = lBaseZ + anim.recoil * 0.65;
+  }
+  if (chassisId !== 'ghost' && pivots.rightArmPivot && anim.recoil > 0.001) {
     pivots.rightArmPivot.rotation.x += anim.recoil * 0.85;
   }
+  if (chassisId === 'juggernaut' && pivots.leftArmPivot && anim.recoil > 0.001) {
+    pivots.leftArmPivot.rotation.x += anim.recoil * 0.85;
+  }
 
-  // Juggernaut minigun barrel spin
-  if (pivots.minigunBarrelPivot && (unitState.isFiring || anim.recoil > 0.01)) {
-    pivots.minigunBarrelPivot.rotation.z += dt * 28.0;
+  // Ghost sniper shoulder-aim animation (smooth raise before shot, level barrel, smooth lower after shot)
+  let ghostHeadRoll = 0;
+  if (chassisId === 'ghost') {
+    const wantsAim = Boolean(
+      unitState.sniperAiming
+      || unitState.isAiming
+      || unitState.isAds
+      || unitState.sniperScoped
+      || (unitState.sniperHoldTimer ?? 0) > 0
+      || anim.recoil > 0.02,
+    );
+    if (dt === 0 && typeof unitState.sniperAimBlend === 'number') {
+      anim.sniperAimBlend = Math.max(0, Math.min(1, unitState.sniperAimBlend));
+    } else if (wantsAim) {
+      anim.sniperAimBlend = Math.min(1, (anim.sniperAimBlend ?? 0) + dt * 4.0);
+    } else {
+      anim.sniperAimBlend = Math.max(0, (anim.sniperAimBlend ?? 0) - dt * 2.5);
+    }
+    const b = anim.sniperAimBlend ?? 0;
+    const aim = b * b * (3 - 2 * b);
+    const bBaseX = pivots.barrelPivot?.userData?.baseX ?? 0;
+    const bBaseY = pivots.barrelPivot?.userData?.baseY ?? 0;
+    const bBaseZ = pivots.barrelPivot?.userData?.baseZ ?? 0;
+    if (pivots.rightArmPivot) {
+      pivots.rightArmPivot.rotation.x = swing * 0.4 * (1 - aim) + aim * 1.08 + (anim.recoil > 0.001 ? anim.recoil * 0.85 : 0);
+      pivots.rightArmPivot.rotation.y = aim * 0.14;
+    }
+    if (pivots.barrelPivot) {
+      pivots.barrelPivot.rotation.x = -aim * 1.08 + anim.recoil * 0.25;
+      pivots.barrelPivot.position.set(
+        bBaseX - aim * 0.06,
+        bBaseY + aim * 0.08,
+        bBaseZ + aim * 0.14 + anim.recoil * 0.65,
+      );
+    }
+    if (pivots.leftArmPivot) {
+      pivots.leftArmPivot.rotation.x = -swing * 0.55 * (1 - aim) + aim * 1.10;
+      pivots.leftArmPivot.rotation.y = -aim * 0.44;
+      pivots.leftArmPivot.rotation.z = aim * 0.12;
+    }
+    if (pivots.headPivot) {
+      pivots.headPivot.rotation.x = -aim * 0.08;
+    }
+    ghostHeadRoll = -aim * 0.06;
+  }
+
+  // Juggernaut twin minigun barrel spin (smooth spin-down)
+  const wantsSpin = Boolean(unitState.isFiring || unitState.isSpinningUp || (unitState.firingVisualTimer ?? 0) > 0 || anim.recoil > 0.01);
+  if (wantsSpin) {
+    anim.minigunSpinVel = 28.0;
+  } else {
+    anim.minigunSpinVel = Math.max(0, (anim.minigunSpinVel ?? 0) - dt * 65.0);
+  }
+  if (anim.minigunSpinVel > 0.01) {
+    if (pivots.minigunBarrelPivot) pivots.minigunBarrelPivot.rotation.z += dt * anim.minigunSpinVel;
+    if (pivots.minigunBarrelPivotLeft) pivots.minigunBarrelPivotLeft.rotation.z -= dt * anim.minigunSpinVel;
   }
 
   // Mole sapper front drill spin
@@ -3095,10 +3272,10 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     anim.stutterPhase += dt * 19;
     const tilt = Math.sin(anim.stutterPhase) * 0.065;
     if (pivots.bodyPivot) pivots.bodyPivot.rotation.z = tilt;
-    if (pivots.headPivot) pivots.headPivot.rotation.z = -tilt * 1.4;
+    if (pivots.headPivot) pivots.headPivot.rotation.z = ghostHeadRoll - tilt * 1.4;
   } else {
     if (pivots.bodyPivot) pivots.bodyPivot.rotation.z = 0;
-    if (pivots.headPivot) pivots.headPivot.rotation.z = 0;
+    if (pivots.headPivot) pivots.headPivot.rotation.z = ghostHeadRoll;
   }
 
   // 4. Aegis Shield Active State
@@ -3224,7 +3401,7 @@ export function computeBotMuzzleOrigin(bot, { barrelSide = 1 } = {}) {
   let ly = base[1];
   const lz = base[2];
 
-  if (chassisId === 'siege_tank' || chassisId === 'interceptor_drone') {
+  if (chassisId === 'siege_tank' || chassisId === 'interceptor_drone' || chassisId === 'juggernaut') {
     lx = Math.abs(lx) * (barrelSide < 0 ? -1 : 1);
   }
   if (chassisId === 'mole_sapper' && bot.burrowed) {

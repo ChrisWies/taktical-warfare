@@ -45,7 +45,7 @@ test('v1.9-p1b #2 & #11: Quests title has no counters, flyover badge updated, an
   const uiSrc = fs.readFileSync('src/ui/ui.js', 'utf8');
   assert.match(uiSrc, /QUESTS \/\/ TACTICAL_CONTRACTS<\/strong>/);
   assert.equal(uiSrc.includes('claimedCount'), false);
-  assert.match(uiSrc, /LIVE-ARENA-ÜBERFLUG \/\/ EINSATZBEREIT/);
+  // LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT status badge was intentionally removed in v1.9-p1c.
 
   const css = fs.readFileSync('src/ui/theme.css', 'utf8');
   assert.match(css, /\.tw-start-screen\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;/);

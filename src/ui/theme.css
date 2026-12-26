@@ -1123,7 +1123,7 @@ optgroup {
 .tw-start-footer {
   flex-shrink: 0;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: flex-end;
   gap: 12px;
 }
@@ -1141,6 +1141,7 @@ optgroup {
 
 .tw-corner-tools {
   pointer-events: auto;
+  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

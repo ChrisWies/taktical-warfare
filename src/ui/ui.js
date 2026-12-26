@@ -515,7 +515,6 @@ export function createUiManager() {
     const doneCount = (ob.bootcampCompleted ?? []).filter(Boolean).length;
     const isBootcampSkipped = Boolean(ob.bootcampSkipped);
     const defaultStage = Math.min(10, doneCount + 1);
-    const trophyCount = (meta.unlockedTrophies ?? []).length;
 
     const ac = meta.activeContracts ?? {};
     const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
@@ -528,7 +527,6 @@ export function createUiManager() {
         <div class="tw-panel tw-start-hero${hangarPhotoMode ? ' is-photo-mode' : ''}">
           <div class="tw-start-logo-row">
             <h1 class="tw-start-logo">${BRANDING.START_SCREEN_LOGO}</h1>
-            <span class="tw-badge is-info">v1.5</span>
           </div>
           <div class="tw-start-sub">${BRANDING.START_SCREEN_SUBLINE}</div>
           <nav class="tw-main-nav" aria-label="Hauptmenü">
@@ -577,7 +575,6 @@ export function createUiManager() {
           <section class="tw-panel tw-start-testmode-panel" id="tw-menu-testmode" aria-label="Testmodus">
             <div class="tw-onboarding-head">
               <strong style="color:var(--mark);">TESTMODUS // GROSS-ARENEN &amp; SANDBOX</strong>
-              <span class="tw-badge is-mark">[Strg+E · F4 Umwelt]</span>
             </div>
             <div class="tw-testmode-controls" style="margin-top:6px;">
               <select class="tw-select" id="tw-testmode-size" aria-label="Arena-Größe" style="flex:1;min-width:98px;">
@@ -610,10 +607,12 @@ export function createUiManager() {
         </div>
 
         <div class="tw-start-right-col">
+          ${hangarPhotoMode ? `
           <div class="tw-hangar-stage-tag" style="pointer-events:auto;">
-            <span class="tw-badge is-info">LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT</span>
-            ${hangarPhotoMode ? '<span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span> <button type="button" class="tw-btn tw-btn-gold" id="tw-hangar-snap">📷 FOTO (PNG)</button>' : ''}
+            <span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span>
+            <button type="button" class="tw-btn tw-btn-gold" id="tw-hangar-snap">📷 FOTO (PNG)</button>
           </div>
+          ` : ''}
           <aside class="tw-panel tw-start-contracts-panel" aria-label="Quests und Aufträge">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0;">
               <strong style="font-size:12px;color:#00d8ff;">QUESTS // TACTICAL_CONTRACTS</strong>
@@ -639,10 +638,7 @@ export function createUiManager() {
       </div>
 
       <div class="tw-start-footer">
-        <div class="tw-hangar-caption">
-          LIVE-3D-HANGAR · TROPHY_CABINET (${trophyCount}/${TROPHY_CABINET_MILESTONES.length} Hologramme)
-          ${soundsReloadNote ? ` · <span style="color:var(--chip-aktion);">${soundsReloadNote}</span>` : ''}
-        </div>
+        ${soundsReloadNote ? `<span class="tw-badge is-ok" style="color:var(--chip-aktion);pointer-events:auto;">${soundsReloadNote}</span>` : ''}
         <div class="tw-corner-tools">
           <button type="button" class="tw-btn" id="tw-tool-manual" title="Feldhandbuch [Shift+F1]">[?] Codex</button>
           <button type="button" class="tw-btn${hangarPhotoMode ? ' tw-btn-gold' : ''}" id="tw-tool-photo">[KAMERA / SHOWCASE]</button>

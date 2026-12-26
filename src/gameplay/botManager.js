@@ -1735,7 +1735,23 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         const cdMin = fireMode === 'Sperrfeuer' ? 0.6 : fireMode === 'Einzelschuss' ? 1.3 : 0.95;
         const spread = fireMode === 'Sperrfeuer' ? 0.2 : fireMode === 'Einzelschuss' ? 0.08 : 0.14;
         bot.aiFireCd = (bot.aiFireCd ?? 0.9) - dt;
-        if (aimAligned && bot.aiFireCd <= 0) {
+        const isGhostSniper = bot.chassisId === 'ghost';
+        if (isGhostSniper) {
+          bot.sniperAiming = bot.aiFireCd <= 0.35;
+        }
+        let ghostReadyToFire = true;
+        if (isGhostSniper && aimAligned && bot.aiFireCd <= 0) {
+          bot.sniperAiming = true;
+          bot.sniperAimPrep = (bot.sniperAimPrep ?? 0) + dt;
+          if (bot.sniperAimPrep < 0.26) {
+            ghostReadyToFire = false;
+          }
+        }
+        if (aimAligned && bot.aiFireCd <= 0 && ghostReadyToFire) {
+          if (isGhostSniper) {
+            bot.sniperAimPrep = 0;
+            bot.sniperHoldTimer = 0.35;
+          }
           bot.aiFireCd = cdMin + activeRng.next() * 0.45;
           const muzzleOrigin = worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot);
           const targetIsDrone = isFlyingDroneBot(target);
@@ -1770,8 +1786,14 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
             },
           );
         }
-      } else if (TURRET_CHASSIS_SET.has(bot.chassisId)) {
-        bot.turretYaw = rotateTowardsAngle(bot.turretYaw ?? bot.yaw ?? 0, bot.yaw ?? 0, turnRate * 0.7 * dt);
+      } else {
+        if (bot.chassisId === 'ghost') {
+          bot.sniperAiming = false;
+          bot.sniperAimPrep = 0;
+        }
+        if (TURRET_CHASSIS_SET.has(bot.chassisId)) {
+          bot.turretYaw = rotateTowardsAngle(bot.turretYaw ?? bot.yaw ?? 0, bot.yaw ?? 0, turnRate * 0.7 * dt);
+        }
       }
     }
   }

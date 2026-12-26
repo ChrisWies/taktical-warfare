@@ -1437,6 +1437,10 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     }
 
     shooter.recoilOffset = def.id === 'RAILGUN' ? 0.18 : 0.09;
+    shooter.firingVisualTimer = Math.max(shooter.firingVisualTimer ?? 0, 0.28);
+    if (shooter.chassisId === 'ghost') {
+      shooter.sniperHoldTimer = Math.max(shooter.sniperHoldTimer ?? 0, 0.35);
+    }
     shooter.spreadBloom = Math.min(0.08, (shooter.spreadBloom ?? 0) + (def.spread ?? 0.02) * 0.45);
     stats.shotsFired += 1;
 
@@ -1483,6 +1487,8 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     if (!bot) return;
     if ((bot.emergencyCooldown ?? 0) > 0) bot.emergencyCooldown = Math.max(0, bot.emergencyCooldown - dt);
     if ((bot.recoilOffset ?? 0) > 0) bot.recoilOffset = Math.max(0, bot.recoilOffset - dt * 1.1);
+    if ((bot.firingVisualTimer ?? 0) > 0) bot.firingVisualTimer = Math.max(0, bot.firingVisualTimer - dt);
+    if ((bot.sniperHoldTimer ?? 0) > 0) bot.sniperHoldTimer = Math.max(0, bot.sniperHoldTimer - dt);
     if ((bot.spreadBloom ?? 0) > 0) bot.spreadBloom = Math.max(0, bot.spreadBloom - dt * 0.18);
     if ((bot.hitFlashTimer ?? 0) > 0) bot.hitFlashTimer = Math.max(0, bot.hitFlashTimer - dt);
 

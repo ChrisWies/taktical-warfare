@@ -92,7 +92,7 @@
 - `WEAPON_HUD_RULES`: `hudColorEqualsTracer=true` | `WEAPON_DESC_TEMPLATE='Optimal {optRange} m, max {maxRange} m'`.
 - `SOLAR_HARVESTER_CONFIG`: `dayStart='07:00'`; `dayEnd='18:00'`; `dayRegenHp=2`; `dayEnergyBonus=0.15`; `nightRegenHp=1`.
 - `OVERCHARGED_CAPACITOR_CONFIG`: `fireRateBonus=0.20`; `overheatAfterSec=4.0`; `lockoutSec=1.5`.
-- `MORTAR_BALLISTICS_CONFIG`: `gravity=9.8`; `windDriftDefault=0.25`; `impactWarnSec=0.5`; `minFlightSecDefault=0.8`; `arcPeakClamp=20.0`.
+- `MORTAR_BALLISTICS_CONFIG`: `gravity=9.8`; `windDriftDefault=0.25`; `impactWarnSec=1.2` *(früher `0.5` `[SUPERSEDED by v1.9-p1c]`)*; `minFlightSecDefault=0.8`; `arcPeakClamp=20.0`.
 
 ### 4.2 `[IMPLEMENTED v1.7-P4]` Phase-4 Safety & Combat-Feedback Configs (`src/config/uiAudioConfig.js`, re-exportiert via `balanceConfig.js`)
 - **`EPILEPSY_SAFETY_CONFIG`**: `maxFlashSec=0.1`; `maxPulseHz=1`; `maxLampFlickerRadPerSec=4`; `maxLedBlinkHz=1`.

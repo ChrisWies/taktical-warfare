@@ -143,4 +143,13 @@
 - **`mole_sapper` (`#21`)**: `12` animierte Ketten-Glieder pro Seite + `trackConfig` (`xLeft/Right: ±0.44, zHalf: 0.42, r: 0.13, yCenter: 0.12, zCenter: 0.05, trackHalfW: 0.44`).
 - **`mule` & `awacs_rover` (`#21`)**: Differential-Räder (`leftWheelPivots`/`rightWheelPivots`) + Stollen-Balken; `light_apc` & `siege_tank` Stollen-Balken; `updateTankTrackCleats()` akzeptiert `{ xPos, zHalf, r, yCenter, zCenter }` sowie Legacy-`xPos` (`siege_tank` `-0.88/0.88`).
 
+## 10. `v1.9-p1c` 3D-, KETTEN-, WAFFEN- & POSEN-NACHSCHLIFF (`[IMPLEMENTED v1.9-p1c]`)
+- **Abgerundete Kettengehäuse + bündige Kettenglieder (`siege_tank`, `engi`, `mole_sapper`)**:
+  - Neue Geometrie `createRoundedTrackHousingGeometry(width, zHalf, radius, bevel)` (Stadium-Profil vorne/hinten rund, `tw_track_housing`, `userData.isRoundedTrackHousing = true`).
+  - Tangenten-Winkel-Fix in `updateTankTrackCleats()` (`rotX = +a` hinten, `rotX = Math.PI + a` vorne; Fallback-Defaults `zHalf = 0.98`, `r = 0.265`, `yCenter = 0.29`); Build-Time-Initialisierung bei `phaseDist = 0`.
+  - Bündige Passung (`r - cleatHalfThick <= housingRadius`) ohne Luftspalt: `engi` (`12` Glieder/Seite, `zHalf=0.30, r=0.148, housingRadius=0.14, yCenter=0.165, bodyPivot.y=0.32`), `mole_sapper` (`12` Glieder/Seite, `zHalf=0.36, r=0.127, housingRadius=0.12, yCenter=0.12, zCenter=0.05`), `siege_tank` (`18` Glieder/Seite, `zHalf=0.98, r=0.265, housingRadius=0.25, yCenter=0.29`).
+- **`mole_sapper`-Bohrkegel & Flansch**: Stationäre Buchse (`z=-0.35`) + abgestufter Verbindungsflansch (`tw_mole_drill_flange`, `z=-0.465`) im `bodyPivot` + überlappender rotierender Antriebsring + `tw_mole_drill_cone` (`ConeGeometry(0.24, 0.60, 8)`) + 2 Kragenringe; `muzzle_mole_sapper` bei `drillPivot z=-0.62` (exakt `[0, 0.40, -1.11]`).
+- **`juggernaut` Zwillings-Minigun**: Linke Minigun symmetrisch drehbar aufgebaut (`leftBarrelPivot`, `minigunBarrelPivotLeft`, `minigunBarrelPivots: [L, R]`); `muzzle_juggernaut_L` **vor** `muzzle_juggernaut_R` registriert (Standard `barrelSide=1` bleibt rechts); gegenläufige Rotation (`+28`/`-28 rad/s` mit weichem Auslauf `minigunSpinVel`), beidseitiger Rückstoß, `computeBotMuzzleOrigin` `barrelSide = -1/+1` (`±0.80`), alternierendes Feuern über `worldRenderer.getBotMuzzleOrigin` **ohne DPS-Verdopplung** (`MINIGUN`: `12 DMG`, `16/s`, `1` Pellet).
+- **`ghost` Sniper Schulter-Anschlag**: Weiches Anlegen vor dem Schuss (`sniperAimBlend` smoothstep, Rampe `+4.0/s`, Absenken `-2.5/s`); `rightArmPivot.rot.x` / `barrelPivot.rot.x` `±1.08 rad`, `leftArmPivot.rot.x` `1.10 rad` (Hand & Gewehr steigen gemeinsam auf Schulterhöhe, Mündung `~1.15m`, Lauf waagerecht `dir.y ≈ 0`); `ghostHeadRoll` (`-aim * 0.06`) bleibt mit Low-HP-Stutter kompatibel.
+
 

@@ -133,4 +133,8 @@
 - **Live-Galerie 2-Spalten-Layout (`src/ui/unitGalleryModal.js`, `#17`, `#18`)**: `#tw-gallery-body` (`grid-template-columns: 270px minmax(0,1fr)`), `#tw-gallery-strip` (`repeat(2, minmax(0,1fr))`, scrollbar), freie 3D-Bühne rechts, `#tw-gallery-footer` darunter mit `.tw-gallery-meta-card` (`position: static; max-width: none;`) + Teamfarben + Feuer-Button *(`9x2` oben + überlagertes Overlay `[SUPERSEDED by v1.9-p1b]`)*.
 - **Chip-Editor & Tooltips (`#12`, `#13`, `#14`)**: `[STANDARD]`-Button (`#tw-chip-reset-defaults`), `[data-tip-ignore]` unterdrückt Hover-Tooltips auf `#tw-chip-explain-btn` und `[data-prio-info]`.
 
+## 9. `v1.9-p1c` CHIP-EDITOR-FILTER & HAUPTMENÜ-BEREINIGUNG (`[IMPLEMENTED v1.9-p1c]`)
+- **Chip-Editor-Kategorien (`src/ui/chipEditor.js`)**: `CHIP_CATEGORY_ORDER = ['SENSOR', 'BEDINGUNG', 'AKTION', 'FUNK']`; der frühere **`ALLE`**-Tab ist entfernt *(`[SUPERSEDED by v1.9-p1c]`)*, Default `categoryFilter = 'SENSOR'`. `.tw-tab-bar` wird nur gerendert, wenn `getInsertableCategoriesForRow()` mindestens `1` Kategorie mit noch einfügbarem Chip liefert (bei `AKTION`+`FUNK` belegt, `6/6`-Zeile oder vollem `ACE`-Hauptslot: keine Tabs bis `[X]` löscht).
+- **Hauptmenü & Start-Footer (`src/ui/ui.js`, `src/ui/theme.css`)**: `LIVE-3D-HANGAR · TROPHY_CABINET` (`.tw-hangar-caption`), `LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT`, `[Strg+E · F4 Umwelt]` und `v1.5`-Logo-Badge entfernt *(`[SUPERSEDED by v1.9-p1c]`)*; `.tw-start-footer` nutzt `justify-content: flex-end;` (`flex-shrink: 0;`) mit `.tw-corner-tools { margin-left: auto; }` und zeigt `soundsReloadNote` nur nach aktivem Sound-Reload als inline `.tw-badge.is-ok`.
+
 

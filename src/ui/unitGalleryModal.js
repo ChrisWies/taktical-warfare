@@ -289,6 +289,8 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   let lastMouseY = 0;
 
   let actionTimer = 0;
+  let ghostAimTimer = 0;
+  let ghostShotFired = false;
   let recoilOffset = 0;
   let muzzleBarrelIdx = 0;
   let animTime = 0;
@@ -432,6 +434,8 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       orbitDist = framing.dist;
       orbitTarget.set(0, 0, 0);
       actionTimer = 0;
+      ghostAimTimer = 0;
+      ghostShotFired = false;
       recoilOffset = 0;
       muzzleBarrelIdx = 0;
     }
@@ -508,13 +512,26 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     stopPreviewSound();
     const meta = getUnitMeta(selectedUnitId);
     if (!meta.hasWeapon || !meta.soundKey) return;
-    const anchors = currentUnitGroup?.userData?.muzzleAnchors ?? [];
-    if (anchors.length > 1) {
-      muzzleBarrelIdx = (muzzleBarrelIdx + 1) % anchors.length;
-    } else {
+    if (selectedUnitId === 'ghost') {
+      ghostAimTimer = 0.95;
+      ghostShotFired = false;
+      actionTimer = 0;
+      recoilOffset = 0;
       muzzleBarrelIdx = 0;
+      return;
     }
-    actionTimer = 0.42;
+    const anchors = currentUnitGroup?.userData?.muzzleAnchors ?? [];
+    if (selectedUnitId === 'juggernaut') {
+      muzzleBarrelIdx = 0;
+      actionTimer = 0.56;
+    } else {
+      if (anchors.length > 1) {
+        muzzleBarrelIdx = (muzzleBarrelIdx + 1) % anchors.length;
+      } else {
+        muzzleBarrelIdx = 0;
+      }
+      actionTimer = 0.42;
+    }
     recoilOffset = 0.22;
     syncMuzzleFlashTransform();
     if (audioEngine?.play) {
@@ -563,6 +580,23 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
         animTime += dt;
 
         const meta = getUnitMeta(selectedUnitId);
+        if (selectedUnitId === 'ghost' && ghostAimTimer > 0) {
+          ghostAimTimer = Math.max(0, ghostAimTimer - dt);
+          if (ghostAimTimer <= 0.63 && !ghostShotFired) {
+            ghostShotFired = true;
+            actionTimer = 0.24;
+            recoilOffset = 0.22;
+            syncMuzzleFlashTransform();
+            if (meta.soundKey && audioEngine?.play) {
+              const res = audioEngine.play(meta.soundKey, { volume: 0.75, loop: false });
+              activePreviewVoice = {
+                voiceId: res?.voiceId ?? null,
+                key: res?.key ?? meta.soundKey,
+              };
+            }
+          }
+        }
+
         if (currentUnitGroup) {
           const isDrill = selectedUnitId === 'mole_sapper';
           const isMinigun = selectedUnitId === 'juggernaut';
@@ -577,6 +611,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
             turretYaw: Math.sin(animTime * 0.55) * 0.65,
             recoilOffset,
             isFiring: actionTimer > 0,
+            sniperAiming: selectedUnitId === 'ghost' && ghostAimTimer > 0.35,
             aegisShieldActive: selectedUnitId === 'aegis',
             burrowed: false,
             hoverHeight: 0,
@@ -590,6 +625,12 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
             recoilOffset = Math.max(0, recoilOffset - dt * 1.45);
           }
           if (actionTimer > 0) {
+            if (selectedUnitId === 'juggernaut') {
+              const anchors = currentUnitGroup.userData?.muzzleAnchors ?? [];
+              if (anchors.length > 1) {
+                muzzleBarrelIdx = Math.floor((0.56 - actionTimer) / 0.12) % anchors.length;
+              }
+            }
             syncMuzzleFlashTransform();
           }
         }
@@ -598,7 +639,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
           actionTimer = Math.max(0, actionTimer - dt);
           if (muzzleFlashGroup) {
             muzzleFlashGroup.visible = selectedUnitId === 'juggernaut'
-              ? Math.floor(actionTimer * 28) % 2 === 0
+              ? actionTimer > 0.05
               : actionTimer > 0.16;
             muzzleFlashGroup.scale.setScalar(0.85 + Math.sin(animTime * 48) * 0.2);
           }
@@ -737,6 +778,8 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   function close() {
     if (!openState) return;
     openState = false;
+    ghostAimTimer = 0;
+    ghostShotFired = false;
     stopPreviewSound();
     if (rafId !== null) {
       cancelAnimationFrame(rafId);

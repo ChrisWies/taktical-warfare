@@ -121,4 +121,17 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
   - Alle `17` bewaffneten Einheiten spielen einmalig ihren nicht-loopenden Waffen-Sound (`getWeapon(defaultWeapons[0])?.audioKey`, `loop: false`); unbewaffnete `CARGO_DRONE` hat `hasWeapon: false, soundKey: null` (Button deaktiviert `KEINE WAFFE (VERSORGUNG)`); `stopPreviewSound()` stoppt aktive Stimmen bei Wechsel/Feuern/Close.
 - **Tests**: `tests/preP5Paket1b.test.js` (28. Test-Suite, `139/139 PASS`).
 
+## 9. `v1.9-p1c` PRE-P5-WELLE PAKET 1C ADDENDUM (`[IMPLEMENTED v1.9-p1c]`)
+- **Hauptmenü-Bereinigung (`src/ui/ui.js`, `src/ui/theme.css`)**:
+  - `LIVE-3D-HANGAR · TROPHY_CABINET` (`.tw-hangar-caption`), `LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT`, `[Strg+E · F4 Umwelt]`-Badge im Testmodus-Panel und das veraltete `v1.5`-Badge am Logo wurden entfernt *(`[SUPERSEDED by v1.9-p1c]`)*; `.tw-hangar-stage-tag` erscheint nur noch im aktiven `hangarPhotoMode` (`KAMERA / SHOWCASE AKTIV` + `FOTO (PNG)`).
+  - Funktionaler `#tw-menu-testmode`-Starter, `[LIVE-GALERIE]`-Button, `Arena-Duell / Team-Skirmish [VORSCHAU]`, `[KAMERA / SHOWCASE]` und `Reload sounds` (rechtsbündiger Footer, inline Status-Badge nur nach Reload) bleiben vollständig erhalten.
+- **Chip-Editor (`src/ui/chipEditor.js`)**:
+  - `CHIP_CATEGORY_ORDER` (`['SENSOR', 'BEDINGUNG', 'AKTION', 'FUNK']`); der Button **`ALLE`** wurde entfernt *(`[SUPERSEDED by v1.9-p1c]`)*, Default `categoryFilter = 'SENSOR'`, `importState()` ignoriert `'ALL'`.
+  - `getRowStageState()` und `canInsertChipIntoRow()` erzwingen max. `1` `AKTION` **und** max. `1` `FUNK` pro Prioritätszeile (`competing_funk`), plus `6/6`-Limit und `ACE`-Limit (`1` Haupt-Chip).
+  - `getInsertableCategoriesForRow()` blendet bei gewählter Prioritätszeile **nur** Kategorien mit `>= 1` einfügbarem Chip ein (`filteredLib` zeigt keine bereits gesetzten Chips); ist kein Chip mehr einfügbar, werden **keine Kategorie-Tabs** angezeigt, bis mit `[X]` wieder gelöscht wird.
+- **Live-Galerie (`src/ui/unitGalleryModal.js`)**:
+  - `juggernaut` Zwillings-Minigun-Vorschau (`actionTimer = 0.56`, alternierender `muzzleBarrelIdx` zwischen links/rechts alle `~0.12s`, ohne 28-Hz-Strobe).
+  - `ghost` Sniper Schulter-Anschlag-Sequenz (`ghostAimTimer = 0.95`, `sniperAiming` vor Schuss; Sound/Blitz/Rückstoß erst bei `<= 0.63`, danach weiches Absenken).
+- **Tests**: `tests/preP5Paket1c.test.js` (29. Test-Suite, `145/145 PASS`).
+
 

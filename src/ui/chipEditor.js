@@ -232,6 +232,8 @@ export const CHIP_STAGE_ORDER = Object.freeze({
   FUNK: 2,
 });
 
+export const CHIP_CATEGORY_ORDER = Object.freeze(['SENSOR', 'BEDINGUNG', 'AKTION', 'FUNK']);
+
 export function isChipCompatibleWithChassis(chipId, chassisId) {
   const def = CHIP_CATALOG[chipId];
   if (!def) return false;
@@ -567,7 +569,8 @@ export function rowContainsChip(stack = [], targetKey = 'PRIO_5', chipId = '') {
 }
 
 export function getRowStageState(stack = [], targetKey = 'PRIO_5') {
-  const entries = getRowEntries(stack, targetKey);
+  const target = parseTargetKey(targetKey);
+  const entries = getRowEntries(stack, target.targetKey);
   let hasSensor = false;
   let hasCondition = false;
   let hasAction = false;
@@ -603,12 +606,20 @@ export function getRowStageState(stack = [], targetKey = 'PRIO_5') {
   }
 
   let allowedCategories;
-  if (maxStage <= 0) {
+  if (!target.isAceReserve && count >= MAX_CHIPS_PER_ROW) {
+    allowedCategories = [];
+  } else if (target.isAceReserve && mainCount >= 1) {
+    allowedCategories = maxStage <= 1 ? ['BEDINGUNG'] : [];
+  } else if (maxStage <= 0) {
     allowedCategories = ['SENSOR', 'BEDINGUNG', 'AKTION', 'FUNK'];
   } else if (maxStage === 1) {
     allowedCategories = ['BEDINGUNG', 'AKTION', 'FUNK'];
+  } else if (hasAction && hasFunk) {
+    allowedCategories = [];
   } else if (hasAction) {
     allowedCategories = ['FUNK'];
+  } else if (hasFunk) {
+    allowedCategories = ['AKTION'];
   } else {
     allowedCategories = ['AKTION', 'FUNK'];
   }
@@ -671,6 +682,13 @@ export function canInsertChipIntoRow(bot, chipId, targetKey = 'PRIO_5', options 
         message: `In ${lbl} ist bereits ein AKTION-Chip vorhanden.`,
       };
     }
+    if (def.category === 'FUNK' && stageState.hasFunk) {
+      return {
+        allowed: false,
+        reason: 'competing_funk',
+        message: `In ${lbl} ist bereits ein FUNK-Chip vorhanden.`,
+      };
+    }
   }
 
   return { allowed: true, reason: 'ok', message: '' };
@@ -678,6 +696,12 @@ export function canInsertChipIntoRow(bot, chipId, targetKey = 'PRIO_5', options 
 
 export function getInsertableChipsForRow(bot, targetKey = 'PRIO_5', options = {}) {
   return CHIP_IDS.filter((id) => canInsertChipIntoRow(bot, id, targetKey, options).allowed);
+}
+
+export function getInsertableCategoriesForRow(bot, targetKey = 'PRIO_5', options = {}) {
+  const insertable = getInsertableChipsForRow(bot, targetKey, options);
+  const present = new Set(insertable.map((id) => CHIP_CATALOG[id]?.category).filter(Boolean));
+  return CHIP_CATEGORY_ORDER.filter((cat) => present.has(cat));
 }
 
 function formatParamSummary(chipId, params = {}) {
@@ -1113,7 +1137,7 @@ export function createChipEditor() {
   let containerEl = null;
   let botRef = null;
   let unlockedChips = new Set(CHIP_IDS);
-  let categoryFilter = 'ALL';
+  let categoryFilter = 'SENSOR';
   let searchQuery = '';
   let selectedTarget = 'PRIO_5';
   let selectedSlotIdx = -1;
@@ -1451,22 +1475,31 @@ export function createChipEditor() {
     const activeOc = overclocks.find((o) => o.matchesChassis) ?? overclocks[0] ?? null;
 
     const q = searchQuery.trim().toLowerCase();
-    const activeRowStage = getRowStageState(stack, selectedTarget);
-    const chipInsertChecks = new Map();
-    const filteredLib = CHIP_IDS.filter((id) => {
-      const c = CHIP_CATALOG[id];
-      const catOk = categoryFilter === 'ALL' || c.category === categoryFilter;
-      if (!catOk) return false;
-      if (q && !id.toLowerCase().includes(q) && !(c.shortDesc ?? '').toLowerCase().includes(q)) return false;
-      const inActiveRow = rowContainsChip(stack, selectedTarget, id);
-      const check = canInsertChipIntoRow(botRef, id, selectedTarget, {
-        unlockedChips,
-        checkChassis: true,
-        checkOrder: true,
-      });
-      chipInsertChecks.set(id, check);
-      return inActiveRow || check.allowed;
+    const insertableIds = getInsertableChipsForRow(botRef, selectedTarget, {
+      unlockedChips,
+      checkChassis: true,
+      checkOrder: true,
     });
+    const availableCategories = getInsertableCategoriesForRow(botRef, selectedTarget, {
+      unlockedChips,
+      checkChassis: true,
+      checkOrder: true,
+    });
+    if (availableCategories.length === 0) {
+      categoryFilter = null;
+    } else if (!availableCategories.includes(categoryFilter)) {
+      categoryFilter = availableCategories[0];
+    }
+    const chipInsertChecks = new Map();
+    const filteredLib = !categoryFilter
+      ? []
+      : insertableIds.filter((id) => {
+        const c = CHIP_CATALOG[id];
+        if (!c || c.category !== categoryFilter) return false;
+        if (q && !id.toLowerCase().includes(q) && !(c.shortDesc ?? '').toLowerCase().includes(q)) return false;
+        chipInsertChecks.set(id, { allowed: true, reason: 'ok', message: '' });
+        return true;
+      });
 
     const activeTargetLabel = getTargetLabel(selectedTarget);
 
@@ -1502,13 +1535,11 @@ export function createChipEditor() {
     });
     const compat = CHIP_COMPAT_NOTES[inspectedDef?.id] ?? ['Alle Chassis'];
 
-    const catTabs = [
-      { id: 'ALL', label: 'ALLE', color: '#E6EDF3' },
-      { id: 'SENSOR', label: 'SENSOR', color: CHIP_CATEGORY_COLORS.SENSOR ?? '#00D8FF' },
-      { id: 'BEDINGUNG', label: 'BEDINGUNG', color: CHIP_CATEGORY_COLORS.BEDINGUNG ?? '#FFC400' },
-      { id: 'AKTION', label: 'AKTION', color: CHIP_CATEGORY_COLORS.AKTION ?? '#00E676' },
-      { id: 'FUNK', label: 'FUNK', color: CHIP_CATEGORY_COLORS.FUNK ?? '#D500F9' },
-    ];
+    const catTabs = availableCategories.map((cat) => ({
+      id: cat,
+      label: cat,
+      color: CHIP_CATEGORY_COLORS[cat] ?? '#E6EDF3',
+    }));
 
     const budgetWarn = used > max
       ? `<div class="tw-badge is-warn" style="justify-content:center;">Achtung: Command-Budget überschritten (${used}/${max} PT)</div>`
@@ -1573,7 +1604,7 @@ export function createChipEditor() {
       </div>
 
       <div class="tw-chip-editor">
-        <!-- Spalte 1: CHIP-BIBLIOTHEK (62 individuelle Icons, gefiltert nach Stufe & Chassis) -->
+        <!-- Spalte 1: CHIP-BIBLIOTHEK (nur aktuell einfügbare Kategorien & Chips für die gewählte Zeile) -->
         <div class="tw-panel tw-chip-col">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
             <strong>CHIP-BIBLIOTHEK (<span class="tw-num">${filteredLib.length}/${CHIP_IDS.length}</span>)</strong>
@@ -1586,46 +1617,51 @@ export function createChipEditor() {
             <button type="button" class="tw-target-pill is-ace${selectedTarget === 'ACE' ? ' is-active' : ''}" data-select-target="ACE" title="3-Sterne-Veteran Bonus-Slot">ACE</button>
           </div>
           <div class="tw-chip-stage-hint">
-            ${escapeHtml(activeTargetLabel)} · ERLAUBT: ${escapeHtml(activeRowStage.allowedCategories.join(' / '))}
+            ${availableCategories.length === 0
+              ? `${escapeHtml(activeTargetLabel)} · KEINE WEITEREN CHIPS EINFÜGBAR — ERST MIT [X] LÖSCHEN`
+              : `${escapeHtml(activeTargetLabel)} · VERFÜGBAR: ${escapeHtml(availableCategories.join(' / '))}`}
           </div>
           <input type="search" class="tw-input" id="tw-chip-search" placeholder="Chips durchsuchen..." value="${escapeHtml(searchQuery)}" />
+          ${catTabs.length > 0 ? `
           <div class="tw-tab-bar" style="padding-bottom:6px;gap:4px;">
             ${catTabs.map((t) => `
               <button type="button" class="tw-tab-btn${categoryFilter === t.id ? ' is-active' : ''}" data-lib-cat="${t.id}" style="font-size:10px;padding:3px 7px;border-bottom:2px solid ${t.color};">${t.label}</button>
             `).join('')}
           </div>
+          ` : ''}
           <div style="display:flex;flex-direction:column;gap:5px;">
-            ${filteredLib.length === 0
-              ? `<div class="tw-prio-empty">Keine einfügbaren Chips in diesem Filter für ${escapeHtml(activeTargetLabel)} (${escapeHtml(activeRowStage.allowedCategories.join(' / '))} · Chassis: ${escapeHtml(String(botRef.chassisId ?? 'hunter').toUpperCase())}).</div>`
-              : filteredLib.map((id) => {
-                const c = CHIP_CATALOG[id];
-                const isUnlocked = unlockedChips.has(id);
-                const color = CHIP_CATEGORY_COLORS[c.category] ?? '#00D8FF';
-                const inActiveRow = rowContainsChip(stack, selectedTarget, id);
-                const check = chipInsertChecks.get(id) ?? { allowed: true, message: '' };
-                const blocked = !inActiveRow && !check.allowed;
-                return `
-                  <div class="tw-chip-item${previewLibChipId === id && !selectedSlot ? ' is-selected' : ''}${blocked ? ' is-stage-blocked' : ''}"
-                       draggable="${isUnlocked && !combatLocked && !blocked && !inActiveRow}" data-lib-chip="${id}" data-cat="${c.category}" data-preview-chip="${id}"
-                       data-tip-title="${c.id}" data-tip-cat="${c.category}" data-tip-desc="${escapeHtml(c.shortDesc)}"
-                       data-tip-stats="${c.points} PT | Unlock: ${escapeHtml(c.unlock)}" data-tip-protip="${escapeHtml(blocked ? check.message : (c.proTip ?? ''))}"
-                       style="${isUnlocked ? '' : 'opacity:0.45;'}">
-                    <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
-                      <span class="tw-chip-icon-box" style="color:${color};border-color:${color};background:${color}18;">
-                        ${getChipIconSvg(id, { size: 17 })}
-                      </span>
-                      <div style="overflow:hidden;min-width:0;">
-                        <div style="display:flex;align-items:center;gap:5px;">
-                          <strong style="font-size:11px;white-space:nowrap;">${id}</strong>
-                          <span class="tw-badge tw-num" style="padding:1px 4px;font-size:9px;color:${color};border-color:${color};">${c.points} PT</span>
+            ${availableCategories.length === 0
+              ? `<div class="tw-prio-empty">Keine weiteren Chips in ${escapeHtml(activeTargetLabel)} einfügbar — erst einen Chip mit [X] entfernen.</div>`
+              : filteredLib.length === 0
+                ? `<div class="tw-prio-empty">Keine einfügbaren Chips in diesem Filter für ${escapeHtml(activeTargetLabel)} (${escapeHtml(availableCategories.join(' / '))} · Chassis: ${escapeHtml(String(botRef.chassisId ?? 'hunter').toUpperCase())}).</div>`
+                : filteredLib.map((id) => {
+                  const c = CHIP_CATALOG[id];
+                  const isUnlocked = unlockedChips.has(id);
+                  const color = CHIP_CATEGORY_COLORS[c.category] ?? '#00D8FF';
+                  const check = chipInsertChecks.get(id) ?? { allowed: true, message: '' };
+                  const blocked = !check.allowed;
+                  return `
+                    <div class="tw-chip-item${previewLibChipId === id && !selectedSlot ? ' is-selected' : ''}${blocked ? ' is-stage-blocked' : ''}"
+                         draggable="${isUnlocked && !combatLocked && !blocked}" data-lib-chip="${id}" data-cat="${c.category}" data-preview-chip="${id}"
+                         data-tip-title="${c.id}" data-tip-cat="${c.category}" data-tip-desc="${escapeHtml(c.shortDesc)}"
+                         data-tip-stats="${c.points} PT | Unlock: ${escapeHtml(c.unlock)}" data-tip-protip="${escapeHtml(blocked ? check.message : (c.proTip ?? ''))}"
+                         style="${isUnlocked ? '' : 'opacity:0.45;'}">
+                      <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                        <span class="tw-chip-icon-box" style="color:${color};border-color:${color};background:${color}18;">
+                          ${getChipIconSvg(id, { size: 17 })}
+                        </span>
+                        <div style="overflow:hidden;min-width:0;">
+                          <div style="display:flex;align-items:center;gap:5px;">
+                            <strong style="font-size:11px;white-space:nowrap;">${id}</strong>
+                            <span class="tw-badge tw-num" style="padding:1px 4px;font-size:9px;color:${color};border-color:${color};">${c.points} PT</span>
+                          </div>
+                          <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.shortDesc)}</div>
                         </div>
-                        <div style="font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.shortDesc)}</div>
                       </div>
+                      <button type="button" class="tw-btn" data-add-chip="${id}" title="${escapeHtml(blocked ? check.message : `In ${activeTargetLabel} einfügen`)}" style="padding:3px 7px;" ${!isUnlocked || combatLocked || blocked ? 'disabled' : ''}>+</button>
                     </div>
-                    <button type="button" class="tw-btn" data-add-chip="${id}" title="${escapeHtml(inActiveRow ? 'Bereits in Zeile' : (blocked ? check.message : `In ${activeTargetLabel} einfügen`))}" style="padding:3px 7px;" ${!isUnlocked || combatLocked || inActiveRow || blocked ? 'disabled' : ''}>${inActiveRow ? '✓' : '+'}</button>
-                  </div>
-                `;
-              }).join('')}
+                  `;
+                }).join('')}
           </div>
         </div>
 
@@ -2353,7 +2389,7 @@ export function createChipEditor() {
       if (snapshot.selectedCondIdx === null || typeof snapshot.selectedCondIdx === 'number') {
         selectedCondIdx = snapshot.selectedCondIdx;
       }
-      if (snapshot.categoryFilter) categoryFilter = snapshot.categoryFilter;
+      if (snapshot.categoryFilter && snapshot.categoryFilter !== 'ALL') categoryFilter = snapshot.categoryFilter;
       if (typeof snapshot.searchQuery === 'string') searchQuery = snapshot.searchQuery;
     },
     dispose() {

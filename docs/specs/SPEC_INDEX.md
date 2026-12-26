@@ -1,6 +1,6 @@
 # SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
-# TACTICAL WARFARE v1.9-p1b IST / v1.9 Zero-Loss Spec
-# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 28 Test-Suiten
+# TACTICAL WARFARE v1.9-p1c IST / v1.9 Zero-Loss Spec
+# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 29 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
@@ -70,9 +70,9 @@
 | `08_SPEC_UI_THEME_AND_ICONS.md` | `theme.css` Tokens, Colorblind CSS-Overrides, Phase-4 Typografie, **62 SVG-Chip-Vektormotive**, Galerie, `CHIP_ERROR_BADGES`-Trigger, Battleplan, HUD/Scope/Radar, `Escape`-Kette | UI-Theme |
 
 ### `docs/` (Multi-Chat-Gedächtnis)
-- `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8` + `v1.9-p1b/p2a/p2b/p3`), Commit-Hashes, Gemini-Modus, Startprompt (`v1.9-p2a`), Zero-Loss-Gate.
-- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3` -> `v1.9-p1` -> `v1.9-p1b`).
-- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.9-p1b`), ehrliche Schulden & Regressions-Guardrails.
+- `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8` + `v1.9-p1b/p1c/p2a/p2b/p3`), Commit-Hashes, Gemini-Modus, Startprompt (`v1.9-p2a`), Zero-Loss-Gate.
+- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3` -> `v1.9-p1` -> `v1.9-p1b` -> `v1.9-p1c`).
+- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.9-p1c`), ehrliche Schulden & Regressions-Guardrails.
 
 ## 5. STATUS-TAG-LEGENDE
 - **`[IMPLEMENTED v1.6]`** — Live im Code vor Phase 1 (verifizierter Bestand).
@@ -84,6 +84,7 @@
 - **`[IMPLEMENTED Stufe 3]`** — In Stufe 3 (`v1.8-stage3`) umgesetzt.
 - **`[IMPLEMENTED v1.9-p1]`** — In PRE-P5-Welle Paket 1 (`v1.9-p1`, `60f114f`) umgesetzt.
 - **`[IMPLEMENTED v1.9-p1b]`** — In PRE-P5-Welle Paket 1B (`v1.9-p1b`) umgesetzt.
+- **`[IMPLEMENTED v1.9-p1c]`** — In PRE-P5-Welle Paket 1C (`v1.9-p1c`) umgesetzt.
 - **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code nachweislich noch offen (z. B. historisch `possession.js:879 updateAutonomousBots()`, in Stufe 3 aufgelöst).
 - **`[PLANNED v1.9-p2a]` / `[PLANNED v1.9-p2b]` / `[PLANNED v1.9-p3]` / `[PLANNED P5]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).

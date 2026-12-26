@@ -2,6 +2,31 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-p1c — PRE-P5-Welle Paket 1C: 3D-, Optik- & UI-Nachschliff] — 2026-12-26
+### Added
+- **`createRoundedTrackHousingGeometry()`** in `src/world/models/unitBuilders.js` (abgerundetes Stadium-Kettengehäuse `tw_track_housing` mit `isRoundedTrackHousing: true`).
+- **`tw_mole_drill_flange`**, stationäre Bohrbuchse, überlappender rotierender Antriebsring & zwei Kragenringe am `mole_sapper`-Bohrkegel (`muzzle_mole_sapper` exakt `[0, 0.40, -1.11]`).
+- **`leftBarrelPivot`**, **`minigunBarrelPivotLeft`**, **`minigunBarrelPivots`**, **`muzzle_juggernaut_L/R`**, **`minigunSpinVel`** & **`sniperAimBlend`** in `src/world/models/unitBuilders.js` (+ `firingVisualTimer`/`sniperHoldTimer` in `src/gameplay/weapons.js`, `sniperAiming`/`sniperAimPrep` in `src/gameplay/botManager.js`, `sniperAiming`/`isSpinningUp` in `src/gameplay/playerController.js`).
+- **`CHIP_CATEGORY_ORDER`** & **`getInsertableCategoriesForRow()`** in `src/ui/chipEditor.js` (inkl. `competing_funk`-Prüfung).
+- **`tests/preP5Paket1c.test.js`** als 29. Test-Suite (`145/145 PASS, 0 fail`).
+
+### Changed
+- **3D-Kettenfahrzeuge (`src/world/models/unitBuilders.js`)**: `siege_tank` (`18` Glieder/Seite), `engi` (`12` Glieder/Seite, `bodyPivot.y = 0.32`) und `mole_sapper` (`12` Glieder/Seite) nutzen abgerundete Kettengehäuse mit ausgerichteten Schutzblechen/Rollen und bündig um die Rundung laufenden Kettengliedern (`r - cleatHalfThick <= housingRadius`, Build-Time-Initialisierung bei `phaseDist = 0`).
+- **Mörser-Warnkreis (`src/config/unitsConfig.js`, `src/config/weaponsRegistry.js`, `src/world/worldRenderer.js`)**: `impactWarnSec` von `0.5s` auf **`1.2s`** erhöht; dauerhafter äußerer Teamfarb-Ring + innerer pulsierender (`<=1Hz`, `warnOmega <= 4.0 rad/s`) roter Einschlag-Ring (`#ff1744`, streng innerhalb `0.84 * baseR`) im bestehenden `glowPool.eventMarkers`-Pool (`0` neue Draw-Calls).
+- **Chip-Editor & Live-Galerie (`src/ui/chipEditor.js`, `src/ui/unitGalleryModal.js`)**: Default `categoryFilter = 'SENSOR'`, max. `1` `AKTION` + `1` `FUNK` pro Prioritätszeile, Kategorie-Tabs nur für Kategorien mit `>= 1` einfügbarem Chip (`0` Tabs bis `[X]` löscht); Live-Galerie zeigt alternierendes `juggernaut`-Zwillings-Minigun-Feuer (ohne 28-Hz-Strobe) & `ghost`-Schulter-Anschlag-Sequenz (`ghostAimTimer`).
+- **Startscreen-Footer (`src/ui/theme.css`, `src/ui/ui.js`)**: `.tw-start-footer` rechtsbündig (`justify-content: flex-end; flex-shrink: 0;`), `.tw-corner-tools` mit `margin-left: auto;`; `soundsReloadNote` erscheint nur nach aktivem Reload als inline `.tw-badge.is-ok`.
+- **Zero-Loss-Spec-Sync** (`SPEC_INDEX`, `01A`, `02`, `03`, `05A`, `07`, `08`, `BACKLOG_TRACEABILITY`, `ROADMAP_PROGRESS`, `BUILD_STATUS`, `CHANGELOG`) + `tests/preP5Paket1b.test.js` Badge-Assertion angepasst.
+
+### Fixed
+- **Halbkreis-Tangentenwinkel in `updateTankTrackCleats()`**: Vorzeichenfehler korrigiert (`rotX = +a` hinten, `rotX = Math.PI + a` vorne; Fallback-Defaults auf `zHalf = 0.98, r = 0.265, yCenter = 0.29`), sodass Kettenglieder bei `engi`, `mole_sapper` und `siege_tank` bündig und tangential um die Rundungen laufen.
+- **`juggernaut` linke Minigun & `ghost` Schulter-Anschlag**: Linke Minigun dreht gegenläufig (`-28 rad/s`) mit eigenem `muzzleAnchor` (DPS unverändert: `MINIGUN` `12 DMG / 16/s / 1 Pellet`); `ghost` hebt Gewehr vor dem Schuss weich auf Schulterhöhe (`±1.08 rad`, Mündung `~1.15m`, Lauf waagerecht, kompatibel mit Low-HP-Head-Stutter via `ghostHeadRoll`) und senkt danach wieder ab.
+
+### Removed
+- **Chip-Editor**: Kategorie-Button **`ALLE`** (`id: 'ALL'`) entfernt (`importState()` ignoriert `'ALL'`).
+- **Hauptmenü (`src/ui/ui.js`)**: Kasten `LIVE-3D-HANGAR · TROPHY_CABINET` (`.tw-hangar-caption`), Status-Badge `LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT` (`.tw-hangar-stage-tag` bleibt nur im aktiven `hangarPhotoMode`), Hinweis-Badge `[Strg+E · F4 Umwelt]` im Testmodus-Panel und veraltetes `v1.5`-Badge am Logo entfernt (Testmodus-Starter, `[LIVE-GALERIE]`, `Arena-Duell [VORSCHAU]`, `[KAMERA / SHOWCASE]` & `Reload sounds` bleiben erhalten).
+
+---
+
 ## [v1.9-p1b — PRE-P5-Welle Paket 1B: UI, Audio, Chip-Editor, Live-Galerie, 3D-Modelle, Mörser-Teamfarbe & Menü-Überflug] — 2026-12-26
 ### Added
 - **`computeMenuFlyoverCameraPose()`** in `src/gameplay/playerController.js` (zentrierter langsamer Arena-Überflug im Hauptmenü).
