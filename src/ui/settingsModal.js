@@ -151,6 +151,18 @@ export function createSettingsModal() {
           <label class="tw-card">FPS-Zähler (oben rechts)
             <label><input type="checkbox" data-check="graphics.fpsCounter" ${g.fpsCounter !== false ? 'checked' : ''} /> Aktiv (Default AN)</label>
           </label>
+          <label class="tw-card">Hauptmenü-Hintergrund
+            <select class="tw-select" data-set="graphics.menuBackground">
+              <option value="flyover" ${(g.menuBackground ?? 'flyover') === 'flyover' ? 'selected' : ''}>Live-Arena-Überflug (Standard)</option>
+              <option value="hangar" ${g.menuBackground === 'hangar' ? 'selected' : ''}>3D-Hangar</option>
+            </select>
+          </label>
+          <label class="tw-card">Fadenkreuz-Neutralfarbe
+            <select class="tw-select" data-set="graphics.crosshairNeutralColor">
+              <option value="#39FF14" ${(g.crosshairNeutralColor ?? '#39FF14').toUpperCase() === '#39FF14' ? 'selected' : ''}>Neongrün (#39FF14)</option>
+              <option value="#FFB300" ${(g.crosshairNeutralColor ?? '').toUpperCase() === '#FFB300' ? 'selected' : ''}>Amber (#FFB300)</option>
+            </select>
+          </label>
         </div>
       `;
     } else if (activeTab === 'audio') {
@@ -179,6 +191,14 @@ export function createSettingsModal() {
           <div class="tw-card">Mikrofon &amp; Filter
             <label><input type="checkbox" data-check="audio.noiseSuppression" ${a.noiseSuppression !== false ? 'checked' : ''} /> Rauschunterdrückung</label>
             <label><input type="checkbox" data-check="audio.muted" ${a.muted ? 'checked' : ''} /> Gesamt-Stumm</label>
+          </div>
+        </div>
+        <div class="tw-card" style="margin-top:8px;border-color:rgba(56,189,248,0.45);">
+          <strong>STADION- &amp; GAG-AUDIO (EINZEL-TOGGLES, DEFAULT AN)</strong>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:4px;">
+            <label><input type="checkbox" data-check="audio.gagReverseBeep" ${a.gagReverseBeep !== false ? 'checked' : ''} /> LKW-Rückwärts-Piepser (&lt;=1 Hz)</label>
+            <label><input type="checkbox" data-check="audio.gagElevatorMusic" ${a.gagElevatorMusic !== false ? 'checked' : ''} /> Pausen-Fahrstuhlmusik + Vinyl-Scratch</label>
+            <label><input type="checkbox" data-check="audio.gagHomeQuietZone" ${a.gagHomeQuietZone !== false ? 'checked' : ''} /> Homezone-Ruhepol &amp; Heal-Ding</label>
           </div>
         </div>
       `;
@@ -252,6 +272,11 @@ export function createSettingsModal() {
             <label><input type="checkbox" data-check="gameplay.killcamEnabled" ${gp.killcamEnabled !== false ? 'checked' : ''} /> Killcam-Todesvektor</label>
             <label><input type="checkbox" data-check="gameplay.showProTips" ${gp.showProTips !== false ? 'checked' : ''} /> Profi-Tipps in Tooltips anzeigen</label>
           </div>
+        </div>
+        <div class="tw-card" style="margin-top:8px;border-color:rgba(56,189,248,0.5);">
+          <strong>GAGS &amp; STADION-DEKO (ENTKOPPELT VOM GRAFIK-PRESET)</strong>
+          <label><input type="checkbox" data-check="gameplay.stadiumGagsEnabled" ${gp.stadiumGagsEnabled !== false ? 'checked' : ''} /> Gags &amp; Stadion-Deko aktiv (auch auf PERFORMANCE / LOW)</label>
+          <div class="tw-card-desc">Steuert Megafone, Mauer-Zuschauer, Stadion-Durchsagen, Werkbank-Deko, Wand-Graffitis, Fahrzeug-Wackelkopf, Bonus-MVP-Awards &amp; Bot-Gags.</div>
         </div>
         <div class="tw-card" style="border-color:var(--mark);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
@@ -439,32 +464,32 @@ export function createSettingsModal() {
       const setPath = el.getAttribute?.('data-set');
       if (setPath) {
         const [sec, key] = setPath.split('.');
-        await updateUserSettings((s) => { s[sec][key] = el.value; });
+        await updateUserSettings((s) => { if (!s[sec]) s[sec] = {}; s[sec][key] = el.value; });
         return;
       }
       const intPath = el.getAttribute?.('data-int');
       if (intPath) {
         const [sec, key] = intPath.split('.');
-        await updateUserSettings((s) => { s[sec][key] = parseInt(el.value, 10); });
+        await updateUserSettings((s) => { if (!s[sec]) s[sec] = {}; s[sec][key] = parseInt(el.value, 10); });
         return;
       }
       const checkPath = el.getAttribute?.('data-check');
       if (checkPath) {
         const [sec, key] = checkPath.split('.');
-        await updateUserSettings((s) => { s[sec][key] = el.checked; });
+        await updateUserSettings((s) => { if (!s[sec]) s[sec] = {}; s[sec][key] = el.checked; });
         return;
       }
       const rangePath = el.getAttribute?.('data-range');
       if (rangePath) {
         const [sec, key] = rangePath.split('.');
-        await updateUserSettings((s) => { s[sec][key] = parseInt(el.value, 10); });
+        await updateUserSettings((s) => { if (!s[sec]) s[sec] = {}; s[sec][key] = parseInt(el.value, 10); });
         renderBody();
         return;
       }
       const floatPath = el.getAttribute?.('data-float');
       if (floatPath) {
         const [sec, key] = floatPath.split('.');
-        await updateUserSettings((s) => { s[sec][key] = parseFloat(el.value); });
+        await updateUserSettings((s) => { if (!s[sec]) s[sec] = {}; s[sec][key] = parseFloat(el.value); });
         renderBody();
       }
     });

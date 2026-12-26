@@ -94,6 +94,24 @@
   --cb-green: #00e676;
   --cb-neutral: #ff9100;
 
+  /* v1.9-ui Sci-Fi Glass / Steel Bezel Design Tokens */
+  --glass-bg: rgba(9, 14, 22, 0.78);
+  --glass-bg-strong: rgba(7, 11, 18, 0.90);
+  --glass-blur: blur(8px);
+  --bezel-steel: rgba(148, 163, 184, 0.34);
+  --bezel-steel-bright: rgba(203, 213, 225, 0.56);
+  --bezel-inner: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 0 rgba(5, 8, 13, 0.65);
+  --cta-sky: #38bdf8;
+  --cta-sky-glow: rgba(56, 189, 248, 0.42);
+  --cta-sky-soft: rgba(56, 189, 248, 0.16);
+  --steel-btn-bg: linear-gradient(180deg, rgba(30, 41, 59, 0.88), rgba(15, 23, 42, 0.92));
+  --steel-btn-hover: linear-gradient(180deg, rgba(51, 65, 85, 0.94), rgba(15, 23, 42, 0.96));
+  --chamfer-sm: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  --chamfer-md: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  --chamfer-lg: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  --ch-outline: #05080d;
+  --ch-neutral: #39ff14;
+
   --hud-scale: 1;
   --font-display: 'Orbitron', 'Chakra Petch', sans-serif;
   --font-ui: 'Chakra Petch', 'Rajdhani', system-ui, sans-serif;
@@ -2946,3 +2964,478 @@ input[data-text='cloud.endpointUrl'],
   text-transform: none !important;
   font-family: var(--font-num);
 }
+
+/* ============================================================================
+ * 10. v1.9-ui SCI-FI GLASS/BEZEL SYSTEM, PILL STATUSBAR, WABEN-HUD, KILL-FEED & GAG-UI
+ * Pure CSS/SVG — 0 FPS loss on Intel iGPU
+ * ============================================================================ */
+
+/* Upgraded chamfered dark glass panels with 1px steel bezel & corner rivets */
+.tw-panel,
+.tw-modal-box,
+.tw-start-hero,
+.tw-start-testmode-panel,
+.tw-start-contracts-panel {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--bezel-steel);
+  box-shadow: var(--bezel-inner), 0 12px 32px rgba(0, 0, 0, 0.52);
+  clip-path: var(--chamfer-md);
+}
+
+.tw-panel::before {
+  border-top: 2px solid var(--cta-sky);
+  border-left: 2px solid var(--cta-sky);
+}
+
+.tw-panel::after {
+  border-bottom: 2px solid var(--bezel-steel-bright);
+  border-right: 2px solid var(--bezel-steel-bright);
+}
+
+/* Primary glowing sky-blue CTA (#38bdf8) */
+.tw-btn.tw-btn-primary,
+.tw-btn-primary {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.30), rgba(14, 165, 233, 0.16));
+  border: 1px solid var(--cta-sky);
+  border-left: 3px solid var(--cta-sky);
+  color: #f0f9ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 16px var(--cta-sky-glow);
+  clip-path: var(--chamfer-sm);
+}
+
+.tw-btn.tw-btn-primary:hover,
+.tw-btn-primary:hover {
+  background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+  border-color: #bae6fd;
+  color: #05080d;
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.58);
+}
+
+.tw-btn-primary::after {
+  background: linear-gradient(225deg, var(--cta-sky) 50%, transparent 50%);
+}
+
+/* Matte steel glass top status bar + compact Pill badges */
+.tw-topbar {
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--bezel-steel);
+  border-left: 3px solid var(--cta-sky);
+  box-shadow: var(--bezel-inner), 0 4px 18px rgba(0, 0, 0, 0.48);
+}
+
+.tw-topbar-brand {
+  background: rgba(5, 8, 13, 0.92);
+  border: 1px solid var(--bezel-steel);
+  border-left: 2px solid var(--cta-sky);
+  clip-path: var(--chamfer-sm);
+}
+
+.tw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-opaque-black);
+  border: 1px solid var(--bezel-steel);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text);
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.tw-pill-scrap {
+  border-color: rgba(255, 214, 0, 0.78);
+  color: #ffd600;
+  background: linear-gradient(rgba(255, 214, 0, 0.14), rgba(255, 214, 0, 0.06)), #05080d;
+}
+
+.tw-pill-power {
+  border-color: rgba(56, 189, 248, 0.78);
+  color: #38bdf8;
+  background: linear-gradient(rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.06)), #05080d;
+}
+
+.tw-pill-bracket {
+  border-color: rgba(148, 163, 184, 0.65);
+  color: #e2e8f0;
+  background: linear-gradient(rgba(148, 163, 184, 0.12), rgba(15, 23, 42, 0.90)), #05080d;
+}
+
+.tw-pill-rating {
+  border-color: rgba(0, 230, 118, 0.72);
+  color: #00e676;
+  background: linear-gradient(rgba(0, 230, 118, 0.12), rgba(0, 230, 118, 0.05)), #05080d;
+}
+
+.tw-pill-rank {
+  border-color: rgba(255, 196, 0, 0.72);
+  color: #ffe066;
+}
+
+.tw-version-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bezel-steel);
+  background: #05080d;
+  color: #94a3b8;
+  font-family: var(--font-num);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+
+/* Main menu logo glow & 5 matte steel action buttons */
+.tw-start-logo {
+  color: #f0f9ff;
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.42), 0 2px 0 #05080d;
+}
+
+.tw-start-sub {
+  border-bottom: 1px solid var(--bezel-steel);
+  color: var(--cta-sky);
+}
+
+.tw-nav-btn {
+  background: var(--steel-btn-bg);
+  border: 1px solid var(--bezel-steel);
+  box-shadow: var(--bezel-inner);
+  clip-path: var(--chamfer-sm);
+}
+
+.tw-nav-btn:hover {
+  background: var(--steel-btn-hover);
+  border-color: var(--bezel-steel-bright);
+  color: #f0f9ff;
+  transform: translateX(3px);
+}
+
+.tw-nav-btn.is-primary {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.26), rgba(15, 23, 42, 0.92));
+  border-color: var(--cta-sky);
+  border-left: 4px solid var(--cta-sky);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 18px var(--cta-sky-glow);
+}
+
+.tw-nav-btn.is-primary:hover {
+  border-color: #bae6fd;
+  color: #f0f9ff;
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.52);
+}
+
+.tw-nav-icon-box {
+  background: #05080d;
+  border: 1px solid var(--bezel-steel);
+  color: #cbd5e1;
+  clip-path: var(--chamfer-sm);
+}
+
+.tw-nav-btn.is-primary .tw-nav-icon-box {
+  border-color: var(--cta-sky);
+  color: var(--cta-sky);
+}
+
+.tw-nav-btn.is-primary .tw-nav-arrow {
+  color: var(--cta-sky);
+}
+
+.tw-pill-btn {
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 10px;
+}
+
+.tw-footer-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--bezel-steel);
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.tw-corner-tools {
+  background: var(--surface-opaque-black);
+  border: 1px solid var(--bezel-steel);
+  clip-path: var(--chamfer-sm);
+}
+
+/* Contrast SVG Crosshair (36-44px, 3px stroke + 2px #05080d contour) & Hitmarker */
+.tw-crosshair {
+  width: 42px;
+  height: 42px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.tw-crosshair[hidden] {
+  display: none;
+}
+
+.tw-crosshair-svg,
+.tw-hitmarker-svg {
+  display: block;
+  width: 42px;
+  height: 42px;
+  overflow: visible;
+}
+
+.tw-crosshair.is-target-in-range .tw-crosshair-svg {
+  animation: twPulse1Hz 1.0s ease-in-out infinite;
+}
+
+.tw-crosshair.is-target-destructible .tw-crosshair-svg {
+  filter: drop-shadow(0 0 4px rgba(255, 109, 0, 0.55));
+}
+
+.tw-hit-marker {
+  width: 42px;
+  height: 42px;
+  transform: translate(-50%, -50%);
+  border: none;
+  pointer-events: none;
+}
+
+/* Sniper-Scope Digital Rangefinder */
+.tw-scope-rangefinder {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #39ff14;
+  background: var(--surface-opaque-black);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  clip-path: var(--chamfer-sm);
+}
+
+/* Honeycomb Ammo Cluster (bottom right) */
+.tw-hud-br {
+  width: 262px;
+  border: 1px solid var(--bezel-steel);
+  border-right: 3px solid var(--cta-sky);
+  clip-path: var(--chamfer-md);
+  box-shadow: var(--bezel-inner), 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.tw-hex-ammo-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.tw-hex-ammo-svg {
+  width: 132px;
+  height: 104px;
+  flex-shrink: 0;
+}
+
+.tw-hex-ammo-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tw-hex-slots-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.tw-hex-slot-pill {
+  flex: 1;
+  text-align: center;
+  padding: 2px 4px;
+  font-family: var(--font-num);
+  font-size: 10px;
+  color: #8b949e;
+  background: #0d1117;
+  border: 1px solid var(--bezel-steel);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 4px 100%, 0 50%);
+}
+
+.tw-hex-slot-pill.is-active {
+  color: #38bdf8;
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+/* Honeycomb Formation HUD (64-72px) */
+#tw-formation-hud {
+  border-color: rgba(56, 189, 248, 0.5);
+  border-left: 3px solid var(--cta-sky);
+  clip-path: var(--chamfer-sm);
+}
+
+#tw-formation-svg {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  display: block;
+}
+
+/* Compact Tactical Kill-Feed (top right, max 4 rows, 4.5s fade) */
+.tw-kill-feed {
+  position: fixed;
+  top: 86px;
+  right: 172px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: min(360px, calc(100vw - 200px));
+  pointer-events: none;
+  z-index: 25;
+  transform: scale(var(--hud-scale));
+  transform-origin: top right;
+}
+
+.tw-kf-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  background: var(--surface-opaque-black);
+  border: 1px solid var(--bezel-steel);
+  border-right: 2px solid var(--cta-sky);
+  font-family: var(--font-hud);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #e6edf3;
+  white-space: nowrap;
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  transition: opacity 0.25s linear;
+}
+
+.tw-kf-name.is-blue { color: #38bdf8; }
+.tw-kf-name.is-red { color: #ff5252; }
+.tw-kf-name.is-gold { color: #ffd600; }
+.tw-kf-arrow { color: #94a3b8; }
+.tw-kf-weapon { color: #cbd5e1; font-size: 9.5px; }
+
+.tw-kf-badge {
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  border: 1px solid #05080d;
+}
+
+.tw-kf-badge-headshot {
+  background: #ff6d00;
+  color: #05080d;
+}
+
+.tw-kf-badge-overkill {
+  background: #ff1744;
+  color: #ffffff;
+}
+
+/* Bonus MVP Award Badges */
+.tw-mvp-bonus-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tw-mvp-bonus-badge {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--surface-opaque-black);
+  border: 1px solid var(--bezel-steel);
+  border-left: 3px solid var(--mark);
+  clip-path: var(--chamfer-sm);
+  font-family: var(--font-hud);
+  font-size: 11px;
+}
+
+/* AI Profile Card ("KI-Steckbrief") */
+.tw-ai-profile-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-ai-profile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tw-ai-profile-title {
+  display: inline-block;
+  margin-left: 8px;
+  color: #f0f9ff;
+  font-family: var(--font-display);
+  font-size: 13px;
+}
+
+.tw-ai-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  font-size: 11px;
+}
+
+.tw-ai-lbl {
+  display: block;
+  font-size: 9.5px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.tw-aggro-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tw-aggro-meter {
+  height: 8px;
+  background: #05080d;
+  border: 1px solid var(--bezel-steel);
+  overflow: hidden;
+}
+
+.tw-aggro-fill {
+  height: 100%;
+  transition: width 160ms ease;
+}
+
+.tw-ai-profile-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+

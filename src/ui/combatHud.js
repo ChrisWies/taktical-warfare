@@ -1,18 +1,30 @@
 /**
- * TACTICAL WARFARE (v1.4-final) — Minimal Combat HUD & Stats-Console (P1)
- * Source: docs/specs/03_SPEC_GAMEPLAY_POSSESSION.md §1, §3 & §4
- * Throttled DOM refreshes (~8 Hz) with zero per-rAF layout thrashing.
- * Includes crosshair, 0.52s hit-flash, squad strip, ammo/emergency pistol alert,
+ * TACTICAL WARFARE (v1.9-ui) — Sci-Fi Honeycomb Combat HUD, Contrast Crosshair, Kill-Feed & Stats-Console
+ * Source: docs/specs/03_SPEC_GAMEPLAY_POSSESSION.md §1, §3 & §4; 05A §10; 08 §10
+ * Throttled DOM refreshes (~8 Hz + 18 Hz dirty-flag coalescing) with zero per-rAF layout thrashing.
+ * Includes 6 SVG contrast crosshairs, <=0.10s hit-flash & hitmarker, 3-hex ammo cluster,
+ * honeycomb formation HUD, tactical kill-feed (max 4 rows / 4.5s), sniper scope rangefinder,
  * uplink/eject/reboot overlays, alarm jump, command refusal toast, compact toolbar,
  * and toggleable Stats-Console (F3 / Backquote).
  */
 
-import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, UI_THROTTLE_CONFIG } from '../config/balanceConfig.js';
+import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, COMBAT_FEEDBACK_CONFIG, UI_THROTTLE_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
+import { CORE_EVENTS } from '../core/eventBus.js';
 import { state } from '../core/state.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
 import { TILE } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
+import {
+  KILL_FEED_MAX_ENTRIES,
+  KILL_FEED_TTL_SEC,
+  renderCrosshairSvg,
+  renderHexAmmoClusterSvg,
+  renderHexFormationSvg,
+  renderHitMarkerSvg,
+  renderKillFeedRowHtml,
+  resolveCrosshairPresetId,
+} from './hudVisuals.js';
 import { createMinimap } from './minimap.js';
 import { createUiDirtyThrottle } from './uiDirtyThrottle.js';
 
@@ -103,6 +115,13 @@ export function createCombatHud() {
   let refreshAccum = 0;
   const hudThrottle = createUiDirtyThrottle({ targetHz: UI_THROTTLE_CONFIG.targetHz });
   let lastAliveKey = '';
+  let lastCrosshairKey = '';
+  let lastHitMarkerKind = '';
+  let lastHexAmmoKey = '';
+  let lastFormationKey = '';
+  const killFeedEntries = [];
+  let killFeedUnsubs = [];
+  let killFeedSeq = 0;
   let fpsSamples = 0;
   let fpsTime = 0;
   let fps = 0;
@@ -114,6 +133,39 @@ export function createCombatHud() {
 
   // Cached element references
   const els = {};
+
+  function pushKillFeedEntry(payload = {}) {
+    killFeedSeq += 1;
+    killFeedEntries.unshift({
+      id: killFeedSeq,
+      shooterId: payload.shooterId ?? null,
+      shooterName: payload.shooterName ?? payload.shooterId ?? 'ARENA',
+      shooterTeam: payload.shooterTeam ?? 'TEAM_BLUE',
+      targetId: payload.targetId ?? null,
+      targetName: payload.targetName ?? payload.targetId ?? 'BOT',
+      targetTeam: payload.targetTeam ?? 'TEAM_RED',
+      weaponId: payload.weaponId ?? 'KILL',
+      isHeadshot: Boolean(payload.isHeadshot),
+      isOverkill: Boolean(payload.isOverkill),
+      age: 0,
+      ttl: KILL_FEED_TTL_SEC,
+    });
+    if (killFeedEntries.length > KILL_FEED_MAX_ENTRIES) {
+      killFeedEntries.length = KILL_FEED_MAX_ENTRIES;
+    }
+    hudThrottle.markDirty('killFeed', true);
+  }
+
+  function renderKillFeedDom() {
+    if (!els.killFeed) return;
+    if (killFeedEntries.length === 0) {
+      els.killFeed.innerHTML = '';
+      return;
+    }
+    els.killFeed.innerHTML = killFeedEntries
+      .map((entry) => renderKillFeedRowHtml(entry, entry.age / Math.max(0.1, entry.ttl)))
+      .join('');
+  }
 
   function bindUi() {
     if (typeof document === 'undefined' || rootEl) return;
@@ -158,10 +210,37 @@ export function createCombatHud() {
     els.btnCommander = q('tw-btn-commander-mode');
     els.commanderLabel = q('tw-commander-mode-label');
 
-    // 1. Left-align ammo box (tw-hud-br), add #FF3D00 ammo bar & contextual pedestal hint
+    els.killFeed = q('tw-kill-feed');
+    if (!els.killFeed) {
+      const kf = document.createElement('div');
+      kf.id = 'tw-kill-feed';
+      kf.className = 'tw-kill-feed';
+      kf.setAttribute?.('aria-label', 'Taktik-Kill-Feed');
+      rootEl.appendChild(kf);
+      els.killFeed = kf;
+    }
+
+    // 1. Left-align ammo box (tw-hud-br), add 3-hex ammo cluster, #FF3D00 ammo bar & contextual pedestal hint
     els.hudBr = rootEl.querySelector('.tw-hud-br');
     if (els.hudBr) {
       els.hudBr.style.textAlign = 'left';
+      if (!q('tw-hex-ammo-cluster')) {
+        const cluster = document.createElement('div');
+        cluster.id = 'tw-hex-ammo-cluster';
+        cluster.className = 'tw-hex-ammo-cluster';
+        cluster.innerHTML = `
+          <div id="tw-hex-ammo-slot" class="tw-hex-ammo-slot"></div>
+          <div id="tw-hex-weapon-slots" class="tw-hex-weapon-slots">
+            <span class="tw-hex-slot-pill is-active" data-hex-slot="0">1</span>
+            <span class="tw-hex-slot-pill" data-hex-slot="1">2</span>
+            <span class="tw-hex-slot-pill" data-hex-slot="2">3</span>
+          </div>
+        `;
+        els.hudBr.insertBefore(cluster, els.hudBr.firstChild ?? null);
+        els.hexAmmoCluster = cluster;
+        els.hexAmmoSlot = cluster.querySelector?.('#tw-hex-ammo-slot') ?? null;
+        els.hexWeaponSlots = cluster.querySelector?.('#tw-hex-weapon-slots') ?? null;
+      }
       if (els.weaponAmmo && !q('tw-ammo-bar')) {
         const bar = document.createElement('div');
         bar.id = 'tw-ammo-bar';
@@ -260,12 +339,14 @@ export function createCombatHud() {
           <div style="position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;border:1.5px solid #ff3b5c;transform:translate(-50%,-50%);"></div>
           <div style="position:absolute;left:50%;top:50%;width:44%;height:9px;border-left:1px solid rgba(0,216,255,0.55);border-right:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
           <div style="position:absolute;left:50%;top:50%;width:9px;height:44%;border-top:1px solid rgba(0,216,255,0.55);border-bottom:1px solid rgba(0,216,255,0.55);transform:translate(-50%,-50%);"></div>
+          <div id="tw-sniper-scope-dist" class="tw-num tw-scope-rangefinder">DIST: --- m</div>
           <div id="tw-sniper-scope-label" class="tw-num" style="position:absolute;bottom:8%;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;color:#00d8ff;letter-spacing:1px;background:#05080d;border:1px solid rgba(0,216,255,0.5);padding:2px 8px;border-radius:3px;">ZIELFERNROHR // 3.6x [MAUSRAD: ZOOM]</div>
         </div>
       `;
       rootEl.appendChild(scope);
       els.sniperScope = scope;
       els.sniperScopeLabel = scope.querySelector('#tw-sniper-scope-label');
+      els.sniperScopeDist = scope.querySelector('#tw-sniper-scope-dist');
     }
 
     if (!q('tw-drone-inspect-box')) {
@@ -355,7 +436,7 @@ export function createCombatHud() {
             <div style="color:#8b949e;font-size:9px;letter-spacing:0.6px;">FORMATION</div>
             <div id="tw-formation-label" style="color:#00d8ff;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">FREI (AUTO)</div>
           </div>
-          <svg id="tw-formation-svg" viewBox="0 0 48 32" width="48" height="32" style="flex-shrink:0;background:rgba(0,216,255,0.06);border:1px solid rgba(0,216,255,0.22);border-radius:3px;"></svg>
+          <svg id="tw-formation-svg" viewBox="0 0 68 68" width="68" height="68" style="flex-shrink:0;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.28);border-radius:4px;"></svg>
         </div>
         <div style="color:#8b949e;font-size:9px;margin-top:4px;letter-spacing:0.2px;">[X] Halbkreis · [H] Schutz · [Q] Halten · [G] Rückzug</div>
       `;
@@ -686,7 +767,9 @@ export function createCombatHud() {
     const cheats = ctx.cheats ?? {};
     const isTestMode = Boolean(ctx.isTestMode);
 
-    // Hit-Flash vignette (0.52s)
+    const flushDt = Number.isFinite(dt) && dt > 0 ? dt : 0.12;
+
+    // Hit-Flash vignette (<=0.10s)
     if (els.vignette) {
       const ratio = feedback.hitFlashRatio ?? 0;
       els.vignette.style.opacity = ratio > 0.01 ? (ratio * 0.58).toFixed(2) : '0';
@@ -709,7 +792,7 @@ export function createCombatHud() {
       }
     }
 
-    // Dynamic crosshair spread, circular sniper scope & hit marker
+    // Dynamic crosshair spread, circular sniper scope & digital rangefinder
     const isScoped = Boolean(feedback.sniperScoped) && !isDrone;
     if (els.sniperScope) {
       els.sniperScope.hidden = !isScoped;
@@ -718,6 +801,37 @@ export function createCombatHud() {
         const z = Number(feedback.sniperScopeZoom ?? 3.6).toFixed(1);
         els.sniperScopeLabel.textContent = `ZIELFERNROHR // ${z}x [MAUSRAD: ZOOM]`;
       }
+      if (isScoped && els.sniperScopeDist) {
+        const tgt = feedback.crosshairTarget ?? null;
+        if (tgt && tgt.targetId && Number.isFinite(tgt.distanceM)) {
+          els.sniperScopeDist.textContent = `ZIEL: ${tgt.distanceM.toFixed(1)} m`;
+          els.sniperScopeDist.style.color = tgt.state === 'out_of_range' ? '#FFD600' : '#FF1744';
+        } else if (tgt && Number.isFinite(tgt.rangefinderM)) {
+          els.sniperScopeDist.textContent = `DIST: ${tgt.rangefinderM.toFixed(1)} m`;
+          els.sniperScopeDist.style.color = '#39FF14';
+        } else {
+          els.sniperScopeDist.textContent = 'DIST: --- m';
+          els.sniperScopeDist.style.color = '#39FF14';
+        }
+      }
+    }
+
+    // Kill-feed aging (fade window <=0.9s & auto-expire at 4.5s)
+    if (killFeedEntries.length > 0) {
+      let kfDirty = false;
+      for (let i = killFeedEntries.length - 1; i >= 0; i -= 1) {
+        const entry = killFeedEntries[i];
+        const prevRem = entry.ttl - entry.age;
+        entry.age += flushDt;
+        const rem = entry.ttl - entry.age;
+        if (rem <= 0) {
+          killFeedEntries.splice(i, 1);
+          kfDirty = true;
+        } else if (rem <= 0.9 || prevRem <= 0.9) {
+          kfDirty = true;
+        }
+      }
+      if (kfDirty) hudThrottle.markDirty('killFeed', true);
     }
 
     // Scenario alive bot counter (all combat modes, multi-team ready, throttled via hudThrottle)
@@ -732,27 +846,27 @@ export function createCombatHud() {
         if (aliveKey !== lastAliveKey) {
           hudThrottle.markDirty('alive', { counts, modeTitle, aliveKey });
         }
-        const flushDt = Number.isFinite(dt) && dt > 0 ? dt : 0.12;
-        hudThrottle.flush(flushDt, {
-          alive: ({ counts: c, modeTitle: mt, aliveKey: ak }) => {
-            lastAliveKey = ak;
-            if (els.aliveModeTitle) els.aliveModeTitle.textContent = mt;
-            if (els.testAliveOwn) els.testAliveOwn.textContent = `BLAU: ${c.blue.alive}/${c.blue.total}`;
-            if (els.testAliveEnemy) els.testAliveEnemy.textContent = `ROT: ${c.red.alive}/${c.red.total}`;
-            if (els.testAliveGold) {
-              els.testAliveGold.hidden = c.gold.total === 0;
-              els.testAliveGold.textContent = `| GOLD: ${c.gold.alive}/${c.gold.total}`;
-            }
-            if (els.testAliveNeutral) {
-              els.testAliveNeutral.hidden = c.neutral.total === 0;
-              els.testAliveNeutral.textContent = `| NEUTRAL: ${c.neutral.alive}/${c.neutral.total}`;
-            }
-          },
-        });
       }
     }
+    hudThrottle.flush(flushDt, {
+      alive: ({ counts: c, modeTitle: mt, aliveKey: ak }) => {
+        lastAliveKey = ak;
+        if (els.aliveModeTitle) els.aliveModeTitle.textContent = mt;
+        if (els.testAliveOwn) els.testAliveOwn.textContent = `BLAU: ${c.blue.alive}/${c.blue.total}`;
+        if (els.testAliveEnemy) els.testAliveEnemy.textContent = `ROT: ${c.red.alive}/${c.red.total}`;
+        if (els.testAliveGold) {
+          els.testAliveGold.hidden = c.gold.total === 0;
+          els.testAliveGold.textContent = `| GOLD: ${c.gold.alive}/${c.gold.total}`;
+        }
+        if (els.testAliveNeutral) {
+          els.testAliveNeutral.hidden = c.neutral.total === 0;
+          els.testAliveNeutral.textContent = `| NEUTRAL: ${c.neutral.alive}/${c.neutral.total}`;
+        }
+      },
+      killFeed: () => renderKillFeedDom(),
+    });
 
-    // Compact Formation HUD label + mini dot diagram
+    // Compact Formation HUD label + 68x68 honeycomb diagram (hex markers only)
     if (els.formationHud) {
       let formState = ctx.formation ?? null;
       if (!formState) {
@@ -770,20 +884,12 @@ export function createCombatHud() {
       if (els.formationLabel) els.formationLabel.textContent = formState.label ?? 'FREI (AUTO)';
       if (els.formationSvg) {
         const mode = formState.mode ?? 'AUTO';
-        const layouts = {
-          AUTO: [[24, 16, '#ffd600'], [12, 10, '#00d8ff'], [36, 10, '#00d8ff'], [14, 23, '#00d8ff'], [34, 23, '#00d8ff']],
-          FOLLOW: [[24, 12, '#ffd600'], [10, 17, '#00d8ff'], [18, 23, '#00d8ff'], [30, 23, '#00d8ff'], [38, 17, '#00d8ff']],
-          COVER_ME: [[24, 16, '#ffd600'], [24, 7, '#00d8ff'], [13, 16, '#00d8ff'], [35, 16, '#00d8ff'], [24, 25, '#00d8ff']],
-          WAIT: [[24, 16, '#ffd600'], [10, 16, '#ffab00'], [17, 16, '#ffab00'], [31, 16, '#ffab00'], [38, 16, '#ffab00']],
-          RETREAT: [[24, 22, '#ffd600'], [12, 26, '#ff4d6d'], [19, 26, '#ff4d6d'], [29, 26, '#ff4d6d'], [36, 26, '#ff4d6d']],
-        };
-        const isFlank = String(mode).startsWith('FLANK');
-        const dots = isFlank
-          ? (String(mode).includes('LEFT')
-            ? [[24, 16, '#ffd600'], [9, 8, '#00d8ff'], [9, 16, '#00d8ff'], [13, 24, '#00d8ff'], [20, 8, '#00d8ff']]
-            : [[24, 16, '#ffd600'], [39, 8, '#00d8ff'], [39, 16, '#00d8ff'], [35, 24, '#00d8ff'], [28, 8, '#00d8ff']])
-          : (layouts[mode] ?? layouts.AUTO);
-        els.formationSvg.innerHTML = dots.map(([cx, cy, fill]) => `<circle cx="${cx}" cy="${cy}" r="${fill === '#ffd600' ? 3 : 2.2}" fill="${fill}"/>`).join('');
+        const ownLivingCount = ownBots.filter((b) => b && b.hp > 0 && b.id !== activeBot?.id).length;
+        const fKey = `${mode}|${ownLivingCount}`;
+        if (fKey !== lastFormationKey) {
+          lastFormationKey = fKey;
+          els.formationSvg.innerHTML = renderHexFormationSvg(mode, ownLivingCount);
+        }
       }
     }
     if (els.crosshair) {
@@ -794,6 +900,28 @@ export function createCombatHud() {
       const tgtState = !isDrone ? (feedback.crosshairTarget?.state ?? 'none') : 'none';
       els.crosshair.classList.toggle('is-target-in-range', tgtState === 'in_range');
       els.crosshair.classList.toggle('is-target-out-of-range', tgtState === 'out_of_range');
+      els.crosshair.classList.toggle('is-target-destructible', tgtState === 'destructible');
+      const chColors = COMBAT_FEEDBACK_CONFIG.crosshairColors ?? {};
+      const neutralColor = ctx.userSettings?.graphics?.crosshairNeutralColor || chColors.neutral || '#39FF14';
+      const activeColor = tgtState === 'in_range'
+        ? (chColors.in_range || '#FF1744')
+        : tgtState === 'out_of_range'
+          ? (chColors.out_of_range || '#FFD600')
+          : tgtState === 'destructible'
+            ? (chColors.destructible || '#FF6D00')
+            : neutralColor;
+      const presetId = resolveCrosshairPresetId(activeBot?.chassisId ?? '', activeBot?.activeWeaponId ?? weaponDef?.id ?? '', isDrone);
+      const clampedSpread = Math.max(4, Math.min(11, bloom));
+      const chKey = `${presetId}|${activeColor}|${clampedSpread}`;
+      if (chKey !== lastCrosshairKey) {
+        lastCrosshairKey = chKey;
+        els.crosshair.innerHTML = renderCrosshairSvg(presetId, {
+          color: activeColor,
+          spreadPx: clampedSpread,
+          tankMouseColor: chColors.tankMouse,
+          tankBarrelColor: chColors.tankBarrel,
+        });
+      }
     }
     if (els.crosshairRange) {
       const tgt = !isDrone && !isScoped ? feedback.crosshairTarget : null;
@@ -811,7 +939,12 @@ export function createCombatHud() {
       els.hitMarker.classList.toggle('is-out-of-range', hmKind === 'out_of_range');
       els.hitMarker.classList.toggle('is-shield', hmKind === 'shield');
       els.hitMarker.classList.toggle('is-crit', hmKind === 'crit');
+      els.hitMarker.classList.toggle('is-kill', hmKind === 'kill');
       els.hitMarker.classList.toggle('is-miss', hmKind === 'miss');
+      if (hmKind !== lastHitMarkerKind) {
+        lastHitMarkerKind = hmKind;
+        els.hitMarker.innerHTML = renderHitMarkerSvg(hmKind);
+      }
     }
     if (els.damageDir) {
       const dirRatio = Number(feedback.damageDirRatio ?? 0);
@@ -967,6 +1100,43 @@ export function createCombatHud() {
       const isLowAmmo = Boolean(feedback.lowAmmo) && !activeBot?.usingEmergencyPistol;
       els.weaponAmmo?.classList.toggle('is-low-ammo', isLowAmmo);
       els.ammoBar?.classList.toggle('is-low-ammo', isLowAmmo);
+    }
+
+    // 3-Hex Honeycomb Ammo Cluster (mag + 6-segment rim + reload sweep, reserve, slot 1-3)
+    if (els.hexAmmoSlot) {
+      const slotList = Array.isArray(activeBot?.weapons) && activeBot.weapons.length > 0
+        ? activeBot.weapons
+        : (activeBot?.weaponStates ? Object.keys(activeBot.weaponStates) : []);
+      const foundIdx = slotList.indexOf(activeBot?.activeWeaponId ?? weaponDef?.id);
+      const slotIndex = foundIdx >= 0 ? Math.min(3, foundIdx + 1) : 1;
+      const isInf = Boolean(weaponDef?.infiniteAmmo || !Number.isFinite(weaponDef?.magSize));
+      const magVal = weaponState?.mag ?? 0;
+      const maxMagVal = isInf ? 1 : Math.max(1, weaponDef?.magSize ?? 30);
+      const resVal = weaponState?.reserve ?? 0;
+      const reloadRem = Math.max(0, Number(weaponState?.reloadTimer ?? 0));
+      const reloadDur = Math.max(0.2, Number(weaponDef?.reloadSec ?? weaponDef?.reloadTime ?? 1.5));
+      const isLowHex = !isDrone && Boolean(feedback.lowAmmo) && !activeBot?.usingEmergencyPistol;
+      const hexKey = `${isDrone ? 1 : 0}|${isInf ? 1 : 0}|${magVal}|${maxMagVal}|${resVal}|${reloadRem.toFixed(1)}|${reloadDur.toFixed(1)}|${isLowHex ? 1 : 0}|${slotIndex}`;
+      if (hexKey !== lastHexAmmoKey) {
+        lastHexAmmoKey = hexKey;
+        els.hexAmmoSlot.innerHTML = renderHexAmmoClusterSvg({
+          mag: magVal,
+          maxMag: maxMagVal,
+          reserve: resVal,
+          infiniteAmmo: isInf,
+          reloadTimer: reloadRem,
+          reloadDuration: reloadDur,
+          lowAmmo: isLowHex,
+          isDrone,
+          slotIndex,
+        });
+        if (els.hexWeaponSlots?.querySelectorAll) {
+          els.hexWeaponSlots.querySelectorAll('[data-hex-slot]').forEach((pill) => {
+            const pIdx = Number(pill.getAttribute('data-hex-slot')) + 1;
+            pill.classList.toggle('is-active', !isDrone && pIdx === slotIndex);
+          });
+        }
+      }
     }
 
     // Contextual Pedestal Hint (< 2.5m)
@@ -1233,6 +1403,12 @@ export function createCombatHud() {
     if (typeof ctx.onAction === 'function') onAction = ctx.onAction;
     if (typeof ctx.statsOpen === 'boolean') statsOpen = ctx.statsOpen;
     bindUi();
+    killFeedUnsubs.forEach((fn) => fn?.());
+    killFeedUnsubs = [];
+    if (ctx.eventBus?.on) {
+      const unsub = ctx.eventBus.on(CORE_EVENTS.COMBAT_KILL, pushKillFeedEntry);
+      if (typeof unsub === 'function') killFeedUnsubs.push(unsub);
+    }
     if (els.statsPanel) els.statsPanel.hidden = !statsOpen;
     return api;
   }
@@ -1274,14 +1450,22 @@ export function createCombatHud() {
         mouseListener = null;
       }
     }
+    killFeedUnsubs.forEach((fn) => fn?.());
+    killFeedUnsubs = [];
+    killFeedEntries.length = 0;
     els.weaponWheel?.remove?.();
     els.envLeft?.remove?.();
     els.envRight?.remove?.();
     els.ammoBar?.remove?.();
+    els.hexAmmoCluster?.remove?.();
     els.btnWeaponWheel?.remove?.();
     weaponWheelOpen = false;
     hudThrottle.reset();
     lastAliveKey = '';
+    lastCrosshairKey = '';
+    lastHitMarkerKind = '';
+    lastHexAmmoKey = '';
+    lastFormationKey = '';
     rootEl = null;
     onAction = null;
   }
@@ -1294,6 +1478,8 @@ export function createCombatHud() {
     dispose,
     toggleStatsConsole,
     toggleWeaponWheel,
+    pushKillFeedEntry,
+    getKillFeedEntries: () => [...killFeedEntries],
     isWeaponWheelOpen: () => weaponWheelOpen,
     isStatsOpen: () => statsOpen,
     renderNow: (ctx) => renderHud(ctx, 0.12),

@@ -2,6 +2,24 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-ui — Sci-Fi Glass/Bezel UI-Tokens, Hauptmenü-Redesign, Waben-HUD, Kill-Feed & Gag-UI] — 2026-12-26 *(lokal)*
+### Added
+- **Neue Fokus-Module `src/ui/hudVisuals.js` & `src/ui/aiProfileCard.js`:** Reine SVG/HTML-Builder für 6 Kontrast-Fadenkreuz-Presets (`42×42`, `3px` + `#05080d`-Außenkontur), `<=0.10s` Doppel-X-Hitmarker, 3-Hex-Munitions-Cluster, `68×68` Waben-Formations-HUD (strikt `<polygon>`, `0` `<circle>`), Kill-Feed-Zeilen (`HEADSHOT`/`OVERKILL`) sowie **KI-Steckbrief** beim `.squad.json`/`.bot.json`-Import (Ersteller, W/L, Terrain/Wetter, auto-berechnete Aggression).
+- **Hauptmenü-Hintergrund wählbar (`#tw-tool-bg-mode` / Settings Tab 1):** Live-Arena-Überflug (Default `flyover`) ↔ 3D-Hangar (`hangar`, Orbit via `worldRenderer.setHangarMode`).
+- **Taktik-Kill-Feed (`#tw-kill-feed`):** Oben rechts, max `4` Zeilen, `4.5s` Fade/TTL, `CORE_EVENTS.COMBAT_KILL` + einheitliches `hudThrottle.flush()` außerhalb `if (showAlive)`.
+- **Sniper-Scope digitale Entfernungsanzeige (`#tw-sniper-scope-dist`):** `ZIEL: X.X m` (Feind) / `DIST: X.X m` (DDA-Treffer) via `computeCrosshairTarget().rangefinderM`.
+- **Bonus-MVP-Awards (`mvpPodium.js`):** `BONUS_MVP_AWARDS` & `selectBonusMvpAwards()` (`1–2` Badges unter den 3 Haupt-MVP-Karten; `[]` bei `stadiumGagsEnabled === false`).
+- **Settings-Gag-Steuerung (`settingsModal.js`, `uiAudioConfig.js`):** `gameplay.stadiumGagsEnabled: true` (entkoppelt vom Grafik-Preset), `audio.gagReverseBeep: true`, `audio.gagElevatorMusic: true`, `audio.gagHomeQuietZone: true`, `graphics.menuBackground: 'flyover'`, `graphics.crosshairNeutralColor: '#39FF14'`.
+- **`tests/v19UiRedesign.test.js`** als 33. Test-Suite (`175/175 PASS, 0 fail`).
+
+### Changed
+- **`src/ui/theme.css` & `index.html`:** Sci-Fi Glass/Bezel `:root`-Design-Tokens (`--glass-bg`, `--glass-blur: blur(8px)`, `--bezel-steel`, `--cta-sky: #38bdf8`, `--chamfer-*`) + Abschnitt `10. v1.9-ui` (offline `.woff2`-Fonts, `--surface-opaque-black` & Startscreen-Viewport-Regeln erhalten).
+- **`src/ui/ui.js`:** Top-Pill-Statusbar (`SCRAP` gold, `POWER-SCORE` blau, `BRACKET`, `RATING`, `v1.9`), 5 Linien-Icons, schlanke Fußleiste mit `#tw-tool-bg-mode`, angereicherter `.squad.json`-Export (`creator`/`record`/`preferredTerrain`/`preferredWeather`), KI-Steckbrief in Import/Export & Liga, Bonus-MVP-Strip im Post-Match-Modal (`preP5Paket1b/1c`-Guardrails erhalten).
+- **`src/gameplay/weapons.js`, `src/gameplay/playerController.js`, `src/ui/combatHud.js` & `src/main.js`:** Erweiterter `COMBAT_KILL`-Payload + Zerstörungs-/Explosions-/Mole-Stats; `hitMarkerTimer <= 0.10s` mit `'kill'`-Priorität; veralteter Kommentar `0.52s` in `combatHud.js` korrigiert; `eventBus` & `userSettings` durchgereicht; `applyMenuBackgroundMode` außerhalb `abortBattle()`.
+- **ZIP-Hygiene:** `TACTICAL_WARFARE_p5a.zip` & `TACTICAL_WARFARE_SPECS_p5a.zip` ersetzt durch `TACTICAL_WARFARE_v1.9-ui.zip` & `TACTICAL_WARFARE_SPECS_v1.9-ui.zip`.
+
+---
+
 ## [v1.9-plan5 — Zero-Loss Spec-Erweiterung: Stadion-Gags, Audio-Humor, Notebook-LOD, Replay-Debugger & P7-Optionen] — 2026-12-26 *(docs/ only)*
 ### Added
 - **Neue Traceability-IDs (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`):** `STADIUM-GAGS-UI`, `STADIUM-GAGS-AUDIO`, `STADIUM-GAGS-WORLD`, `STADIUM-GAGS-BOTS`, `REPLAY-DEBUG-PRO`, `P7-SCRAP-BOSS-SHOW` sowie `NON-GOAL-PLAN5`.

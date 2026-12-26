@@ -40,6 +40,115 @@ export function selectMvpAwards(rosterStats = []) {
   ];
 }
 
+export const BONUS_MVP_AWARDS = Object.freeze([
+  Object.freeze({
+    id: 'SCHROTTPLATZ_KOENIG',
+    label: 'Schrottplatz-König',
+    desc: 'Meiste zerstörte Kisten, Fenster & Deckung',
+    color: '#ffd600',
+  }),
+  Object.freeze({
+    id: 'ARCHITEKT_DES_CHAOS',
+    label: 'Architekt des Chaos',
+    desc: 'Höchster Explosions- & Flächenschaden',
+    color: '#ff6d00',
+  }),
+  Object.freeze({
+    id: 'PAZIFIST_WIDER_WILLEN',
+    label: 'Pazifist wider Willen',
+    desc: 'Überlebt mit 0 Kills — Hauptsache dabei!',
+    color: '#38bdf8',
+  }),
+  Object.freeze({
+    id: 'MAULWURF_SCHRECK',
+    label: 'Maulwurf-Schreck',
+    desc: 'Erfolgreiche Tunnelbohrer-Abfänge',
+    color: '#39ff14',
+  }),
+]);
+
+export function selectBonusMvpAwards(rosterStats = [], telemetry = {}, opts = {}) {
+  if (opts?.stadiumGagsEnabled === false) return [];
+  const list = Array.isArray(rosterStats) ? rosterStats.filter(Boolean) : [];
+  if (list.length === 0) return [];
+
+  const candidates = [];
+  const totalEnvBreaks = Number(telemetry?.cratesBroken ?? 0)
+    + Number(telemetry?.windowsShattered ?? 0)
+    + Number(telemetry?.columnsConverted ?? 0);
+
+  const byDestructibles = [...list].sort(
+    (a, b) => Number(b.destructiblesBroken ?? 0) - Number(a.destructiblesBroken ?? 0),
+  );
+  if (Number(byDestructibles[0]?.destructiblesBroken ?? 0) > 0 || totalEnvBreaks > 0) {
+    const unit = byDestructibles[0];
+    const count = Number(unit?.destructiblesBroken ?? 0) > 0
+      ? Number(unit.destructiblesBroken)
+      : totalEnvBreaks;
+    candidates.push({
+      score: 60 + count * 12,
+      award: BONUS_MVP_AWARDS[0],
+      unit,
+      metricLabel: `${count} OBJEKTE ZERLEGT`,
+    });
+  }
+
+  const byExplosive = [...list].sort(
+    (a, b) => Number(b.explosiveDamage ?? 0) - Number(a.explosiveDamage ?? 0),
+  );
+  if (Number(byExplosive[0]?.explosiveDamage ?? 0) > 0) {
+    const unit = byExplosive[0];
+    candidates.push({
+      score: 70 + Math.min(120, Math.round(Number(unit.explosiveDamage) * 0.2)),
+      award: BONUS_MVP_AWARDS[1],
+      unit,
+      metricLabel: `${Math.round(unit.explosiveDamage)} SPLASH-DMG`,
+    });
+  }
+
+  const byMole = [...list].sort(
+    (a, b) => Number(b.moleKills ?? 0) - Number(a.moleKills ?? 0),
+  );
+  if (Number(byMole[0]?.moleKills ?? 0) > 0) {
+    const unit = byMole[0];
+    candidates.push({
+      score: 95 + Number(unit.moleKills) * 20,
+      award: BONUS_MVP_AWARDS[3],
+      unit,
+      metricLabel: `${unit.moleKills}x MOLE ABGEFANGEN`,
+    });
+  }
+
+  const pacifists = list.filter((u) => (u.kills ?? 0) === 0 && (u.hp === undefined || u.hp > 0) && !u.died);
+  if (pacifists.length > 0) {
+    const unit = [...pacifists].sort(
+      (a, b) => (Number(b.damageTaken ?? 0) + Number(b.healingDone ?? 0)) - (Number(a.damageTaken ?? 0) + Number(a.healingDone ?? 0)),
+    )[0];
+    candidates.push({
+      score: 55 + Math.min(40, Math.round((Number(unit.healingDone ?? 0) + Number(unit.damageTaken ?? 0)) * 0.1)),
+      award: BONUS_MVP_AWARDS[2],
+      unit,
+      metricLabel: '0 KILLS · ÜBERLEBT',
+    });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const picked = [];
+  const usedUnits = new Set();
+  for (const c of candidates) {
+    if (picked.length >= 2) break;
+    const uid = c.unit?.id ?? c.unit?.name;
+    if (uid && usedUnits.has(uid) && candidates.length > picked.length + 1) continue;
+    if (uid) usedUnits.add(uid);
+    picked.push({ award: c.award, unit: c.unit, metricLabel: c.metricLabel });
+  }
+  if (picked.length === 0 && candidates.length > 0) {
+    const c = candidates[0];
+    picked.push({ award: c.award, unit: c.unit, metricLabel: c.metricLabel });
+  }
+  return picked.slice(0, 2);
+}
+
 export function generateCoachTips(summary = {}) {
   const tips = [];
   const accuracyPct = Number(summary.accuracyPct ?? 62);
@@ -123,6 +232,7 @@ export function createMvpPodium() {
   let visible = false;
   let currentMatch = null;
   let awards = [];
+  let bonusAwards = [];
   let coachTips = [];
   let ctxRef = {};
   let initialized = false;
@@ -157,6 +267,20 @@ export function createMvpPodium() {
             `;
           }).join('')}
         </div>
+        ${bonusAwards.length > 0 ? `
+          <div class="tw-mvp-bonus-strip" id="tw-mvp-bonus-strip">
+            ${bonusAwards.map((entry) => `
+              <div class="tw-mvp-bonus-badge" style="border-left-color:${entry.award.color};">
+                <div>
+                  <span class="tw-badge" style="color:${entry.award.color};border-color:${entry.award.color};">${entry.award.label}</span>
+                  <div style="margin-top:3px;font-weight:700;">${String(entry.unit?.name ?? entry.unit?.chassisId ?? 'BOT').toUpperCase()}</div>
+                  <div class="tw-card-desc">${entry.award.desc}</div>
+                </div>
+                <span class="tw-badge is-info">${entry.metricLabel}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
         <div class="tw-grid-2" style="margin-top:12px;">
           ${coachTips.map((tip) => `
             <div class="tw-card tw-coach-tip is-${tip.severity}">
@@ -204,10 +328,15 @@ export function createMvpPodium() {
     open(matchData = {}) {
       currentMatch = matchData;
       awards = selectMvpAwards(matchData.rosterStats);
+      bonusAwards = selectBonusMvpAwards(
+        matchData.rosterStats ?? [],
+        matchData.telemetry ?? matchData.summary ?? matchData,
+        { stadiumGagsEnabled: matchData.stadiumGagsEnabled !== false },
+      );
       coachTips = generateCoachTips(matchData.summary ?? matchData);
       visible = true;
       renderModal();
-      return { awards, coachTips };
+      return { awards, coachTips, bonusAwards };
     },
 
     close() {

@@ -36,11 +36,12 @@ import {
   replayRecorder,
 } from '../gameplay/replayRecorder.js';
 import { editorSystem } from '../tools/editor.js';
+import { buildAiProfileCard, isAiProfilePayload, renderAiProfileCardHtml } from './aiProfileCard.js';
 import { chipEditor } from './chipEditor.js';
 import { dispatchCard } from './dispatchCard.js';
 import { fieldManualModal } from './fieldManualModal.js';
 import { minimap } from './minimap.js';
-import { generateCoachTips, selectMvpAwards } from './mvpPodium.js';
+import { generateCoachTips, selectBonusMvpAwards, selectMvpAwards } from './mvpPodium.js';
 import { settingsModal } from './settingsModal.js';
 import { tooltipManager } from './tooltipManager.js';
 import { createUnitGalleryModal } from './unitGalleryModal.js';
@@ -170,19 +171,20 @@ const PREP_ARENA_OPTIONS = [
 ];
 
 function getNavIconSvg(iconId) {
+  const attrs = 'class="tw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
   switch (iconId) {
     case 'play':
-      return '<svg class="tw-icon" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20"/></svg>';
+      return `<svg ${attrs}><polygon points="6,4 20,12 6,20"/></svg>`;
     case 'wrench':
-      return '<svg class="tw-icon" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6z"/></svg>';
+      return `<svg ${attrs}><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6z"/></svg>`;
     case 'grid':
-      return '<svg class="tw-icon" viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg>';
+      return `<svg ${attrs}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>`;
     case 'radar':
-      return '<svg class="tw-icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2zm0 4a6 6 0 1 0 6 6h-2a4 4 0 1 1-4-4V6zm-1 5h2v2h-2v-2z"/></svg>';
+      return `<svg ${attrs}><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="12" x2="18" y2="6"/><circle cx="12" cy="12" r="1.2"/></svg>`;
     case 'swap':
-      return '<svg class="tw-icon" viewBox="0 0 24 24"><path d="M7 7h11l-3-3 1.4-1.4L21.8 8l-5.4 5.4L15 12l3-3H7V7zm10 10H6l3 3-1.4 1.4L2.2 16l5.4-5.4L9 12l-3 3h11v2z"/></svg>';
+      return `<svg ${attrs}><polyline points="17 2 21 6 17 10"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>`;
     default:
-      return '<svg class="tw-icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16"/></svg>';
+      return `<svg ${attrs}><rect x="4" y="4" width="16" height="16"/></svg>`;
   }
 }
 
@@ -275,6 +277,7 @@ export function createUiManager() {
   let lobbyRoomCode = 'TW4829';
   let leagueBracket = 'SILBER';
   let importedLeagueChallenger = null;
+  let lastImportedAiProfile = null;
   let targetVectorDeg = 0;
   let intelDecrypted = false;
   let intelNotice = '';
@@ -486,7 +489,7 @@ export function createUiManager() {
     bar.innerHTML = `
       <div class="tw-topbar-group">
         <div class="tw-topbar-brand">
-          <svg class="tw-icon" viewBox="0 0 24 24" style="color:var(--mark);"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="12,7 16,12 12,17 8,12"/></svg>
+          <svg class="tw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--cta-sky);"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7"/><circle cx="12" cy="12" r="3.2"/><line x1="12" y1="6.5" x2="12" y2="8.8"/><line x1="12" y1="15.2" x2="12" y2="17.5"/><line x1="6.5" y1="12" x2="8.8" y2="12"/><line x1="15.2" y1="12" x2="17.5" y2="12"/></svg>
           <strong>${BRANDING.GAME_TITLE}</strong>
           <span>// ${BRANDING.GAME_SUBTITLE}</span>
         </div>
@@ -496,13 +499,15 @@ export function createUiManager() {
           </span>
           <strong>${id.callsign ?? 'Commander'}${formattedTag}</strong>
         </button>
-        <span class="tw-badge is-mark">RANG ${rank?.rankId ?? 1}: ${rank?.code ?? 'ROOKIE'}</span>
-        <span class="tw-badge is-ok">SCRAP: ${sq.scrap ?? 0}</span>
-        <span class="tw-badge is-mark" title="Power-Score &amp; Liga-Bracket">
-          <svg class="tw-icon" viewBox="0 0 24 24" style="width:12px;height:12px;"><path d="M6 3H3v18h3M18 3h3v18h-3" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="13,5 7,13 11.5,13 10.5,19 17,11 12.5,11"/></svg>
-          POWER-SCORE: ${power} [${bracket}]
+        <span class="tw-pill tw-pill-rank">RANG ${rank?.rankId ?? 1}: ${rank?.code ?? 'ROOKIE'}</span>
+        <span class="tw-pill tw-pill-scrap">SCRAP: ${sq.scrap ?? 0}</span>
+        <span class="tw-pill tw-pill-power" title="Power-Score">
+          <svg class="tw-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;"><polygon points="13,2 4,14 11,14 10,22 20,10 13,10"/></svg>
+          POWER-SCORE: ${power}
         </span>
-        <span class="tw-badge is-info">ARENA-RATING: ${sq.arenaRating ?? 1000}</span>
+        <span class="tw-pill tw-pill-bracket" title="Liga-Bracket">[${bracket}]</span>
+        <span class="tw-pill tw-pill-rating">RATING: ${sq.arenaRating ?? 1000}</span>
+        <span class="tw-version-pill">v1.9</span>
       </div>
       <div class="tw-topbar-group">
         <div class="tw-audio-mini">
@@ -510,7 +515,7 @@ export function createUiManager() {
           <label>SFX <input type="range" min="0" max="1" step="0.05" value="${audio.sfx ?? 0.85}" data-top-audio="sfx" /></label>
           <label>MUS <input type="range" min="0" max="1" step="0.05" value="${audio.music ?? 0.6}" data-top-audio="music" /></label>
           <label>VOX <input type="range" min="0" max="1" step="0.05" value="${audio.voiceSynth ?? 0.75}" data-top-audio="voiceSynth" /></label>
-          <button type="button" class="tw-btn${audio.muted ? ' tw-btn-danger' : ''}" id="tw-top-mute">${audio.muted ? 'TON AUS' : 'MUTE'}</button>
+          <button type="button" class="tw-btn tw-pill-btn${audio.muted ? ' tw-btn-danger' : ''}" id="tw-top-mute">${audio.muted ? 'TON AUS' : 'MUTE'}</button>
         </div>
       </div>
     `;
@@ -647,8 +652,16 @@ export function createUiManager() {
       </div>
 
       <div class="tw-start-footer">
+        <div class="tw-footer-hints">
+          <span>[F1] Spickzettel</span>
+          <span>·</span>
+          <span>[Shift+F1] Codex</span>
+          <span>·</span>
+          <span>[F2] Audio-Mixer</span>
+        </div>
         ${soundsReloadNote ? `<span class="tw-badge is-ok" style="color:var(--chip-aktion);pointer-events:auto;">${soundsReloadNote}</span>` : ''}
         <div class="tw-corner-tools">
+          <button type="button" class="tw-btn${meta.userSettings?.graphics?.menuBackground === 'hangar' ? ' tw-btn-primary' : ''}" id="tw-tool-bg-mode" title="Hauptmenü-Hintergrund wechseln">${meta.userSettings?.graphics?.menuBackground === 'hangar' ? 'HG: 3D-HANGAR' : 'HG: ARENA-ÜBERFLUG'}</button>
           <button type="button" class="tw-btn" id="tw-tool-manual" title="Feldhandbuch [Shift+F1]">[?] Codex</button>
           <button type="button" class="tw-btn${hangarPhotoMode ? ' tw-btn-gold' : ''}" id="tw-tool-photo">[KAMERA / SHOWCASE]</button>
           <button type="button" class="tw-btn" id="tw-tool-settings" title="Einstellungen">⚙ Einstellungen</button>
@@ -1317,6 +1330,7 @@ export function createUiManager() {
               `).join('')}
             </tbody>
           </table>
+          ${importedLeagueChallenger?.profileCard ? renderAiProfileCardHtml(importedLeagueChallenger.profileCard) : ''}
         </div>
       </div>
     `;
@@ -1670,6 +1684,7 @@ export function createUiManager() {
           <input type="file" id="tw-ie-file" accept=".json,.twarfare.bak,.warfare.bak" hidden />
           <button type="button" class="tw-btn tw-btn-gold" id="tw-ie-import-btn">DATEI AUSWÄHLEN &amp; IMPORTIEREN</button>
           <div id="tw-ie-status" class="tw-card-desc"></div>
+          <div id="tw-ie-profile-card">${lastImportedAiProfile ? renderAiProfileCardHtml(lastImportedAiProfile) : ''}</div>
         </div>
       </div>
     `;
@@ -1707,7 +1722,7 @@ export function createUiManager() {
     if (subScreen === 'start') {
       if (startEl) startEl.hidden = false;
       if (panelEl) panelEl.hidden = true;
-      ctxRef.onSetHangarMode?.(true);
+      ctxRef.onSetHangarMode?.(getMeta().userSettings?.graphics?.menuBackground === 'hangar');
       renderLevel1();
     } else {
       if (startEl) startEl.hidden = true;
@@ -2280,6 +2295,22 @@ export function createUiManager() {
         fieldManualModal.open('quickstart');
         ctxRef.onOverlayStateChange?.();
       }
+      if (e.target.id === 'tw-tool-bg-mode') {
+        const curBg = getMeta().userSettings?.graphics?.menuBackground === 'hangar' ? 'hangar' : 'flyover';
+        const nextBg = curBg === 'hangar' ? 'flyover' : 'hangar';
+        ctxRef.state?.updateSlice?.('meta', (prev) => {
+          const next = structuredClone(prev ?? {});
+          if (!next.userSettings) next.userSettings = {};
+          if (!next.userSettings.graphics) next.userSettings.graphics = {};
+          next.userSettings.graphics.menuBackground = nextBg;
+          return next;
+        }, 'menu_bg_toggle');
+        await ctxRef.saveManager?.saveProfile?.(ctxRef.state?.getSlice?.('meta'));
+        ctxRef.onSetHangarMode?.(nextBg === 'hangar');
+        ctxRef.audioEngine?.play?.('ui_setting_tick');
+        renderLevel1();
+        return;
+      }
       if (e.target.id === 'tw-tool-photo') {
         hangarPhotoMode = !hangarPhotoMode;
         ctxRef.audioEngine?.play?.('shutter_snap');
@@ -2357,13 +2388,24 @@ export function createUiManager() {
         return;
       }
       if (e.target.id === 'tw-ie-squad') {
-        const sq = getMeta().squadState ?? {};
+        const meta = getMeta();
+        const sq = meta.squadState ?? {};
+        const cid = meta.commanderIdentity ?? {};
+        const rawTag = String(cid.friendTag ?? '#0000');
+        const creator = `${cid.callsign ?? 'Commander'}${rawTag.startsWith('#') ? rawTag : `#${rawTag}`}`;
+        const log = Array.isArray(meta.matchLog) ? meta.matchLog : [];
+        const wins = log.filter((m) => m?.outcome === 'VICTORY').length;
+        const losses = log.filter((m) => m?.outcome === 'DEFEAT').length;
         const payload = JSON.stringify({
-          schemaVersion: '1.4-final',
+          schemaVersion: '1.9-ui',
           type: 'squad',
+          creator,
+          record: { wins, losses },
+          preferredTerrain: prepArenaId || 'bunker_courtyard',
+          preferredWeather: meta.userSettings?.graphics?.preferredWeather ?? 'Allwetter / Standard',
           roster: sq.roster ?? [],
           squadEmblem: sq.squadEmblem,
-          powerScore: computeSquadPower(getMeta()),
+          powerScore: computeSquadPower(meta),
         }, null, 2);
         ctxRef.onDownloadBytes?.('active_squad.squad.json', new TextEncoder().encode(payload));
         return;
@@ -2421,6 +2463,7 @@ export function createUiManager() {
           importedLeagueChallenger = {
             name: parsed.squadName ?? parsed.name ?? file.name.replace(/\.squad\.json$/i, ''),
             power: ps,
+            profileCard: buildAiProfileCard(parsed, file.name),
           };
           renderLeagueView(shellEl.querySelector('#tw-screen-panel'));
         } catch {
@@ -2431,19 +2474,31 @@ export function createUiManager() {
       if (e.target.id === 'tw-ie-file') {
         const file = e.target.files?.[0];
         const statusEl = shellEl.querySelector('#tw-ie-status');
+        const profileHost = shellEl.querySelector('#tw-ie-profile-card');
         if (!file) return;
         try {
           const bytes = new Uint8Array(await file.arrayBuffer());
           if (file.name.endsWith('.bak')) {
             await ctxRef.backupVault?.restoreBackup?.(bytes, file.name);
+            lastImportedAiProfile = null;
+            if (profileHost) profileHost.innerHTML = '';
             renderTopBar();
             if (statusEl) statusEl.textContent = `Backup wiederhergestellt: ${file.name}`;
           } else {
             const txt = new TextDecoder().decode(bytes);
-            JSON.parse(txt);
+            const parsed = JSON.parse(txt);
+            if (isAiProfilePayload(parsed, file.name)) {
+              lastImportedAiProfile = buildAiProfileCard(parsed, file.name);
+              if (profileHost) profileHost.innerHTML = renderAiProfileCardHtml(lastImportedAiProfile);
+            } else {
+              lastImportedAiProfile = null;
+              if (profileHost) profileHost.innerHTML = '';
+            }
             if (statusEl) statusEl.textContent = `JSON validiert & geladen: ${file.name}`;
           }
         } catch (err) {
+          lastImportedAiProfile = null;
+          if (profileHost) profileHost.innerHTML = '';
           if (statusEl) statusEl.textContent = `Import fehlgeschlagen: ${err?.message ?? 'Ungültige Datei'}`;
         }
       }
@@ -2658,6 +2713,10 @@ export function createUiManager() {
             showProTips: s.gameplay?.showProTips ?? true,
           });
           minimap.setColorblind(s.graphics?.colorblind ?? 'STANDARD');
+          if (currentLevel === 1 && currentSubScreen === 'start') {
+            ctxRef.onSetHangarMode?.(s.graphics?.menuBackground === 'hangar');
+            renderLevel1();
+          }
         },
       });
 
@@ -2832,6 +2891,9 @@ export function createUiManager() {
       const mvpHost = overlay.querySelector('#tw-pm-mvp-host');
       if (mvpHost) {
         const awards = selectMvpAwards(matchData.bots ?? []);
+        const bonusAwards = selectBonusMvpAwards(matchData.bots ?? [], matchData.telemetry ?? {}, {
+          stadiumGagsEnabled: getMeta().userSettings?.gameplay?.stadiumGagsEnabled !== false,
+        });
         const tips = generateCoachTips({ ...(matchData.telemetry ?? {}), ...(matchData.matchResult ?? {}) });
         mvpHost.innerHTML = `
           <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px;">
@@ -2843,7 +2905,19 @@ export function createUiManager() {
               </div>
             `).join('')}
           </div>
-          <div class="tw-grid-2">
+          ${bonusAwards.length > 0 ? `
+          <div id="tw-mvp-bonus-strip" class="tw-mvp-bonus-strip">
+            ${bonusAwards.map((entry) => `
+              <div class="tw-mvp-bonus-badge" style="border-left-color:${entry.award.color};">
+                <div>
+                  <span class="tw-badge" style="color:${entry.award.color};">${entry.award.label}</span>
+                  <strong style="margin-left:6px;">${String(entry.unit?.name ?? entry.unit?.chassisId ?? 'SQUAD').toUpperCase()}</strong>
+                </div>
+                <span class="tw-num" style="color:#94a3b8;font-size:10px;">${entry.metricLabel}</span>
+              </div>
+            `).join('')}
+          </div>` : ''}
+          <div class="tw-grid-2" style="margin-top:8px;">
             ${tips.map((tip) => `
               <div class="tw-card"><strong>${tip.title}</strong><div class="tw-card-desc">${tip.body}</div></div>
             `).join('')}

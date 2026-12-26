@@ -1,6 +1,6 @@
 # SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
-# TACTICAL WARFARE P5a IST / v1.9-plan5 Zero-Loss Spec
-# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 56 src/-JS-Dateien | 32 Test-Suiten
+# TACTICAL WARFARE v1.9-ui IST / Zero-Loss Spec
+# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 58 src/-JS-Dateien | 33 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
@@ -44,7 +44,7 @@
 | **3D-Bot-Modelle, IK-Beine, Ketten, Teamfarben, Props, Texturen, `v1.5` Ref.** | `07_SPEC_VISUAL_ART_DIRECTION.md` | `src/world/models/unitBuilders.js`, `src/world/models/propBuilders.js`, `src/world/textureAtlas.js` | `unitBuilders.test.js`, `propBuilders.test.js`, `visualRadarAudioFixes.test.js` |
 | **Umwelt, 24h-Clock, Wetter, Wind, Air/Ground-Events, Trophäen, Audio-129** | `01C_SPEC_WORLD_META_UI_AUDIO.md` + `02` (§9) | `src/world/environmentSystem.js`, `src/audio/audioEngine.js` | `environmentSystem.test.js`, `configIntegrity.test.js` |
 | **Ego-Steuerung, Drohne, Possession, Befehle, `TAB`-Visier, Bergung, Sapper** | `03_SPEC_GAMEPLAY_POSSESSION.md` | `src/gameplay/playerController.js`, `src/gameplay/possession.js`, `src/gameplay/commandPost.js` | `possessionController.test.js`, `commandPost.test.js`, `keybinds.test.js` |
-| **HUD, Fadenkreuz, Hex-/Rundradar (`G7`), Live-Galerie, Chip-Editor, Werkstatt, Settings, Codex** | `05A_SPEC_UI_HUD_WORKSHOP_CODEX.md` + `08_SPEC_UI_THEME_AND_ICONS.md` | `src/ui/ui.js`, `src/ui/combatHud.js`, `src/ui/minimap.js`, `src/ui/unitGalleryModal.js`, `src/ui/chipEditor.js`, `src/ui/workshopView.js`, `src/ui/settingsModal.js` | `uiEditors.test.js`, `chipEditorBattleplan.test.js`, `visualRadarAudioFixes.test.js`, `phase4VisualFeedback.test.js` |
+| **HUD, Fadenkreuz, Hex-/Rundradar (`G7`), Live-Galerie, Chip-Editor, Werkstatt, Settings, Codex** | `05A_SPEC_UI_HUD_WORKSHOP_CODEX.md` + `08_SPEC_UI_THEME_AND_ICONS.md` | `src/ui/ui.js`, `src/ui/combatHud.js`, `src/ui/hudVisuals.js`, `src/ui/aiProfileCard.js`, `src/ui/minimap.js`, `src/ui/unitGalleryModal.js`, `src/ui/chipEditor.js`, `src/ui/workshopView.js`, `src/ui/settingsModal.js` | `uiEditors.test.js`, `chipEditorBattleplan.test.js`, `visualRadarAudioFixes.test.js`, `phase4VisualFeedback.test.js`, `v19UiRedesign.test.js` |
 | **Test-/Sektor-/Arena-/Campaign-Editoren (`I1–I5`), Test-Panel, Replay, DevMode** | `05B_SPEC_EDITORS_REPLAY_DEVMODE.md` | `src/tools/editor.js`, `src/tools/arenaTestPanel.js`, `src/tools/devMode.js`, `src/gameplay/replayRecorder.js` | `uiEditors.test.js`, `testModeAndArenaPanel.test.js` |
 | **Spielmodi, Bootcamp, 7 Missionen (`H1–H6`), Horde/Survival, Karriere, Rankings, WebRTC** | `06_SPEC_MODES_MULTIPLAYER_META.md` + `01C` | `src/gameplay/modeManager.js`, `src/gameplay/careerManager.js`, `src/main.js` | `p4ModesCareer.test.js`, `testModeAndArenaPanel.test.js` |
 | **Architektur, Determinismus, `eventBus`, `CommandFrame`, IndexedDB-31, Backup, Audio** | `00_SPEC_CORE_ARCHITECTURE.md` + `01C` (§6) | `src/main.js`, `src/core/*`, `src/storage/*`, `src/audio/*`, `src/gameplay/inputRouter.js` | `inputRouter.test.js`, `saveMigration.test.js`, `configIntegrity.test.js` |
@@ -57,7 +57,9 @@
 |---|---|
 | `src/world/worldRenderer.js` (`~3.3k`) | `createWorldRenderer`, `rebuildChunk`, `loadArena`, `markTileDirty`, `rebuildDirtyChunks`, `spawnDecal`, `spawnSmoke`, `spawnExplosionFlash`, `setSceneEntities`, `clearBotVisuals`, `setHangarMode`, `setGraphicsOptions`, `update`, `dispose` |
 | `src/world/models/unitBuilders.js` (`~3.5k`) | `createChamferedBoxGeometry`, `createRoundedTrackHousingGeometry`, `createUnitMaterials`, `buildUnitModel`, `applyVeteranVisuals`, `updateTankTrackCleats`, `updateUnitAnimation`, `computeBotMuzzleOrigin`, `disposeUnitGroup` |
-| `src/ui/ui.js` (`~2.9k`) | `createUiManager`, `renderSpickzettelHtml`, `renderTopBar`, `renderLevel1`, `renderBattleHub`, `renderPreBattlePrep`, `renderOnlineLobby`, `renderLeagueView`, `renderLabPanel`, `setScreen`, `mountVisorMinimap`, `renderTabVisor`, `openBattlePause`, `openSkirmishPreviewModal` |
+| `src/ui/ui.js` (`~3.1k`) | `createUiManager`, `renderSpickzettelHtml`, `renderTopBar`, `renderLevel1`, `renderBattleHub`, `renderPreBattlePrep`, `renderOnlineLobby`, `renderLeagueView`, `renderLabPanel`, `setScreen`, `mountVisorMinimap`, `renderTabVisor`, `openBattlePause`, `openSkirmishPreviewModal` |
+| `src/ui/hudVisuals.js` (`~0.3k`) | `CROSSHAIR_PRESET_IDS`, `resolveCrosshairPresetId`, `renderCrosshairSvg`, `renderHitMarkerSvg`, `renderHexAmmoClusterSvg`, `renderHexFormationSvg`, `renderKillFeedRowHtml` *(neu `v1.9-ui`)* |
+| `src/ui/aiProfileCard.js` (`~0.2k`) | `computeAggressionFromChips`, `inferPreferredEnvironment`, `isAiProfilePayload`, `buildAiProfileCard`, `renderAiProfileCardHtml` *(neu `v1.9-ui`)* |
 | `src/ui/chipEditor.js` (`~3.2k`) | `createChipEditor`, `getChipParamDefs`, `getChipErrorSolution`, `getRowEntries`, `getRowStageState`, `getInsertableChipsForRow`, `getInsertableCategoriesForRow`, `clearPriorityRow`, `resetBotChipsToDefaults`, `computeGhostPath6s`, `createBattleplanChoreographer` |
 | `src/gameplay/botManager.js` (`~2.4k`) | `createBotManager`, `init`, `update`, `buildSensorContext`, `applyEvaluatedIntent`, `evaluateClusters`, `evaluateGroupSync`, `evaluateGroupWorker`, `notifyTileChanged`, `getEffectiveRadius`, `resolveCircleWallCollision`, `getBotMass`, `isCorridorTight`, `getUnitYieldPriority`, `enforceUnitSpacing`, `findCorridorYieldSpot`, `hasDirectWalkableLine`, `collectNearbyBlockedCells`, `navigateToGoal`, `stepAutonomousMove`, `getTeamHomeZone`, `pickDeepHomeSlot`, `computeHomeSafety`, `updateAegisShieldRecharge`, `rechargeBotAtHome`, `resetHomeRechargeState` |
 | `src/gameplay/chipEvaluatorCore.js` (`~0.7k`) | `evaluateUnitChips`, `resolveWeaponEffectiveRanges`, `resolveEngagementRange`, `resolveActionGoal`, `computeLeadTargetPos`, `evaluateUnitFullIntent` |
@@ -86,11 +88,11 @@
 | `08_SPEC_UI_THEME_AND_ICONS.md` | `theme.css` Tokens, Colorblind CSS-Overrides, Phase-4 Typografie, **62 SVG-Chip-Vektormotive**, Galerie, `CHIP_ERROR_BADGES`-Trigger, Battleplan, HUD/Scope/Radar, `#tw-death-visor`, `tacticalRadial.js`, `Escape`-Kette | UI-Theme |
 
 ### `docs/` (Multi-Chat-Gedächtnis)
-- `docs/ROADMAP_PROGRESS.md` — Aktiver Phasen-Tracker (`v1.9-ui` = `NEXT`, offene Phasen `v1.9-audio..p3`, `P5b/P5c`, `v1.9-gfx2`, `P7/P6/P8`), Startprompt (`v1.9-ui`), Zero-Loss-Gate & ZIP-Hygiene.
-- `docs/ROADMAP_ARCHIVE.md` — 100 % verlustfrei ausgelagerte Detail-Checklisten (`Phase 0` bis `P5a`).
-- `docs/CHANGELOG.md` — Aktuelles Änderungsprotokoll (`v1.9-p1` -> `v1.9-plan5`).
+- `docs/ROADMAP_PROGRESS.md` — Aktiver Phasen-Tracker (`v1.9-audio` = `NEXT`, offene Phasen `v1.9-gfx1..p3`, `P5b/P5c`, `v1.9-gfx2`, `P7/P6/P8`), Startprompt (`v1.9-audio`), Zero-Loss-Gate & ZIP-Hygiene.
+- `docs/ROADMAP_ARCHIVE.md` — 100 % verlustfrei ausgelagerte Detail-Checklisten (`Phase 0` bis `v1.9-ui`).
+- `docs/CHANGELOG.md` — Aktuelles Änderungsprotokoll (`v1.9-p1` -> `v1.9-ui`).
 - `docs/CHANGELOG_ARCHIVE.md` — 100 % verlustfrei ausgelagerte ältere Einträge (vor `v1.9-p1`: `v1.4-final` -> `v1.8-stage3`).
-- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`P5a` / `v1.9-plan5`), ehrliche Schulden & Regressions-Guardrails.
+- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.9-ui`), ehrliche Schulden & Regressions-Guardrails.
 
 ## 5. STATUS-TAG-LEGENDE
 - **`[IMPLEMENTED v1.6]`** — Live im Code vor Phase 1 (verifizierter Bestand).
@@ -106,8 +108,9 @@
 - **`[IMPLEMENTED v1.9-p2a]`** — In PRE-P5-Welle Paket 2A (`v1.9-p2a`, `0709695`) umgesetzt.
 - **`[IMPLEMENTED v1.9-p2b]`** — In PRE-P5-Welle Paket 2B (`v1.9-p2b`, `5350570`) umgesetzt.
 - **`[IMPLEMENTED P5a]`** — In Phase 5A (`P5a`, Kern-Pacing, `botChipExecutors.js`, `DOME_SHIELD`, `MED_PAD` & Kampffeld-Fluss) umgesetzt.
+- **`[IMPLEMENTED v1.9-ui]`** — In `v1.9-ui` (Glass/Bezel Tokens, Hauptmenü-Redesign, Waben-HUD, Kontrast-Fadenkreuz, `#tw-kill-feed`, Scope-Distanz, Bonus-MVP-Awards, KI-Steckbrief & Gag-Settings) umgesetzt.
 - **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code nachweislich noch offen (z. B. historisch `possession.js:879 updateAutonomousBots()`, in Stufe 3 aufgelöst).
-- **`[PLANNED P5a]` / `[PLANNED v1.9-ui]` / `[PLANNED v1.9-audio]` / `[PLANNED v1.9-gfx1]` / `[PLANNED v1.9-feel1]` / `[PLANNED v1.9-feel2]` / `[PLANNED v1.9-p3]` / `[PLANNED P5b]` / `[PLANNED P5c]` / `[PLANNED v1.9-gfx2]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
+- **`[PLANNED v1.9-audio]` / `[PLANNED v1.9-gfx1]` / `[PLANNED v1.9-feel1]` / `[PLANNED v1.9-feel2]` / `[PLANNED v1.9-p3]` / `[PLANNED P5b]` / `[PLANNED P5c]` / `[PLANNED v1.9-gfx2]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).
 - **`[SUPERSEDED by ...]`** — Bewusst durch eine neuere Entscheidung/Regel ersetzt; Ursprung bleibt dokumentiert.
 - **`[NON-GOAL]`** — Explizit gestrichen, NICHT implementieren.

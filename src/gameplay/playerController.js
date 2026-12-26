@@ -987,7 +987,7 @@ export function createPlayerController({
     hitMarkerKind = 'hit';
     damageDirTimer = 0;
     damageDirAngleRad = 0;
-    crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
+    crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null, rangefinderM: null };
     mortarCharging = false;
     mortarRangeOffset = 0;
     lastMortarPreviewImpact = null;
@@ -1016,14 +1016,14 @@ export function createPlayerController({
   }
 
   function computeCrosshairTarget(activeBot, eyeOrigin, aimDir, activeWpn, allBots) {
-    if (!activeBot || !activeWpn || !allBots?.length) {
-      return { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
+    if (!activeBot || !activeWpn) {
+      return { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null, rangefinderM: null };
     }
     const maxRangeM = activeWpn.maxRange ?? activeWpn.optimalRange ?? activeWpn.range ?? 40;
     const scanLimit = Math.max(maxRangeM + 40, 80);
     let best = null;
     let bestDist = Infinity;
-    for (let i = 0; i < allBots.length; i += 1) {
+    for (let i = 0; i < (allBots?.length ?? 0); i += 1) {
       const t = allBots[i];
       if (!t || t.hp <= 0 || t.id === activeBot.id || t.team === activeBot.team) continue;
       if (t.cloaked) continue;
@@ -1054,13 +1054,27 @@ export function createPlayerController({
       bestDist = proj;
       best = t;
     }
-    if (!best) return { state: 'none', distanceM: 0, maxRangeM, targetId: null };
-    return {
-      state: bestDist <= maxRangeM ? 'in_range' : 'out_of_range',
-      distanceM: Number(bestDist.toFixed(1)),
-      maxRangeM,
-      targetId: best.id,
-    };
+    if (best) {
+      const d = Number(bestDist.toFixed(1));
+      return {
+        state: bestDist <= maxRangeM ? 'in_range' : 'out_of_range',
+        distanceM: d,
+        maxRangeM,
+        targetId: best.id,
+        rangefinderM: d,
+      };
+    }
+    let rangefinderM = null;
+    if (weapons?.castVoxelDDA && arena?.grid) {
+      const voxHit = weapons.castVoxelDDA(eyeOrigin, aimDir, Math.max(maxRangeM + 60, 120), {
+        mode: 'projectile',
+        grid: arena.grid,
+      });
+      if (voxHit?.hit && Number.isFinite(voxHit.t)) {
+        rangefinderM = Number(voxHit.t.toFixed(1));
+      }
+    }
+    return { state: 'none', distanceM: 0, maxRangeM, targetId: null, rangefinderM };
   }
 
   function update(dt = 0, ctx = {}) {
@@ -1083,7 +1097,7 @@ export function createPlayerController({
     const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed) || Boolean(ctx.tabVisorOpen);
 
     if (droneMode) {
-      crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
+      crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null, rangefinderM: null };
       worldRenderer?.setRicochetPreview?.([]);
       worldRenderer?.clearMortarPreview?.();
       mortarCharging = false;
@@ -1385,19 +1399,22 @@ export function createPlayerController({
           onTileChanged: ctx.onTileChanged,
         });
         mortarRangeOffset = 0;
+        const hitDur = Math.min(COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec, 0.10);
         if (res.fired) {
           const botHit = res.hits?.find((h) => h.type === 'bot' || h.type === 'aegis_deflect');
           if (botHit) {
-            hitMarkerKind = botHit.type === 'aegis_deflect' || botHit.shieldAbsorbed
-              ? 'shield'
-              : botHit.crit ? 'crit' : 'hit';
-            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+            hitMarkerKind = botHit.killed
+              ? 'kill'
+              : (botHit.type === 'aegis_deflect' || botHit.shieldAbsorbed)
+                ? 'shield'
+                : botHit.crit ? 'crit' : 'hit';
+            hitMarkerTimer = hitDur;
           } else if (crosshairTarget.state === 'out_of_range') {
             hitMarkerKind = 'out_of_range';
-            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+            hitMarkerTimer = hitDur;
           } else {
             hitMarkerKind = 'miss';
-            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec * 0.65;
+            hitMarkerTimer = hitDur * 0.65;
           }
         }
       }
@@ -1423,29 +1440,32 @@ export function createPlayerController({
           onBotDamaged: (hitBot, dmg, srcPos) => {
             if (hitBot.id === bot.id) notifyDamaged(dmg, srcPos ?? fireOrigin);
             else {
-              hitMarkerKind = 'hit';
-              hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+              hitMarkerKind = hitBot.hp <= 0 ? 'kill' : 'hit';
+              hitMarkerTimer = Math.min(COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec, 0.10);
             }
           },
           onTileChanged: ctx.onTileChanged,
         });
         if (res.fired) {
+          const hitDur = Math.min(COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec, 0.10);
           const wDef = getWeapon(res.weaponId);
           if (wDef?.id === 'RAILGUN' || wDef?.id === 'SHOTGUN') {
             worldRenderer?.triggerScreenShake?.(wDef.id === 'RAILGUN' ? 0.12 : 0.08, 0.1);
           }
           const botHit = res.hits?.find((h) => h.type === 'bot' || h.type === 'aegis_deflect');
           if (botHit) {
-            hitMarkerKind = botHit.type === 'aegis_deflect' || botHit.shieldAbsorbed
-              ? 'shield'
-              : botHit.crit ? 'crit' : 'hit';
-            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+            hitMarkerKind = botHit.killed
+              ? 'kill'
+              : (botHit.type === 'aegis_deflect' || botHit.shieldAbsorbed)
+                ? 'shield'
+                : botHit.crit ? 'crit' : 'hit';
+            hitMarkerTimer = hitDur;
           } else if (crosshairTarget.state === 'out_of_range') {
             hitMarkerKind = 'out_of_range';
-            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec;
+            hitMarkerTimer = hitDur;
           } else {
             hitMarkerKind = 'miss';
-            hitMarkerTimer = COMBAT_FEEDBACK_CONFIG.hitMarkerDurationSec * 0.65;
+            hitMarkerTimer = hitDur * 0.65;
           }
         }
       }

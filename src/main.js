@@ -816,6 +816,7 @@ async function bootstrap() {
   });
 
   combatHud.init({
+    eventBus,
     statsOpen: false,
     onAction: async (action, payload) => {
       if (action === 'changeArena') loadArenaById(payload);
@@ -880,6 +881,24 @@ async function bootstrap() {
       }
     },
   });
+
+  function applyMenuBackgroundMode(wantsHangar) {
+    const meta = state.getSlice('meta') ?? {};
+    const bgPref = meta.userSettings?.graphics?.menuBackground ?? 'flyover';
+    if (wantsHangar && bgPref === 'hangar') {
+      const sq = meta.squadState ?? {};
+      const unlockedTrophies = Math.max(0, Number(meta.trophyCabinet?.unlockedIds?.length ?? meta.commanderProfile?.unlockedTrophies ?? 3));
+      worldRenderer.setHangarMode?.(true, {
+        squad: sq.roster,
+        emblem: sq.squadEmblem,
+        unlockedTrophies,
+      });
+      hangarOrbit = true;
+    } else {
+      worldRenderer.setHangarMode?.(false);
+      hangarOrbit = false;
+    }
+  }
 
   uiManager.init({
     state,
@@ -947,9 +966,7 @@ async function bootstrap() {
         uiManager.showRadioLine(`FUNK: Wegpunkt (${wx}, ${wz}) gesetzt`);
       }
     },
-    onSetHangarMode: (flag) => {
-      hangarOrbit = Boolean(flag);
-    },
+    onSetHangarMode: (flag) => applyMenuBackgroundMode(flag),
     onPauseSolo: (flag) => {
       soloPaused = Boolean(flag);
       syncCombatInputState();
@@ -1454,12 +1471,25 @@ async function bootstrap() {
       });
       if (!inCombatLevel) {
         menuFlyoverTime += dt;
-        const pose = computeMenuFlyoverCameraPose({
-          arenaW: currentArena?.width ?? 40,
-          arenaH: currentArena?.height ?? 40,
-          timeSec: menuFlyoverTime,
-        });
-        worldRenderer.setCameraTransform?.(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+        if (hangarOrbit) {
+          const angle = menuFlyoverTime * 0.22;
+          const camX = Math.sin(angle) * 9.5;
+          const camY = 3.4;
+          const camZ = -0.6 + Math.cos(angle) * 9.5;
+          const dx = 0 - camX;
+          const dy = 1.15 - camY;
+          const dz = -0.6 - camZ;
+          const yaw = Math.atan2(-dx, -dz);
+          const pitch = Math.atan2(dy, Math.max(0.001, Math.hypot(dx, dz)));
+          worldRenderer.setCameraTransform?.(camX, camY, camZ, yaw, pitch);
+        } else {
+          const pose = computeMenuFlyoverCameraPose({
+            arenaW: currentArena?.width ?? 40,
+            arenaH: currentArena?.height ?? 40,
+            timeSec: menuFlyoverTime,
+          });
+          worldRenderer.setCameraTransform?.(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+        }
       }
       if (!uiManager.isUnitGalleryOpen?.()) {
         worldRenderer.update(dt);
@@ -1504,6 +1534,7 @@ async function bootstrap() {
         dronePose,
         formation: possessionController.getFormationState?.(0) ?? null,
         envState: isTestMode ? environmentSystem.exportState() : null,
+        userSettings: state.getSlice('meta')?.userSettings ?? null,
       });
 
       uiManager.update(dt, {

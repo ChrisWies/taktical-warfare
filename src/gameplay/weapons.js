@@ -678,6 +678,21 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     target.lastAttackerId = shooter?.id ?? null;
     target.lastAttackerPos = shooter ? { x: shooter.x, y: (shooter.y ?? 0) + 1.4, z: shooter.z } : hitPoint;
 
+    const wKey = String(weaponId || '').toUpperCase();
+    const isExplosiveWpn = wKey === 'MORTAR'
+      || wKey === 'HEAVY_MORTAR'
+      || wKey === 'TANK_CANNON'
+      || wKey === 'ROCKET_LAUNCHER'
+      || wKey === 'MINE_C4'
+      || wKey === 'OVERLOAD';
+    if (shooter) {
+      shooter.damageDealt = (shooter.damageDealt ?? 0) + dmg;
+      if (isExplosiveWpn) {
+        shooter.explosiveDamage = (shooter.explosiveDamage ?? 0) + dmg;
+      }
+    }
+    target.damageTaken = (target.damageTaken ?? 0) + dmg;
+
     stats.damageDealt += dmg;
     if (isRicochet) stats.ricochetHits += 1;
 
@@ -696,14 +711,31 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     if (target.hp === 0) {
       killed = true;
       stats.kills += 1;
+      if (shooter) {
+        shooter.kills = (shooter.kills ?? 0) + 1;
+        if (target.chassisId === 'mole_sapper') {
+          shooter.moleKills = (shooter.moleKills ?? 0) + 1;
+        }
+      }
       target._lastHitPoint = hitPoint ? { ...hitPoint } : null;
       if (!HEAVY_EXPLOSION_CHASSIS.has(target.chassisId)) {
         activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'bot_destroy' });
       }
+      const isOverkill = isExplosiveWpn || dmg >= Math.max(80, (target.maxHp ?? 100) * 0.75);
       activeBus?.emit(CORE_EVENTS.COMBAT_KILL, {
         targetId: target.id,
+        targetName: target.name ?? target.chassisId ?? target.id,
+        targetChassis: target.chassisId ?? null,
+        targetTeam: target.team ?? null,
         shooterId: shooter?.id ?? null,
+        shooterName: shooter?.name ?? shooter?.chassisId ?? shooter?.id ?? 'ARENA',
+        shooterChassis: shooter?.chassisId ?? null,
+        shooterTeam: shooter?.team ?? null,
         weaponId,
+        damage: dmg,
+        maxHp: target.maxHp ?? dmg,
+        isHeadshot: false,
+        isOverkill,
       });
       onDeath?.(target, shooter);
     }
@@ -782,12 +814,14 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       mutateTile(gx, gz, TILE.SILL, onTileChanged);
       const shards = worldRenderer?.spawnWindowShatter?.(gx, gz) ?? 20;
       stats.windowsShattered += 1;
+      if (shooter) shooter.destructiblesBroken = (shooter.destructiblesBroken ?? 0) + 1;
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'window_break', x: gx + 0.5, z: gz + 0.5 });
       return { shattered: true, shards, newTile: TILE.SILL };
     }
 
     if (tile === TILE.LOW_WALL && weaponDef.specialEffects?.includes('destroysLowWall')) {
       mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
+      if (shooter) shooter.destructiblesBroken = (shooter.destructiblesBroken ?? 0) + 1;
       worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 0.6, z: gz + 0.5, count: 12, color: '#788496', speed: 4.0 });
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast', x: gx + 0.5, z: gz + 0.5 });
       return { destroyedLowWall: true, newTile: TILE.FLOOR };
@@ -800,6 +834,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       if (nextHp <= 0) {
         mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
         stats.cratesBroken += 1;
+        if (shooter) shooter.destructiblesBroken = (shooter.destructiblesBroken ?? 0) + 1;
         itemsSystem?.spawnCrateLoot?.(gx + 0.5, gz + 0.5, shooter);
         worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 0.6, z: gz + 0.5, count: 10, color: '#9c723e', speed: 3.8 });
         activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'crate_break', x: gx + 0.5, z: gz + 0.5 });
@@ -815,6 +850,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       if (nextHp <= 0) {
         mutateTile(gx, gz, TILE.RESUPPLY, onTileChanged);
         stats.columnsConverted += 1;
+        if (shooter) shooter.destructiblesBroken = (shooter.destructiblesBroken ?? 0) + 1;
         worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 1.2, z: gz + 0.5, count: 14, color: '#00d8ff', speed: 4.5 });
         activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'resupply' });
         return { convertedColumn: true, newTile: TILE.RESUPPLY };

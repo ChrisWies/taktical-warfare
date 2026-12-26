@@ -120,34 +120,33 @@
         color: var(--mark);
       }
 
-      /* Dynamic Crosshair & Hit Marker */
+      /* Dynamic SVG Crosshair & Hit Marker (42x42 high-contrast) */
       .tw-crosshair {
-        --spread: 8px;
+        --spread: 6px;
         position: fixed;
         top: 50%;
         left: 50%;
-        width: 0;
-        height: 0;
+        width: 42px;
+        height: 42px;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
-
-      .tw-crosshair i {
-        position: absolute;
-        background: rgba(255, 214, 0, 0.9);
-      }
-      .tw-crosshair .ch-t { width: 2px; height: 7px; left: -1px; bottom: var(--spread); }
-      .tw-crosshair .ch-b { width: 2px; height: 7px; left: -1px; top: var(--spread); }
-      .tw-crosshair .ch-l { height: 2px; width: 7px; top: -1px; right: var(--spread); }
-      .tw-crosshair .ch-r { height: 2px; width: 7px; top: -1px; left: var(--spread); }
 
       .tw-hit-marker {
         position: fixed;
         top: 50%;
         left: 50%;
-        width: 18px;
-        height: 18px;
-        transform: translate(-50%, -50%) rotate(45deg);
-        border: 2px solid var(--danger);
+        width: 42px;
+        height: 42px;
+        transform: translate(-50%, -50%);
         opacity: 0;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
 
       .tw-pointer-hint {
@@ -465,10 +464,9 @@
         <button class="tw-btn tw-btn-danger" id="tw-btn-abort-battle" type="button" title="Gefecht abbrechen [ESC]" style="flex-shrink:0;">Abbrechen</button>
       </header>
 
-      <div class="tw-crosshair" id="tw-crosshair">
-        <i class="ch-t"></i><i class="ch-b"></i><i class="ch-l"></i><i class="ch-r"></i>
-      </div>
+      <div class="tw-crosshair" id="tw-crosshair"></div>
       <div class="tw-hit-marker" id="tw-hit-marker"></div>
+      <div class="tw-kill-feed" id="tw-kill-feed" aria-label="Taktik-Kill-Feed"></div>
       <div class="tw-pointer-hint" id="tw-pointer-hint">Klick auf 3D-Szene für PointerLock · WASD · J Uplink · C Leitstand · Q/X/H/G &amp; F+1..8 Befehle</div>
 
       <div class="tw-center-stack">
