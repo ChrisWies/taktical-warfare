@@ -83,6 +83,7 @@
 | `TRITANOPIA` | `#009E73` | `#D55E00` | `#CC79A7` | `#56B4E9` / `#FF3D00` |
 
 - `USER_SETTINGS_DEFAULTS`: `graphics:{preset:'standard',particleDensity:1.0,shadows:false,bloom:false,cullDist:70,fpsCounter:true,colorblind:'STANDARD',hudScale:1.0,screenShake:1.0}` | `audio:{master:0.8,sfx:0.85,music:0.6,voiceSynth:0.75,adaptiveScore:true,muted:false,voiceMode:'TEXT_SCHNELLFUNK',micDeviceId:'',micGain:1.0,noiseSuppression:true}` | `controls:{mouseSens:1.0,invertY:false,droneScrollSpeed:1.0,touchpadMode:false,keybindPreset:'DEFAULT',keybinds:{}}` | `gameplay:{defaultEnvReflex:'AUTO_TACTICAL',emergencyEject:true,killcamEnabled:true,defaultVoicePack:'MILITAERISCH_KUEHL',testerMode:false,tooltipDelayMs:300,showProTips:true}` | `cloud:{enabled:false,endpointUrl:'',lastSyncAt:0}`.
+  - **`[PLANNED v1.9-ui]` Gag- & Stadion-Deko-Defaults (`v1.9-plan5`, alle Default `AN`, entkoppelt vom Grafik-Preset!):** `gameplay.stadiumGagsEnabled: true` *(Hauptschalter für Megafone, Mauer-Bots, Durchsagen-Ticker, Werkbank-Deko, Wand-Graffitis, Wackelkopf & Bot-Gags — auch auf `PERFORMANCE`/`LOW` aktiv!)* | 3 Einzel-Audio-Toggles: `audio.gagReverseBeep: true`, `audio.gagElevatorMusic: true`, `audio.gagHomeQuietZone: true`.
 
 ## 5. `DEFAULT_KEYBINDS_TABLE` (LIVE `v1.6` + P5 KONFLIKTFREI), QUICK-CHAT, VOICE & PREFABS
 - `KEYBIND_CONTEXTS`: `GLOBAL | EGO | DRONE | TAB_VISOR | REBOOT | SPECTATOR | EDITOR`.
@@ -215,3 +216,16 @@
       - `prop_barrel_boom` (`world/sfx`) — kurzer Zisch-Vorspann + kompakter Knall bei roten Gefahrengut-Fässern
     - **Upgrade bestehender Keys (`v1.9-audio`):** `crate_break` erhält einen satteren **2-Schicht-Holz-Berst-Synth**; `window_break` & `crate_break` werden ab `P5a` mit Weltkoordinaten `(x, z)` räumlich ortbar emittiert. Vorhandene Keys `player_hit` & `shield_hit` bleiben bestehen und können ebenfalls mit eigenen Dateien veredelt werden.
     - **Last-Stand-Spannungs-Akzent (`<=2` Bots/Team):** `audioEngine.js` zieht bei knappen Gefechten dezent den intensiveren Musik-Layer (`STAGE_3_OVERDRIVE`) hoch *(Epilepsie-Safety: alle Rhythmen strikt `< 1 Hz`.)*
+    - **Radio-Filter, Stadion-Durchsagen, Optionen & `+6` Keys (`v1.9-plan5`, `146 -> 152`, alle mit `synth`-Fallback & `.wav`/`.mp3`-Override, `< 1 Hz`):**
+      - **Radio-Bandpass-Filter (`voiceSynth`):** Leichter `BiquadFilterNode` (`bandpass ~1.8 kHz`) + kurzes Start-/End-Funk-Knacken auf Bot-Funksprüchen & Team-Comms.
+      - **Portal-Stil Stadion-Durchsagen:** Trockener Text-Ticker + Gong (`stadium_pa_chime`), **`18–25 s` Anti-Spam-Cooldown**, nur bei echten Highlights (`Headshot`, `Tank-Kill`, `Mauer-Crash`, `Team-Lead`, `Squad-Wipe`); 100 % offline, später per `.wav`/`.mp3` vertonbar, respektiert `gameplay.stadiumGagsEnabled`.
+      - **Homezone-Ruhepol (`audio.gagHomeQuietZone`, Default `AN`):** `lowpass`-Dämpfung für Außenlärm + leises Werkbank-Surren in der Home-Zone + `home_heal_ding` bei `100 %` HP.
+      - **Pausen-Fahrstuhlmusik (`audio.gagElevatorMusic`, Default `AN`):** `STAGE_INTERMISSION_LOUNGE` (ruhiger Bossa-Nova-Synth in `src/audio/adaptiveSynthScore.js` während Wave-Intermission), abrupt beendet mit `intermission_vinyl_scratch` bei Wave-Start.
+      - **Neue `+6` Keys (`146 -> 152`):**
+        - `stadium_pa_chime` (`flow/sfx`) — trockener Stadion-Gong vor Durchsagen-Ticker
+        - `scope_zoom_tick` (`combat/sfx`) — mechanisches „Surr-Klick“ beim Sniper-Scope-Zoom
+        - `vehicle_reverse_beep` (`world/sfx`, Option `audio.gagReverseBeep`, Default `AN`) — langsames LKW-Rückwärts-Piepen (`<=1 Hz`) bei `siege_tank`/`light_apc`/`juggernaut`/`heavy_mortar_walker` mit `forwardSpeed < -0.15`
+        - `intermission_vinyl_scratch` (`flow/sfx`, Option `audio.gagElevatorMusic`, Default `AN`) — kurzer Schallplatten-Kratzer beim Abbruch der Pausen-Musik
+        - `home_heal_ding` (`flow/sfx`, Option `audio.gagHomeQuietZone`, Default `AN`) — freundliches grünes „Ding!“ bei `100 %` HP in der Home-Zone
+        - `bot_panic_siren` (`comms/voiceSynth`, für `P5c`) — kurzes „Wee-oo!“ bei panischer Flucht leichter Bots
+      - *Wiederverwendung / `[OPT-P7]`:* Der `REC`-Drohnen-Foto-Blitz (`v1.9-gfx1`) nutzt den bestehenden Key **`shutter_snap`**; **`boss_foghorn`** ist separat als `[OPT-P7]` (`H5`) vorgemerkt und zählt nicht in die `152` Keys von `v1.9-audio`.

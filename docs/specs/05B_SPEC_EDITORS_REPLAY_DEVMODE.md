@@ -72,6 +72,10 @@
 - **4-Achsen-Radar**: `computeRadarMetrics` (exakte Formeln -> `06` §8).
 - **`[DEFERRED P8]` Synchronisiertes Team-Replay-Kino (`COOP_REPLAY_REVIEW`)**: Host klickt `[TEAM-NACHBESPRECHUNG STARTEN]` -> Allianz lädt identische `.replay.json` -> Live-Sync (`<50 Bytes` WebRTC DataChannel) für Scrub/Pause/Speed/Röntgen-Inspektor. Optional `[ALLE SPIELER EINLADEN]` für All-Hands-Debriefing. Im Pause-Modus projiziert Mausklick farbigen **3D-Laserpointer (`REPLAY_LASER_PING`)** für alle synchronisierten Teilnehmer.
 - **`[DEFERRED P6]` GC-freier Ringbuffer (`Kritik #7`)**: Vorallokierter `Float32Array`-Ringbuffer (`0 Bytes` GC bei `50v50`), JSON erst beim Export materialisieren.
+- **`[PLANNED v1.9-p3]` `REPLAY-DEBUG-PRO` (`v1.9-plan5`):**
+  - **Sichtkegel-, Waffenreichweiten- & Ziellinien-Toggle** im Röntgen-Inspektor (`#tw-xray-card`, Pause-Modus für den angeklickten Bot).
+  - **Violetter `Override`-Pin** in `HIGHLIGHT_PINS` auf der Zeitleiste bei jedem manuellen Live-Chip-Override (`replayRecorder.js`).
+- **`[NON-GOAL]` Replay „Was-wäre-wenn“-Takeover (`v1.9-plan5`):** Bewusst gestrichen — erfordert vollständige deterministische State-Snapshots aller Laufzeitmodule (unverhältnismäßig hoher Aufwand & Fehleranfälligkeit).
 
 ## 8. DEVMODE (`src/tools/devMode.js`, `F2`, `[IMPLEMENTED v1.6]`)
 - Einklappbare, scrollbare linke Sidebar-Accordion (`max-height + overflow-y: auto`, `tw_v1_devmode` localStorage), Suche, Live-Bot-Monitor, FPS-/Raycast-Zähler, Cheats (`Ctrl+Alt+C` god/infAmmo, `Ctrl+Alt+X` instant exit, `noclip`, `T` top-down), Arena-Modus-Schalter, JSON-Export, `Reload sounds`, `TEST_STARTING_SCRAP`-Gating über `testerMode` (`[IMPLEMENTED v1.7-P1]`).

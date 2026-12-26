@@ -2,6 +2,21 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-plan5 — Zero-Loss Spec-Erweiterung: Stadion-Gags, Audio-Humor, Notebook-LOD, Replay-Debugger & P7-Optionen] — 2026-12-26 *(docs/ only)*
+### Added
+- **Neue Traceability-IDs (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`):** `STADIUM-GAGS-UI`, `STADIUM-GAGS-AUDIO`, `STADIUM-GAGS-WORLD`, `STADIUM-GAGS-BOTS`, `REPLAY-DEBUG-PRO`, `P7-SCRAP-BOSS-SHOW` sowie `NON-GOAL-PLAN5`.
+- **`v1.9-ui` (`01C` §4.2, `05A` §10, `06` §7/§9, `08` §10):** Sniper-Scope digitale Entfernungsanzeige (`m`), `1–2` witzige Bonus-MVP-Awards (*Schrottplatz-König*, *Architekt des Chaos*, *Pazifist wider Willen*, *Maulwurf-Schreck*), KI-Steckbrief beim `.squad.json`/`.bot.json`-Import (Ersteller, W/L, Terrain/Wetter, auto-berechneter Aggressions-Wert), Settings-Gag-Steuerung (`gameplay.stadiumGagsEnabled: true` entkoppelt vom Grafik-Preset + `audio.gagReverseBeep`/`gagElevatorMusic`/`gagHomeQuietZone`, alle Default `AN`).
+- **`v1.9-audio` (`01C` §6.6, `05A` §10, `08` §10):** Radio-Bandpass-Filter (`~1.8 kHz`) + Start-/End-Funk-Knacken (`voiceSynth`), Portal-Stil Stadion-Durchsagen (trockener Text-Ticker + `stadium_pa_chime`, `18–25 s` Cooldown, nur Highlights), Homezone-Ruhepol (`lowpass` + Werkbank-Surren + `home_heal_ding`), `STAGE_INTERMISSION_LOUNGE` + `intermission_vinyl_scratch`, `vehicle_reverse_beep` (`<=1 Hz`), `scope_zoom_tick`, `bot_panic_siren` (`P5c`) → Audio-Ziel **`129 -> 152`** (`+6` ggü. `146`; IST bleibt `129`; `shutter_snap` wiederverwendet, `boss_foghorn` = `[OPT-P7]`).
+- **`v1.9-gfx1` (`02` §11, `07` §11):** Vibrierende Comic-Megafone (`2–4`, Stretch-&-Squash + Schallwellen-Ringe), Mauer-Zuschauer-Upgrade („9.5“/„10.0“-Schild, Ölkanne, Jubel, La-Ola, Nacht-Visiere), Werkbank-„10W-40“-Becher & Sommer-Ventilator, `REC`-Drohne Foto-Blitz (`<=0.08 s` + `shutter_snap`), dezente Wand-Graffitis als Textur-Variante (`0` Extra-DC) & **Notebook-FPS-Booster `Bot-Animations-LOD`** (`>45 m` auf `performance`/`low`/`standard`, `>75 m` auf `high`, aus auf `ultra`).
+- **`v1.9-feel1` / `v1.9-p3` / `P5b` / `P5c` / `Phase 7`:** Weiße Kreide-Kill-Striche am Ego-Viewmodel & Cockpit-Wackelkopf-Roboter nur auf Fahrzeug-/Panzer-Armaturenbrett (`feel1`); **`REPLAY-DEBUG-PRO`** (Sichtkegel-/Reichweiten-/Ziellinien-Toggle im Röntgen-Inspektor + violetter Override-Pin, `v1.9-p3`); Override-Spruch (*„Okay, okay, du bist der Boss…“*), Friendly-Fire-Empörung (`!`) & Schild-Brustklopfen (`P5b`); seltener **Salut vor Explosion** (`~12–15 %`, `0.35 s` visuell, Hitbox frei) & **panische Flucht** leichter Bots (`A_RETREAT`/ammo-leer vor Riesen `<12 m`, `bot_panic_siren`, `P5c`); Scrap-Magnetismus (`<2.5 m`) + „Upgrade bereit!“-HUD-Blink, Wackel-Antenne/Plüschwürfel am Boss & **`[OPT-P7]`** Tor-/Endboss-Inszenierung (`H3`/`H5`, `Phase 7`).
+
+### Changed
+- **Gag-Entkopplung vom Grafik-Preset (`02` §11, `07` §11):** Frühere Einschränkung `PERFORMANCE`/`LOW` aus für Außenmauer-Deko-Bots ausdrücklich als `[SUPERSEDED by v1.9-plan5 Gag-Entkopplung]` markiert → gesteuert über `gameplay.stadiumGagsEnabled` (unabhängig vom Grafik-Preset).
+- **Explicit `[NON-GOAL]` (`NON-GOAL-PLAN5`):** Schere-Stein-Papier bei Wegblockade, Replay „Was-wäre-wenn“-Takeover und WebGPU-/Rust-WASM-/Godot-Engine-Umbau vor Release.
+- **Doku-Sync (`BUILD_STATUS.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`):** Code-Basis auf `c79ea75` (`P5a` `1328dc2` + Hotfix `c79ea75`, `165/165 PASS`) nachgezogen; Startprompt für `v1.9-ui` auf `11` Punkte erweitert.
+
+---
+
 ## [P5a — Kern-Pacing, `botChipExecutors.js`, `DOME_SHIELD`, `MED_PAD` & Kampffeld-Fluss] — 2026-12-26 *(lokal)*
 ### Added
 - **Neues Fokus-Modul `src/gameplay/botChipExecutors.js` (`P5A-CHIP-EXEC`, `23` Chips in `EXECUTOR_CHIP_IDS`):** Deterministische (`simRng`, `0` `Math.random`) Laufzeit-Executoren für `A_COVER`, `A_PEEK`, `A_INTERACT`, `A_FLANK`, `A_MINE`, `A_GRENADE`, `A_TAUNT`, `A_SMOKE_COVER`, `A_PLACE_MINE`, `A_TOW_OR_ESCORT`, `A_DOME_SHIELD`, `A_BURROW`, `A_PLANT_C4`, `A_BURROW_MINE`, `A_SAPPER_DETONATE`, `A_GROUND_SLAM`, `A_RECOVER_CORE`, `A_TOW_ALLY`, `F_REPORT`, `F_REQUEST`, `F_SYNC`, `F_DISTRESS_BEACON`, `F_REQUEST_SUPPLY` (`sapperSystem`/`wreckSystem`/`domes` aus `main.js` übergeben).
