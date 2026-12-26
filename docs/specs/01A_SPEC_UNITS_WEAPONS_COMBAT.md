@@ -192,3 +192,16 @@
 
 ### 7.3 `[NON-GOAL]` (Explizit gestrichen)
 - `E4` (Blutung / Traumatischer Schock), `F8` (Decken-HP / Decken-Löcher), `K1` (2-Ebenen-Vertikalität), `J2` (12 neue Bot-Attribute: *Krit-Chance, Rüstungsdurchdringung, Magazin, Rückstoß-Kontrolle, Hitzebeständigkeit, EMP-Resistenz, Schild-Regeneration, Tarnung, Bergungs-Speed, Funk-Energie-Regen, Bewegungs-Rauschen, Kletter-/Rampen-Speed*).
+
+### 7.4 `HIT_IMPACT_CONFIG` (`[PLANNED P5]`, neben `Kritik #9` TTK-Uplift)
+- **IST-Diagnose (`weapons.js:509–558`)**: `applyDamageToBot()` zieht aktuell nur HP ab + `hitFlashTimer = 0.52` (+ `lastHitAt`/`lastAttackerPos`) — kein Pushback, kein Federungs-Wackeln, kein Schuss-/Reload-Stagger (`recoilOffset` nur beim eigenen Schuss).
+- **1. Visuelles Federungs-Wackeln (`hitRock` in `unitBuilders.js`, `0` Kollisions-Risiko)**: Gedämpfter Feder-Impuls auf `bodyPivot`/`turretPivot` in Einschlagrichtung (`~0.35–0.5 s`; schwere Einheiten `~4–7°` Pitch/Roll).
+- **2. Positions-Pushback (`Kaliber ÷ Masse`, über `resolveCircleWallCollision()`, Cap `<= 1.0 m/s`)**:
+  - `SMG`/`MG`/`BURST`: **`0 m`** (nur minimales Zucken).
+  - Schwere Waffen (`SNIPER`, `AUTO_CANNON`, `RAILGUN`, `TANK_CANNON`, `MORTAR`, `C4`, `OVERLOAD`): leicht (`scout`, `hunter`, `ghost`, `leech`) `0.25–0.65 m` | mittel (`aegis`, `mortar`, `engi`) `0.12–0.35 m` (Schild rutscht leicht mit Funken) | schwer (`siege_tank`, `juggernaut`, `heavy_mortar_walker`) `0.04–0.15 m` + starkes `hitRock`.
+  - Synergie mit `#28`: Rückstoß löst passende rückwärtige Ketten-/Radbewegung aus.
+- **3. Heavy-Hit-Stagger & Suppression (mit Anti-Stunlock-Schutz!)**:
+  - **Auslöser**: Nur bei `dmg >= 18–20 % maxHp` ODER `heavy_impact`-Waffe (`TANK_CANNON`, `HEAVY_MORTAR`, `RAILGUN`, Explosion) — **nie** bei jedem kleinen Treffer!
+  - **Stagger-Immunität**: `staggerImmuneSec ~ 2.0–2.5 s` pro Einheit.
+  - **Wirkung**: Schusskadenz (`fireCd`/`aiFireCd`) **`+0.35–0.55 s`**; laufendes Magazin-Nachladen (`reloadTimer`) **nicht** auf `0` zurücksetzen, nur kurz **`+0.30–0.45 s`** pausieren/verzögern; bei MG-Dauerfeuer optional nur leichtes **Suppression-`+spread` (`~0.8 s`)**.
+  - **Ego-Kamera-Kick**: Schwerer Treffer (`>= 20 DMG`) stößt Ego-Kamera kurz **`~1–2°`** von der Trefferrichtung weg an.

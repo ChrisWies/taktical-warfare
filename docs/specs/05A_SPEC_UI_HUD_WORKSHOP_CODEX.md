@@ -140,3 +140,7 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
 - **Grafik-Einstellungen (`settingsModal.js` Tab 1)**:
   - **`[PLANNED v1.9-gfx1]`** Neues Preset **`ENHANCED`** (`PERFORMANCE` / `LOW` / `STANDARD` / `ENHANCED` / `HIGH` / `ULTRA`).
   - **`[PLANNED v1.9-gfx2]`** Optionaler **Comic-Outlines-Toggle** (`graphics.outlines`: Default `AN` auf `STANDARD`/`ENHANCED`, Default **`AUS`** auf `HIGH`/`ULTRA` für realistischen Gritty-PBR-Look wie im Referenz-Screenshot, jederzeit frei umschaltbar!).
+- **HUD Treffer- & Low-HP-Polish (`[PLANNED v1.9-ui / P5]`, `combatHud.js`, `theme.css`)**:
+  - Größerer/klarerer `#tw-damage-dir`-Richtungsbogen (`~220px` Radius) + dezentes seitliches Aufleuchten des Bildschirmrands passend zur Trefferrichtung (`<=0.85 s` Ausfaden, Flash-Anteil `<=0.10 s`; Winkelsign `worldAngle - yaw` im Live-Test gegenprüfen!).
+  - Optional dezente statische Scanline-/Störstreifen-Textur am Rand bei `< 15 % HP` (kein schnelles Flackern, Ego-only).
+  - *Doku-Fix:* Veralteten Kommentar `0.52s` in `combatHud.js:686` bei Gelegenheit auf real `0.10s` korrigieren.

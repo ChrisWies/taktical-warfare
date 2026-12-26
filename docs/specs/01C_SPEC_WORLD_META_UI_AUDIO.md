@@ -190,4 +190,10 @@
   - **Cull *vor* Play/Decode**: `dist > maxDist` bzw. im Drohnen-Modus verbotene Kategorie -> `{ played: false, reason: 'CULLED_DIST' }` (`0` Web-Audio-Nodes).
   - **Globales SFX-Limit (`~20–24` Stimmen)** mit Priorität *UI/Funk > Explosion > Schuss > Motor > Schritt*.
   - **Polish**: Explosions-Schallverzögerung (`dist / 343 m/s`, Cap `0.22 s`), kurzes Ducking (`-6 dB` / `~0.4 s` bei Explosion `< 15 m`), Micro-Pitch (`±5 %`), Schritt-Cooldown (`~0.35–0.5 s`); optional später Wand-Dämpfung via `checkLineOfSight()` (`lowpass × 0.65`).
-  - Unverändert: **`129` offizielle Keys** (bestehende `step_*`/`tank_engine`/`drone_hum`/`cargo_drone_hum` werden angebunden).
+  - **Geplante `+5` neue Keys (`129 -> 134`, alle mit prozeduralem `synth`-Fallback, überschreibbar durch eigene `.wav`/`.mp3`)**:
+    - `low_hp_vent` — schweres Roboter-„Atmen“ (Kühllüfter-/Hydraulik-Zischen, `< 30 % HP`, alle `~1.5 s`, Ego-only `0 %` in Drohne; Fallback: gefiltertes Rauschen mit weichem Auf-/Ab-Fade)
+    - `low_hp_pulse` — tiefer „Metall-Herzschlag“ / Reaktor-Pumpen (`< 15 % HP`, Ego-only; Fallback: `sine`/`triangle` `72 → 42 Hz`)
+    - `low_hp_servo_glitch` — gelegentliches Servo-Stottern / Funken-Knistern (`< 15 % HP`, Ego-only; Fallback: kurzes `square`/`sawtooth`-Knistern)
+    - `hit_armor_heavy` — schwerer Hüllen-/Panzertreffer (Kanone/Mörser/Railgun; Fallback: `140 → 45 Hz` + Rausch-Kick)
+    - `hit_explosion_muffle` — kurzes „Benommen“-Dumpfwerden bei Nah-Explosion (`< 15 m`; triggert `lowpass`-Ducking `~0.4–0.5 s`)
+    - Vorhandene Keys `player_hit` & `shield_hit` bleiben bestehen und können ebenfalls mit eigenen Dateien veredelt werden. *(Epilepsie-Safety: alle Rhythmen strikt `< 1 Hz`.)*
