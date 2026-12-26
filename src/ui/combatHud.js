@@ -7,7 +7,7 @@
  * and toggleable Stats-Console (F3 / Backquote).
  */
 
-import { CHASSIS_STATS } from '../config/balanceConfig.js';
+import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS } from '../config/balanceConfig.js';
 import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { state } from '../core/state.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
@@ -844,7 +844,16 @@ export function createCombatHud() {
       }
       if (els.activeShield) {
         const sHits = activeBot.shieldHits ?? 0;
-        els.activeShield.textContent = sHits > 0 ? `SCHILD: ${'■'.repeat(sHits)}` : 'SCHILD: —';
+        if (activeBot.chassisId === 'aegis') {
+          const sMax = activeBot.aegisShieldMaxHp ?? AEGIS_SHIELD_CONFIG.maxHp;
+          const sHp = Math.max(0, Math.round(activeBot.aegisShieldHp ?? sMax));
+          const base = activeBot.aegisShieldBroken || sHp <= 0
+            ? 'SCHILD: GEBROCHEN'
+            : `SCHILD: ${sHp}/${sMax}`;
+          els.activeShield.textContent = sHits > 0 ? `${base} ${'■'.repeat(sHits)}` : base;
+        } else {
+          els.activeShield.textContent = sHits > 0 ? `SCHILD: ${'■'.repeat(sHits)}` : 'SCHILD: —';
+        }
       }
       if (els.fragCount) els.fragCount.textContent = `FRAG [4]: ${activeBot.fragCount ?? 0}`;
       if (els.weaponSelect && activeBot.activeWeaponId && els.weaponSelect.value !== activeBot.activeWeaponId) {

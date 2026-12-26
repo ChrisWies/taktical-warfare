@@ -7,7 +7,7 @@
  * Autonomous bot AI & locomotion are exclusively owned by src/gameplay/botManager.js.
  */
 
-import { CORE_ITEMS } from '../config/balanceConfig.js';
+import { CORE_ITEMS, HOME_ZONE_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 
@@ -36,7 +36,7 @@ export const DIRECT_COMMANDS = Object.freeze([
 export function hasPrio5Emergency(bot) {
   if (!bot) return null;
   if (bot.overloadActive) return 'Overload aktiv';
-  if (bot.maxHp > 0 && bot.hp / bot.maxHp < 0.2) return 'HP kritisch (<20%)';
+  if (bot.maxHp > 0 && bot.hp / bot.maxHp < HOME_ZONE_CONFIG.prio5HpThreshold) return 'HP kritisch (<20%)';
   if (bot.weaponStates) {
     let hasRanged = false;
     let anyAmmo = false;

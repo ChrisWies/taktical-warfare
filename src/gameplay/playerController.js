@@ -7,7 +7,7 @@
  * Live-Crosshair (#16), Dev-Cheats (Ctrl+Alt+C/X).
  */
 
-import { CHASSIS_STATS, COMBAT_FEEDBACK_CONFIG, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.js';
+import { CHASSIS_STATS, COMBAT_FEEDBACK_CONFIG, CROWD_SEPARATION_CONFIG, USER_SETTINGS_DEFAULTS } from '../config/balanceConfig.js';
 import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { keybindManager as defaultKeybindManager } from '../core/keybindManager.js';
@@ -424,8 +424,10 @@ export function createPlayerController({
     bot.z = Math.max(1 + r, Math.min(arena.height - 1 - r, z));
   }
 
-  function applySoftBotSeparation(bot, bots) {
+  function applySoftBotSeparation(bot, bots, dt = 1 / 60) {
     if (cheats.noclip) return;
+    const effDt = Math.max(dt, 1 / 120);
+    const maxPush = CROWD_SEPARATION_CONFIG.maxPushSpeedMps * effDt;
     const r = bot.radius ?? CHASSIS_STATS[bot.chassisId]?.radius ?? 0.5;
     const hasBarrel = BARREL_EXTEND_CHASSIS.has(bot.chassisId);
     const fwdX = hasBarrel ? -Math.sin(bot.yaw ?? yaw) : 0;
@@ -444,7 +446,7 @@ export function createPlayerController({
         if (dot > 0.35) minD += TANK_BARREL_EXTEND * dot;
       }
       if (d > 0.001 && d < minD) {
-        const push = (minD - d) * 0.4;
+        const push = Math.min(maxPush, (minD - d) * 0.4);
         resolveCylinderGridCollision(bot, bot.x + (dx / d) * push, bot.z + (dz / d) * push);
       }
     }
@@ -1140,6 +1142,8 @@ export function createPlayerController({
       velZ = 0;
       footstepTimer = 0;
       bot.isMoving = false;
+      bot.forwardSpeed = 0;
+      bot.actualSpeed = 0;
       bot.yaw = yaw;
       bot.pitch = pitch;
       mortarCharging = false;
@@ -1190,6 +1194,9 @@ export function createPlayerController({
     velX += (nvx - velX) * blend;
     velZ += (nvz - velZ) * blend;
 
+    const prevX = bot.x;
+    const prevZ = bot.z;
+
     // Substepped continuous collision against grid
     const stepX = velX * dt;
     const stepZ = velZ * dt;
@@ -1204,7 +1211,7 @@ export function createPlayerController({
         resolveCylinderGridCollision(bot, bot.x + stepX / substeps, bot.z + stepZ / substeps);
       }
     }
-    applySoftBotSeparation(bot, allBots);
+    applySoftBotSeparation(bot, allBots, dt);
 
     // Jump & gravity (disabled for controlled drones: ArrowUp/ArrowDown + wheel hold altitude fixed)
     if (botIsDrone) {
@@ -1235,6 +1242,12 @@ export function createPlayerController({
       }
     }
 
+    const effDt = Math.max(dt, 1e-4);
+    const deltaX = bot.x - prevX;
+    const deltaZ = bot.z - prevZ;
+    const rawFwd = (deltaX * fwdX + deltaZ * fwdZ) / effDt;
+    bot.forwardSpeed = Math.abs(rawFwd) > 0.08 ? rawFwd : 0;
+    bot.actualSpeed = Math.hypot(deltaX, deltaZ) / effDt;
     bot.yaw = yaw;
     bot.pitch = pitch;
     bot.isMoving = Math.hypot(velX, velZ) > 0.25;

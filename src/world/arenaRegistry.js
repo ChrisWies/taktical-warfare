@@ -423,10 +423,11 @@ function buildArenaMetadata(base) {
     crates,
     windows,
     tacticalGates: base.tacticalGates ?? [],
+    enemyHomeZone: base.enemyHomeZone ?? null,
   };
 }
 
-export function buildBunkerCourtyardArena() {
+export function buildBunkerCourtyardArena(opts = {}) {
   const width = 40;
   const height = 40;
   const { grid, ceilingMask } = makeEmptyGrid(width, height, TILE.FLOOR);
@@ -515,6 +516,7 @@ export function buildBunkerCourtyardArena() {
     grid,
     ceilingMask,
     startZone: { x0: 13, z0: 32, x1: 26, z1: 36, cx: 20, cz: 34.5 },
+    enemyHomeZone: { x0: 13, z0: 3, x1: 26, z1: 7, cx: 20, cz: 5.5, active: Boolean(opts?.symmetricHomeZones) },
     extractionPoint: { x: 20, z: 4.5, x0: 17, z0: 3, x1: 22, z1: 5 },
     friendlySpawns: [
       { x: 16.5, z: 34.5, yaw: 0 },
@@ -575,6 +577,7 @@ export function buildFiringRangeArena() {
     grid,
     ceilingMask,
     startZone: { x0: 9, z0: 23, x1: 20, z1: 27, cx: 15, cz: 25.5 },
+    enemyHomeZone: null,
     extractionPoint: { x: 15, z: 3.0, x0: 13, z0: 2, x1: 16, z1: 3 },
     friendlySpawns: [
       { x: 12.5, z: 25.5, yaw: 0 },
@@ -597,7 +600,7 @@ export const CURATED_ARENAS = Object.freeze({
     name: 'Bunker-Hof Wabe (40x40)',
     size: Object.freeze([40, 40]),
     mode: 'curated',
-    build: buildBunkerCourtyardArena,
+    build: (opts = {}) => buildBunkerCourtyardArena(opts),
   }),
   hex_fortress: Object.freeze({
     id: 'hex_fortress',

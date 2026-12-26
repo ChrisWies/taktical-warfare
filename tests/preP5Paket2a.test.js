@@ -353,7 +353,7 @@ test('v1.9-p2a #23: player mortar target strictly stays inside rect & hex arenas
   const hexArena = arenaRegistry.getArena('hex_fortress', { seed: 42 });
   wSys.setArena(hexArena);
   const hexCornerArc = wSys.computeMortarArc(
-    { x: hexArena.width * 0.5, y: 1.55, z: hexArena.height * 0.5 },
+    { x: hexArena.startZone.cx, y: 1.55, z: hexArena.startZone.cz },
     { x: -1, y: 0.85, z: -1 },
     mDef,
     { shooter: mortarBot, arena: hexArena, rangeMeters: 50, clampToArena: true },

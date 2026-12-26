@@ -5,7 +5,15 @@
 
 import { TRAINING_POWER_MATCH_BAND } from '../config/metaProgressionConfig.js';
 import { VOICE_PACKS_PRESETS } from '../config/uiAudioConfig.js';
-import { ARENA_SCALING, CHASSIS_STATS, PERF_CONFIG } from '../config/unitsConfig.js';
+import {
+  AEGIS_SHIELD_CONFIG,
+  AI_AUTOFIRE_CONFIG,
+  ARENA_SCALING,
+  CHASSIS_STATS,
+  CROWD_SEPARATION_CONFIG,
+  HOME_ZONE_CONFIG,
+  PERF_CONFIG,
+} from '../config/unitsConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { simRng } from '../core/rng.js';
@@ -150,6 +158,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       width: arena.width,
       height: arena.height,
       startZone: arena.startZone ?? null,
+      enemyHomeZone: arena.enemyHomeZone ?? null,
       sectorGraph,
       indoorMask,
     });
@@ -461,7 +470,13 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       hpRatio: bot.maxHp > 0 ? bot.hp / bot.maxHp : 1,
       ammoRatio: bot.ammoRatio ?? 1,
       sightRange: sensorCtx.sightRange,
-      shieldActive: Boolean(bot.aegisShieldActive || (bot.shieldHits ?? 0) > 0),
+      shieldActive: Boolean(
+        (bot.aegisShieldActive && !bot.aegisShieldBroken && (!Number.isFinite(bot.aegisShieldHp) || bot.aegisShieldHp > 0))
+        || (bot.shieldHits ?? 0) > 0,
+      ),
+      aegisShieldBroken: Boolean(bot.aegisShieldBroken),
+      aegisShieldHp: Number.isFinite(bot.aegisShieldHp) ? bot.aegisShieldHp : null,
+      holdingEngagementRange: Boolean(bot._holdingEngagementRange),
       roe: bot.roe ?? 'FEUER_FREI',
       rank: bot.fragCount ?? 0,
       chips: botChips,
@@ -489,6 +504,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       }
       bot.headlightsOn = Boolean(intent.headlightsOn);
       bot.advanceToSightEdge = Boolean(intent.advanceToSightEdge);
+      bot._holdingEngagementRange = Boolean(intent.holdingEngagementRange);
       bot.envSpeedMult = intent.envSpeedMult ?? 1.0;
       bot.isSlippery = Boolean(intent.isSlippery);
       if (intent.flareSpec && envSystem && (bot.flareCooldown ?? 0) <= 0) {
@@ -693,7 +709,12 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
   function evaluateGroupSync(groupBots, allBots, ctx) {
     const env = ctx.environmentSystem ?? null;
     const arenaMeta = arena
-      ? { width: arena.width, height: arena.height, startZone: arena.startZone ?? null }
+      ? {
+          width: arena.width,
+          height: arena.height,
+          startZone: arena.startZone ?? null,
+          enemyHomeZone: arena.enemyHomeZone ?? null,
+        }
       : null;
 
     for (const bot of groupBots) {
@@ -814,8 +835,8 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
   }
 
   const BARREL_EXTEND_CHASSIS = new Set(['siege_tank', 'light_apc']);
-  const MIN_SURFACE_GAP = 1.0;
-  const TANK_BARREL_EXTEND = 1.1;
+  const MIN_SURFACE_GAP = CROWD_SEPARATION_CONFIG.minSurfaceGapM;
+  const TANK_BARREL_EXTEND = CROWD_SEPARATION_CONFIG.tankBarrelExtendM;
 
   function getEffectiveRadius(bot) {
     const cid = bot?.chassisId;
@@ -891,11 +912,59 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     };
   }
 
-  function enforceUnitSpacing(allBots) {
+  function getBotMass(bot) {
+    let m = CROWD_SEPARATION_CONFIG.massByChassis[bot?.chassisId] ?? 1.5;
+    if (
+      bot?.chassisId === 'aegis'
+      && bot.aegisShieldActive !== false
+      && !bot.aegisShieldBroken
+      && (!Number.isFinite(bot.aegisShieldHp) || bot.aegisShieldHp > 0)
+    ) {
+      m += 1.5;
+    }
+    const intent = bot?.id ? lastIntents.get(bot.id) : null;
+    if (bot?.directCommand?.type === 'WAIT' || intent?.actionCmd === 'A_WAIT') {
+      m += 2.5;
+    }
+    return m;
+  }
+
+  function isCorridorTight(x, z, r) {
+    if (!arena?.grid) return false;
+    const probe = r + 1.25;
+    const blockedLR = !isBotPosWalkable(x - probe, z, 0.28) && !isBotPosWalkable(x + probe, z, 0.28);
+    const blockedTB = !isBotPosWalkable(x, z - probe, 0.28) && !isBotPosWalkable(x, z + probe, 0.28);
+    return blockedLR || blockedTB;
+  }
+
+  function getUnitYieldPriority(bot) {
+    const cid = bot?.chassisId;
+    if (cid === 'siege_tank') return 10;
+    if (cid === 'light_apc') return 9;
+    if (cid === 'heavy_mortar_walker') return 8;
+    if (cid === 'juggernaut') return 7;
+    if (cid === 'awacs_rover') return 6;
+    if (cid === 'aegis') {
+      const shieldUp = bot.aegisShieldActive !== false
+        && !bot.aegisShieldBroken
+        && (!Number.isFinite(bot.aegisShieldHp) || bot.aegisShieldHp > 0);
+      return shieldUp ? 7 : 5;
+    }
+    if (cid === 'scout' || cid === 'ghost' || cid === 'leech' || cid === 'mine_dog' || cid === 'mole_sapper') {
+      return 2;
+    }
+    return 3;
+  }
+
+  function enforceUnitSpacing(allBots, dt = 0.05) {
     if (!Array.isArray(allBots) || allBots.length === 0) return;
+    const effDt = Math.max(dt, 1 / 120);
+    const maxPush = CROWD_SEPARATION_CONFIG.maxPushSpeedMps * effDt;
+    const tangWeight = CROWD_SEPARATION_CONFIG.tangentialRightFlowWeight;
 
     // 1. Tank barrel-tip wall clearance (+1.1m in barrel direction for siege_tank & light_apc)
     if (arena?.grid) {
+      const backoff = Math.min(0.18, 2.2 * effDt);
       for (let i = 0; i < allBots.length; i += 1) {
         const bot = allBots[i];
         if (!bot || bot.hp <= 0 || bot.isPlayerControlled) continue;
@@ -907,7 +976,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         const tipX = bot.x + fwdX * (r + TANK_BARREL_EXTEND);
         const tipZ = bot.z + fwdZ * (r + TANK_BARREL_EXTEND);
         if (!isWalkableCell(Math.floor(tipX), Math.floor(tipZ))) {
-          const backed = resolveCircleWallCollision(bot.x - fwdX * 0.22, bot.z - fwdZ * 0.22, r);
+          const backed = resolveCircleWallCollision(bot.x - fwdX * backoff, bot.z - fwdZ * backoff, r);
           if (isBotPosWalkable(backed.x, backed.z, r)) {
             bot.x = backed.x;
             bot.z = backed.z;
@@ -916,7 +985,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       }
     }
 
-    // 2. Pairwise 1.0m surface gap (dist >= rA + rB + 1.0m) + barrel tip vs unit check (2 relaxation passes)
+    // 2. Pairwise mass-weighted, dt-scaled surface gap + right-hand tangential slide (2 relaxation passes)
     for (let pass = 0; pass < 2; pass += 1) {
       for (let i = 0; i < allBots.length; i += 1) {
         const a = allBots[i];
@@ -933,7 +1002,10 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           const rB = getEffectiveRadius(b);
           const bHasBarrel = BARREL_EXTEND_CHASSIS.has(b.chassisId);
 
-          let minDist = rA + rB + MIN_SURFACE_GAP;
+          const allowCorridorGap = (!isVehicleChassis(a.chassisId) || !isVehicleChassis(b.chassisId))
+            && (isCorridorTight(a.x, a.z, rA) || isCorridorTight(b.x, b.z, rB));
+          const surfaceGap = allowCorridorGap ? CROWD_SEPARATION_CONFIG.corridorMinGapM : MIN_SURFACE_GAP;
+          let minDist = rA + rB + surfaceGap;
           const dx = b.x - a.x;
           const dz = b.z - a.z;
           const dist = Math.hypot(dx, dz);
@@ -954,14 +1026,32 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
             const tieSign = String(a.id || '') < String(b.id || '') ? 1 : -1;
             const nx = dist > 0.001 ? dx / dist : tieSign;
             const nz = dist > 0.001 ? dz / dist : 0;
-            const push = Math.min(0.45, overlap * 0.5);
+            const tx = -nz;
+            const tz = nx;
+            const hardOverlap = dist < (rA + rB);
+            const pushLimit = hardOverlap ? 0.45 : maxPush;
+            const mA = getBotMass(a);
+            const mB = getBotMass(b);
+            const wA = mB / (mA + mB);
+            const wB = mA / (mA + mB);
+            const pushTotal = Math.min(pushLimit, overlap);
+            const pushA = pushTotal * wA;
+            const pushB = pushTotal * wB;
             if (!a.isPlayerControlled) {
-              const projA = resolveCircleWallCollision(a.x - nx * push, a.z - nz * push, rA);
+              const projA = resolveCircleWallCollision(
+                a.x - nx * pushA + tx * pushA * tangWeight,
+                a.z - nz * pushA + tz * pushA * tangWeight,
+                rA,
+              );
               a.x = projA.x;
               a.z = projA.z;
             }
             if (!b.isPlayerControlled) {
-              const projB = resolveCircleWallCollision(b.x + nx * push, b.z + nz * push, rB);
+              const projB = resolveCircleWallCollision(
+                b.x + nx * pushB - tx * pushB * tangWeight,
+                b.z + nz * pushB - tz * pushB * tangWeight,
+                rB,
+              );
               b.x = projB.x;
               b.z = projB.z;
             }
@@ -994,7 +1084,134 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     return true;
   }
 
+  function findCorridorYieldSpot(bot, other, allBots) {
+    const r = getEffectiveRadius(bot);
+    const toOx = other.x - bot.x;
+    const toOz = other.z - bot.z;
+    const baseAngle = Math.atan2(toOx, toOz);
+    const offsets = [
+      Math.PI / 2,
+      Math.PI * 0.65,
+      -Math.PI / 2,
+      -Math.PI * 0.65,
+      Math.PI * 0.85,
+      -Math.PI * 0.85,
+      Math.PI,
+    ];
+    const dists = [1.6, 2.4, 3.4];
+    for (const d of dists) {
+      for (const off of offsets) {
+        const a = baseAngle + off;
+        const tx = bot.x + Math.sin(a) * d;
+        const tz = bot.z + Math.cos(a) * d;
+        if (!isBotPosWalkable(tx, tz, r)) continue;
+        if (!isUnitSpotFree(tx, tz, r, bot.id, allBots, 0.35)) continue;
+        const midX = (bot.x + tx) * 0.5;
+        const midZ = (bot.z + tz) * 0.5;
+        if (!isBotPosWalkable(midX, midZ, r)) continue;
+        const movedAside = !isCorridorTight(tx, tz, r) || Math.abs(Math.sin(off)) > 0.6;
+        if (movedAside) return { x: tx, z: tz };
+      }
+    }
+    return findWalkableAround(bot.x, bot.z, baseAngle + Math.PI, 2.4, r, [0, 0.45, -0.45, 0.9, -0.9]);
+  }
+
+  function hasDirectWalkableLine(ax, az, bx, bz, r) {
+    if (!arena?.grid) return true;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 0.45) return isBotPosWalkable(bx, bz, r);
+    const steps = Math.ceil(dist / 0.45);
+    for (let s = 1; s <= steps; s += 1) {
+      const t = s / steps;
+      if (!isBotPosWalkable(ax + dx * t, az + dz * t, r)) return false;
+    }
+    return true;
+  }
+
+  function collectNearbyBlockedCells(bot, allBots, radiusM = 6.0) {
+    const blocked = new Set();
+    if (!arena?.grid || !Array.isArray(allBots) || allBots.length === 0) return blocked;
+    const rSq = radiusM * radiusM;
+    const w = arena.width;
+    const h = arena.height;
+    for (let i = 0; i < allBots.length; i += 1) {
+      const o = allBots[i];
+      if (!o || o.id === bot.id || o.hp <= 0) continue;
+      if (Math.abs((bot.y ?? 0) - (o.y ?? 0)) > 2.0) continue;
+      const dx = o.x - bot.x;
+      const dz = o.z - bot.z;
+      if (dx * dx + dz * dz > rSq) continue;
+      const gx = Math.floor(o.x);
+      const gz = Math.floor(o.z);
+      if (gx >= 0 && gz >= 0 && gx < w && gz < h) {
+        blocked.add(gz * w + gx);
+      }
+    }
+    return blocked;
+  }
+
+  function navigateToGoal(bot, goalX, goalZ, dt, speedMult, allBots, opts = {}) {
+    const r = getEffectiveRadius(bot);
+    if (
+      !arena?.grid
+      || (hasDirectWalkableLine(bot.x, bot.z, goalX, goalZ, r) && !bot._forceReplan && !(bot._detour?.ttl > 0))
+    ) {
+      bot._navPath = [];
+      bot._navPathIdx = 0;
+      return stepAutonomousMove(bot, goalX, goalZ, dt, speedMult, allBots);
+    }
+
+    const goalChanged = !bot._navGoal || Math.hypot(bot._navGoal.x - goalX, bot._navGoal.z - goalZ) > 2.0;
+    const revChanged = bot._navMapRev !== mapRevision;
+    const needReplan = !Array.isArray(bot._navPath)
+      || bot._navPath.length === 0
+      || (bot._navPathIdx ?? 0) >= bot._navPath.length
+      || goalChanged
+      || revChanged
+      || Boolean(bot._forceReplan);
+
+    if (needReplan && flatGrid) {
+      const blockedCells = collectNearbyBlockedCells(bot, allBots, 6.0);
+      const isVeh = isVehicleChassis(bot.chassisId);
+      const useRelaxed = Boolean(opts.allowRelaxedVehicle || bot._relaxedVehicleNav);
+      bot._navPath = findPath2DBFS(flatGrid, arena.width, arena.height, bot.x, bot.z, goalX, goalZ, {
+        vehicle: useRelaxed ? false : isVeh,
+        unitRadius: r,
+        sectorGraph,
+        avoidIndoor: isVeh,
+        indoorMask,
+        blockedCells,
+      });
+      bot._navPathIdx = 0;
+      bot._navGoal = { x: goalX, z: goalZ };
+      bot._navMapRev = mapRevision;
+      bot._forceReplan = false;
+    }
+
+    const arrivalR = Math.max(0.55, r * 0.85);
+    let wp = null;
+    if (Array.isArray(bot._navPath) && bot._navPath.length > 0) {
+      while (bot._navPathIdx < bot._navPath.length) {
+        const cand = bot._navPath[bot._navPathIdx];
+        if (Math.hypot(cand.x - bot.x, cand.z - bot.z) < arrivalR) {
+          bot._navPathIdx += 1;
+        } else {
+          wp = cand;
+          break;
+        }
+      }
+    }
+    if (wp) {
+      return stepAutonomousMove(bot, wp.x, wp.z, dt, speedMult, allBots);
+    }
+    return stepAutonomousMove(bot, goalX, goalZ, dt, speedMult, allBots);
+  }
+
   function stepAutonomousMove(bot, goalX, goalZ, dt, speedMult = 1.0, allBots = []) {
+    const effDt = Math.max(dt, 1 / 120);
+    bot._lastSpeedMult = Math.max(0.2, speedMult);
     if (bot._detour && bot._detour.ttl > 0) {
       bot._detour.ttl -= dt;
       const dDetour = Math.hypot(bot._detour.x - bot.x, bot._detour.z - bot.z);
@@ -1013,6 +1230,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       bot.actualSpeed = 0;
       bot.turnRateVel = 0;
       bot._stuckTimer = 0;
+      bot._stuckAccum = 0;
       return false;
     }
 
@@ -1024,10 +1242,12 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       bot.z = projected.z;
     }
 
-    // Predictive tangential steering around nearby living units ahead of travel vector
+    // Predictive tangential steering & narrow-corridor head-on yield (#5)
     let steerX = dx / dist;
     let steerZ = dz / dist;
     if (Array.isArray(allBots) && allBots.length > 0) {
+      const inTightCorridor = isCorridorTight(bot.x, bot.z, r);
+      const myYieldPrio = getUnitYieldPriority(bot);
       let avoidX = 0;
       let avoidZ = 0;
       for (let i = 0; i < allBots.length; i += 1) {
@@ -1038,17 +1258,28 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         const toOx = other.x - bot.x;
         const toOz = other.z - bot.z;
         const od = Math.hypot(toOx, toOz);
-        const lookDist = r + rB + 1.6;
+        const lookDist = r + rB + 2.4;
         if (od < 0.001 || od >= lookDist) continue;
         const forwardDot = (toOx * steerX + toOz * steerZ) / od;
-        if (forwardDot <= 0.1) continue;
+        if (inTightCorridor && !bot._detour && forwardDot > 0.45) {
+          const otherPrio = getUnitYieldPriority(other);
+          const mustYield = otherPrio > myYieldPrio
+            || (otherPrio === myYieldPrio && String(bot.id || '') > String(other.id || ''));
+          if (mustYield) {
+            const yieldSpot = findCorridorYieldSpot(bot, other, allBots);
+            if (yieldSpot) {
+              bot._detour = { x: yieldSpot.x, z: yieldSpot.z, ttl: 1.4 };
+            }
+          }
+        }
+        if (od >= r + rB + 1.6 || forwardDot <= 0.1) continue;
         const cross = steerX * toOz - steerZ * toOx;
         const sideSign = Math.abs(cross) > 0.08
           ? (cross > 0 ? 1 : -1)
           : (String(bot.id || '') < String(other.id || '') ? 1 : -1);
         const tangX = -steerZ * sideSign;
         const tangZ = steerX * sideSign;
-        const weight = Math.max(0, 1 - od / lookDist) * (0.65 + forwardDot * 0.9);
+        const weight = Math.max(0, 1 - od / (r + rB + 1.6)) * (0.65 + forwardDot * 0.9);
         avoidX += tangX * weight;
         avoidZ += tangZ * weight;
       }
@@ -1078,7 +1309,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
 
     const startX = bot.x;
     const startZ = bot.z;
-    const baseSpeed = 4.6 * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0) * Math.max(0.2, speedMult);
+    const baseSpeed = CROWD_SEPARATION_CONFIG.baseMoveSpeedMps
+      * (CHASSIS_STATS[bot.chassisId]?.speed ?? 1.0)
+      * Math.max(0.2, speedMult);
     const step = canAdvance ? Math.min(dist, baseSpeed * speedScale * dt) : 0;
     if (step > 0) {
       let mx = steerX * step;
@@ -1091,7 +1324,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           if (!other || other.id === bot.id || other.hp <= 0) continue;
           if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
           const rB = getEffectiveRadius(other);
-          const minSep = r + rB + 0.95;
+          const allowCorridorGap = (!isVehicleChassis(bot.chassisId) || !isVehicleChassis(other.chassisId))
+            && (isCorridorTight(bot.x, bot.z, r) || isCorridorTight(other.x, other.z, rB));
+          const minSep = r + rB + (allowCorridorGap ? CROWD_SEPARATION_CONFIG.corridorMinGapM : 0.95);
           const curDx = bot.x - other.x;
           const curDz = bot.z - other.z;
           const nextDx = (bot.x + mx) - other.x;
@@ -1115,8 +1350,11 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       bot.z = resolved.z;
     }
 
-    // Surface-gap separation (>= 1.0m between units) from nearby living bots
+    // Mass-weighted, dt-scaled surface-gap separation + right-hand tangential slide (#28)
     if (Array.isArray(allBots) && allBots.length > 0) {
+      const maxPush = CROWD_SEPARATION_CONFIG.maxPushSpeedMps * effDt;
+      const tangWeight = CROWD_SEPARATION_CONFIG.tangentialRightFlowWeight;
+      const mSelf = getBotMass(bot);
       for (const other of allBots) {
         if (!other || other.id === bot.id || other.hp <= 0) continue;
         if (Math.abs((bot.y ?? 0) - (other.y ?? 0)) > 2.0) continue;
@@ -1124,80 +1362,135 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         const ox = bot.x - other.x;
         const oz = bot.z - other.z;
         const od = Math.hypot(ox, oz);
-        const minDist = r + rB + MIN_SURFACE_GAP;
+        const allowCorridorGap = (!isVehicleChassis(bot.chassisId) || !isVehicleChassis(other.chassisId))
+          && (isCorridorTight(bot.x, bot.z, r) || isCorridorTight(other.x, other.z, rB));
+        const minDist = r + rB + (allowCorridorGap ? CROWD_SEPARATION_CONFIG.corridorMinGapM : MIN_SURFACE_GAP);
         if (od > 0.001 && od < minDist) {
-          const push = Math.min(0.28, (minDist - od) * 0.45);
-          const resolved = resolveCircleWallCollision(bot.x + (ox / od) * push, bot.z + (oz / od) * push, r);
-          bot.x = resolved.x;
-          bot.z = resolved.z;
-        }
-      }
-    }
-
-    // #7 Anti-stuck detour search measured AFTER separation (real net progress toward goal)
-    const netProgress = Math.hypot(bot.x - startX, bot.z - startZ);
-    if (canAdvance && dist > 0.5 && netProgress < 0.14 * (dt / 0.45)) {
-      bot._stuckTimer = (bot._stuckTimer ?? 0) + dt;
-      if (bot._stuckTimer >= 0.45) {
-        const goalAngle = Math.atan2(dx, dz);
-        const sign = bot._detourSign ?? (((bot.id?.length ?? 0) % 2 === 0) ? 1 : -1);
-        bot._detourSign = -sign;
-        const angles = [
-          sign * (Math.PI / 3),
-          -sign * (Math.PI / 3),
-          sign * (Math.PI / 2),
-          -sign * (Math.PI / 2),
-          sign * ((2 * Math.PI) / 3),
-          -sign * ((2 * Math.PI) / 3),
-        ];
-        const detourDist = Math.max(2.6, Math.min(4.5, r * 3.0));
-        let picked = null;
-        for (const aOff of angles) {
-          const a = goalAngle + aOff;
-          const midX = bot.x + Math.sin(a) * (detourDist * 0.5);
-          const midZ = bot.z + Math.cos(a) * (detourDist * 0.5);
-          const farX = bot.x + Math.sin(a) * detourDist;
-          const farZ = bot.z + Math.cos(a) * detourDist;
-          if (isBotPosWalkable(midX, midZ, r) && isBotPosWalkable(farX, farZ, r) && isUnitSpotFree(farX, farZ, r, bot.id, allBots, 0.55)) {
-            picked = { x: farX, z: farZ, ttl: 1.35 };
-            break;
-          }
-        }
-        if (!picked) {
-          for (const aOff of angles) {
-            const a = goalAngle + aOff;
-            const farX = bot.x + Math.sin(a) * detourDist;
-            const farZ = bot.z + Math.cos(a) * detourDist;
-            if (isBotPosWalkable(farX, farZ, r)) {
-              picked = { x: farX, z: farZ, ttl: 1.1 };
-              break;
-            }
-          }
-        }
-        if (picked) {
-          bot._detour = picked;
-        } else {
-          const px = -dz / dist;
-          const pz = dx / dist;
+          const mOther = getBotMass(other);
+          const wSelf = mOther / (mSelf + mOther);
+          const nx = ox / od;
+          const nz = oz / od;
+          const tx = -nz;
+          const tz = nx;
+          const push = Math.min(maxPush, minDist - od) * wSelf;
           const resolved = resolveCircleWallCollision(
-            bot.x + px * sign * Math.max(0.18, step),
-            bot.z + pz * sign * Math.max(0.18, step),
+            bot.x + nx * push + tx * push * tangWeight,
+            bot.z + nz * push + tz * push * tangWeight,
             r,
           );
           bot.x = resolved.x;
           bot.z = resolved.z;
         }
-        // Force fresh BFS route next tick
-        bot._lastIntentSeq = -1;
-        bot.aiPath = [];
-        bot.aiPathIdx = 0;
-        bot._stuckTimer = 0;
+      }
+    }
+
+    // #5 Global windowed stuck detector (0.55s window) with 3 recovery tiers
+    if (canAdvance && dist > 0.5) {
+      if (!Number.isFinite(bot._stuckAnchorX) || !Number.isFinite(bot._stuckAnchorZ)) {
+        bot._stuckAnchorX = bot.x;
+        bot._stuckAnchorZ = bot.z;
+        bot._stuckAccum = 0;
+      }
+      bot._stuckAccum = (bot._stuckAccum ?? 0) + dt;
+      if (bot._stuckAccum >= 0.55) {
+        const winMoved = Math.hypot(bot.x - bot._stuckAnchorX, bot.z - bot._stuckAnchorZ);
+        if (winMoved < 0.22) {
+          const tier = Math.min(3, (bot._stuckTier ?? 0) + 1);
+          bot._stuckTier = tier;
+          const goalAngle = Math.atan2(dx, dz);
+          const sign = bot._detourSign ?? (((bot.id?.length ?? 0) % 2 === 0) ? 1 : -1);
+          bot._detourSign = -sign;
+
+          // Tier 1+: invalidate cached paths & force BFS replan with blockedCells
+          bot._forceReplan = true;
+          bot._navPath = [];
+          bot._navPathIdx = 0;
+          bot.aiPath = [];
+          bot.aiPathIdx = 0;
+          bot._lastIntentSeq = -1;
+
+          if (tier === 1 && isVehicle) {
+            const away = findWalkableAround(bot.x, bot.z, goalAngle + Math.PI, Math.max(0.6, r * 0.6), r, [0, 0.7, -0.7, 1.4, -1.4]);
+            if (away) {
+              const adj = resolveCircleWallCollision(
+                bot.x + (away.x - bot.x) * 0.35,
+                bot.z + (away.z - bot.z) * 0.35,
+                r,
+              );
+              bot.x = adj.x;
+              bot.z = adj.z;
+            }
+          }
+
+          if (tier >= 2) {
+            const angles = [
+              sign * (Math.PI / 3),
+              -sign * (Math.PI / 3),
+              sign * (Math.PI / 2),
+              -sign * (Math.PI / 2),
+              sign * ((2 * Math.PI) / 3),
+              -sign * ((2 * Math.PI) / 3),
+              Math.PI,
+            ];
+            const detourDist = tier >= 3
+              ? Math.max(4.0, Math.min(7.5, r * 5.0))
+              : Math.max(2.5, Math.min(5.5, r * 3.5));
+            let picked = null;
+            for (const aOff of angles) {
+              const a = goalAngle + aOff;
+              const midX = bot.x + Math.sin(a) * (detourDist * 0.5);
+              const midZ = bot.z + Math.cos(a) * (detourDist * 0.5);
+              const farX = bot.x + Math.sin(a) * detourDist;
+              const farZ = bot.z + Math.cos(a) * detourDist;
+              if (isBotPosWalkable(midX, midZ, r) && isBotPosWalkable(farX, farZ, r) && isUnitSpotFree(farX, farZ, r, bot.id, allBots, 0.45)) {
+                picked = { x: farX, z: farZ, ttl: tier >= 3 ? 1.8 : 1.5 };
+                break;
+              }
+            }
+            if (!picked) {
+              for (const aOff of angles) {
+                const a = goalAngle + aOff;
+                const farX = bot.x + Math.sin(a) * detourDist;
+                const farZ = bot.z + Math.cos(a) * detourDist;
+                if (isBotPosWalkable(farX, farZ, r)) {
+                  picked = { x: farX, z: farZ, ttl: tier >= 3 ? 1.5 : 1.2 };
+                  break;
+                }
+              }
+            }
+            if (picked) {
+              bot._detour = picked;
+            } else {
+              const px = -dz / dist;
+              const pz = dx / dist;
+              const resolved = resolveCircleWallCollision(
+                bot.x + px * sign * Math.max(0.18, step),
+                bot.z + pz * sign * Math.max(0.18, step),
+                r,
+              );
+              bot.x = resolved.x;
+              bot.z = resolved.z;
+            }
+            if (tier >= 3) {
+              bot._relaxedVehicleNav = true;
+            }
+          }
+        } else if (winMoved >= 0.45) {
+          bot._stuckTier = 0;
+          bot._relaxedVehicleNav = false;
+        }
+        bot._stuckAnchorX = bot.x;
+        bot._stuckAnchorZ = bot.z;
+        bot._stuckAccum = 0;
       }
     } else {
-      bot._stuckTimer = 0;
+      bot._stuckAnchorX = bot.x;
+      bot._stuckAnchorZ = bot.z;
+      bot._stuckAccum = 0;
     }
 
     // #10 Animations only run on real delta movement or real turning
+    const netProgress = Math.hypot(bot.x - startX, bot.z - startZ);
     const actualSpeed = netProgress / Math.max(dt, 1e-4);
     const turnRateVel = normalizeAngle(bot.yaw - prevYaw) / Math.max(dt, 1e-4);
     bot.actualSpeed = actualSpeed;
@@ -1209,8 +1502,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     return true;
   }
 
+  // #9/#15: Only real Team Home Zones heal — NEVER individual b.homePos spawn points
   function getTeamHomeZone(b) {
-    if ((b.team === 'TEAM_BLUE' || b.ownerSlot === 0) && arena?.startZone) {
+    if ((b.team === 'TEAM_BLUE' || b.ownerSlot === 0 || b.ownerSlot === 1) && arena?.startZone) {
       return {
         cx: arena.startZone.cx,
         cz: arena.startZone.cz,
@@ -1221,11 +1515,22 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         radius: 4.5,
       };
     }
-    if (b.homePos && Number.isFinite(b.homePos.x) && Number.isFinite(b.homePos.z)) {
-      return { cx: b.homePos.x, cz: b.homePos.z, radius: 4.5 };
-    }
-    if (arena?.startZone && (b.team === 'TEAM_BLUE' || b.ownerSlot === 0)) {
-      return { cx: arena.startZone.cx, cz: arena.startZone.cz, radius: 4.5 };
+    if (
+      b.team === 'TEAM_RED'
+      && arena?.enemyHomeZone
+      && arena.enemyHomeZone.active !== false
+      && Number.isFinite(arena.enemyHomeZone.cx)
+      && Number.isFinite(arena.enemyHomeZone.cz)
+    ) {
+      return {
+        cx: arena.enemyHomeZone.cx,
+        cz: arena.enemyHomeZone.cz,
+        x0: arena.enemyHomeZone.x0,
+        z0: arena.enemyHomeZone.z0,
+        x1: arena.enemyHomeZone.x1,
+        z1: arena.enemyHomeZone.z1,
+        radius: 4.5,
+      };
     }
     return null;
   }
@@ -1238,9 +1543,88 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     return Math.hypot(b.x - home.cx, b.z - home.cz) <= (home.radius ?? 4.5);
   }
 
+  function pickDeepHomeSlot(bot, homeZone, allBots) {
+    if (!homeZone) return null;
+    if (!Number.isFinite(homeZone.x0) || !Number.isFinite(homeZone.x1) || !Number.isFinite(homeZone.z0) || !Number.isFinite(homeZone.z1)) {
+      return { x: homeZone.cx, z: homeZone.cz };
+    }
+    const r = getEffectiveRadius(bot);
+    const pad = Math.max(0.8, r + 0.3);
+    const minX = homeZone.x0 + pad;
+    const maxX = Math.max(minX, homeZone.x1 + 1 - pad);
+    const spanZ = Math.max(0.5, (homeZone.z1 + 1) - homeZone.z0 - pad * 2);
+    const arenaMidZ = (arena?.height ?? 40) * 0.5;
+    const towardSouth = homeZone.cz >= arenaMidZ;
+    const deepZ = towardSouth
+      ? homeZone.z0 + pad + spanZ * HOME_ZONE_CONFIG.deepSlotInsetRatio
+      : homeZone.z1 + 1 - pad - spanZ * HOME_ZONE_CONFIG.deepSlotInsetRatio;
+    const idStr = String(bot.id ?? '');
+    let hash = 0;
+    for (let i = 0; i < idStr.length; i += 1) {
+      hash = (hash * 31 + idStr.charCodeAt(i)) >>> 0;
+    }
+    const fracX = (hash % 1000) / 1000;
+    const baseX = minX + (maxX - minX) * fracX;
+    const offsets = [
+      [0, 0], [1.6, 0], [-1.6, 0], [0, towardSouth ? 1.2 : -1.2],
+      [3.0, 0], [-3.0, 0], [1.6, towardSouth ? -1.2 : 1.2], [-1.6, towardSouth ? -1.2 : 1.2],
+    ];
+    for (const [ox, oz] of offsets) {
+      const tx = Math.max(minX, Math.min(maxX, baseX + ox));
+      const tz = Math.max(homeZone.z0 + pad, Math.min(homeZone.z1 + 1 - pad, deepZ + oz));
+      if (isBotPosWalkable(tx, tz, r) && isUnitSpotFree(tx, tz, r, bot.id, allBots, 0.45)) {
+        return { x: tx, z: tz };
+      }
+    }
+    return { x: homeZone.cx, z: homeZone.cz };
+  }
+
+  function computeHomeSafety(bot, allBots, weapons, isDrone) {
+    const lastHit = Number.isFinite(bot.lastHitAt) ? bot.lastHitAt : bot.lastHitTime;
+    const hitRecently = Number.isFinite(lastHit) && lastHit >= 0 && (simTime - lastHit) <= HOME_ZONE_CONFIG.hitPauseSec;
+    const fromY = isDrone ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.2;
+    let enemyThreatClose = false;
+    for (const other of allBots) {
+      if (!other || other.hp <= 0 || other.team === bot.team) continue;
+      const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+      if (d <= HOME_ZONE_CONFIG.threatAbortDistM) {
+        if (!weapons?.checkLineOfSight || weapons.checkLineOfSight(
+          { x: bot.x, y: fromY, z: bot.z },
+          { x: other.x, y: (other.y ?? 0) + 1.2, z: other.z },
+          { grid: arena?.grid },
+        )) {
+          enemyThreatClose = true;
+          break;
+        }
+      }
+    }
+    return { hitRecently, enemyThreatClose, abortHomeRecharge: hitRecently || enemyThreatClose };
+  }
+
+  function updateAegisShieldRecharge(bot, dt, { atHome, abortHomeRecharge }) {
+    if (!bot || bot.chassisId !== 'aegis') return;
+    if (!Number.isFinite(bot.aegisShieldMaxHp) || bot.aegisShieldMaxHp <= 0) {
+      bot.aegisShieldMaxHp = AEGIS_SHIELD_CONFIG.maxHp;
+    }
+    if (!Number.isFinite(bot.aegisShieldHp)) {
+      bot.aegisShieldHp = bot.aegisShieldMaxHp;
+    }
+    const safeHome = Boolean(atHome && !abortHomeRecharge);
+    const delay = safeHome ? AEGIS_SHIELD_CONFIG.homeZoneDelaySec : AEGIS_SHIELD_CONFIG.rechargeDelaySec;
+    const lastHit = Number.isFinite(bot.aegisShieldLastHitAt) ? bot.aegisShieldLastHitAt : -99;
+    if (simTime - lastHit >= delay && bot.aegisShieldHp < bot.aegisShieldMaxHp) {
+      const rate = AEGIS_SHIELD_CONFIG.rechargeRatePerSec * (safeHome ? AEGIS_SHIELD_CONFIG.homeZoneRegenMult : 1.0);
+      bot.aegisShieldHp = Math.min(bot.aegisShieldMaxHp, bot.aegisShieldHp + rate * dt);
+      if (bot.aegisShieldBroken && bot.aegisShieldHp > 0) {
+        bot.aegisShieldBroken = false;
+        bot.aegisShieldActive = true;
+      }
+    }
+  }
+
   function rechargeBotAtHome(b, stepDt) {
     if (b.maxHp > 0 && b.hp < b.maxHp) {
-      b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.10 * stepDt);
+      b.hp = Math.min(b.maxHp, b.hp + b.maxHp * HOME_ZONE_CONFIG.hpRegenRatePerSec * stepDt);
     }
     if (b.weaponStates && typeof b.weaponStates === 'object') {
       let totalCur = 0;
@@ -1251,7 +1635,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         const maxRes = Number.isFinite(def.maxReserve) ? def.maxReserve : 0;
         const cap = Math.max(1, def.magSize + maxRes);
         const cur = Math.max(0, Number(st.mag ?? 0) + (Number.isFinite(st.reserve) ? Number(st.reserve) : 0));
-        const add = cap * 0.10 * stepDt;
+        const add = cap * HOME_ZONE_CONFIG.ammoRegenRatePerSec * stepDt;
         const nextTotal = Math.min(cap, cur + add);
         const nextMag = Math.min(def.magSize, nextTotal);
         const nextRes = Math.max(0, Math.min(maxRes, nextTotal - nextMag));
@@ -1265,6 +1649,24 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       if (totalCap > 0) {
         b.ammoRatio = Math.max(0, Math.min(1, totalCur / totalCap));
       }
+    }
+  }
+
+  function resetHomeRechargeState(b) {
+    b.isRechargingAtHome = false;
+    b._homeParkingSlot = null;
+    b._navPath = [];
+    b._navPathIdx = 0;
+    if (b.directCommand?.type === 'RETREAT') {
+      b.directCommand = null;
+    }
+    if (lastIntents.get(b.id)?.actionCmd === 'A_RETREAT') {
+      lastIntents.delete(b.id);
+      b.lastFiredChipId = null;
+      b.lastChipSwitchAt = -10;
+      b._lastIntentSeq = -1;
+      b.aiPath = [];
+      b.aiPathIdx = 0;
     }
   }
 
@@ -1343,14 +1745,27 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
 
     for (let i = 0; i < allBots.length; i += 1) {
       const bot = allBots[i];
-      if (!bot || bot.hp <= 0 || bot.isPlayerControlled || activeIds.has(bot.id)) continue;
+      if (!bot || bot.hp <= 0) continue;
       bot.simTime = simTime;
+      const isDrone = isFlyingDroneBot(bot);
+
+      // Player-controlled / active-slot bots still receive safe Home-Zone regen, ammo refill & Aegis shield recharge
+      if (bot.isPlayerControlled || activeIds.has(bot.id)) {
+        const pHome = getTeamHomeZone(bot);
+        const pAtHome = isBotInHomeZone(bot, pHome);
+        const pSafety = computeHomeSafety(bot, allBots, weapons, isDrone);
+        if (pHome && pAtHome && !pSafety.abortHomeRecharge) {
+          rechargeBotAtHome(bot, dt);
+        }
+        updateAegisShieldRecharge(bot, dt, { atHome: pAtHome, abortHomeRecharge: pSafety.abortHomeRecharge });
+        continue;
+      }
+
       bot.turnRateVel = 0;
       if (TURRET_CHASSIS_SET.has(bot.chassisId) && typeof bot.turretYaw !== 'number') {
         bot.turretYaw = bot.yaw ?? 0;
       }
 
-      const isDrone = isFlyingDroneBot(bot);
       if (isDrone && (bot.y ?? 0) < 3.0) {
         bot.y = Math.max(3.0, CHASSIS_STATS[bot.chassisId]?.flightElevation ?? CHASSIS_STATS[bot.chassisId]?.flightAltitude ?? 4.0);
       }
@@ -1416,7 +1831,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         possession?.triggerAlarmOffer?.(0, bot, 'C_HP_BELOW');
       }
 
-      const intent = lastIntents.get(bot.id) ?? null;
+      let intent = lastIntents.get(bot.id) ?? null;
 
       // Trigger A_OVERLOAD start for juggernaut before Prio-5 retreat overrides it
       if (intent?.actionCmd === 'A_OVERLOAD' && bot.chassisId === 'juggernaut' && !bot.overloadActive && !bot._overloadDetonated) {
@@ -1428,41 +1843,31 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         continue;
       }
 
+      // #9/#15: Compute Home safety BEFORE rechargeBotAtHome (0 HP/s under fire!)
       const homeZone = getTeamHomeZone(bot);
       const atHome = isBotInHomeZone(bot, homeZone);
-      if (atHome) {
+      const { abortHomeRecharge } = computeHomeSafety(bot, allBots, weapons, isDrone);
+      if (homeZone && atHome && !abortHomeRecharge) {
         rechargeBotAtHome(bot, dt);
       }
+      updateAegisShieldRecharge(bot, dt, { atHome, abortHomeRecharge });
 
+      // #8: Ready threshold raised to >=95% HP & >=80% ammo; clean reset of RETREAT & stale A_RETREAT
       const hpRatioNow = bot.maxHp > 0 ? bot.hp / bot.maxHp : 1;
       const ammoRatioNow = bot.ammoRatio ?? 1;
-      const readyToReturn = hpRatioNow >= 0.80 && ammoRatioNow >= 0.80;
+      const readyToReturn = hpRatioNow >= HOME_ZONE_CONFIG.readyHpRatio && ammoRatioNow >= HOME_ZONE_CONFIG.readyAmmoRatio;
 
-      const lastHit = Number.isFinite(bot.lastHitAt) ? bot.lastHitAt : bot.lastHitTime;
-      const hitRecently = Number.isFinite(lastHit) && lastHit >= 0 && (simTime - lastHit) <= 3.0;
-      const fromY = isDrone ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.2;
-      let enemyThreatClose = false;
-      for (const other of allBots) {
-        if (!other || other.hp <= 0 || other.team === bot.team) continue;
-        const d = Math.hypot(other.x - bot.x, other.z - bot.z);
-        if (d <= 18.0) {
-          if (!weapons?.checkLineOfSight || weapons.checkLineOfSight(
-            { x: bot.x, y: fromY, z: bot.z },
-            { x: other.x, y: (other.y ?? 0) + 1.2, z: other.z },
-            { grid: arena?.grid },
-          )) {
-            enemyThreatClose = true;
-            break;
-          }
-        }
-      }
-      // Bug #13 fix: hitRecently / enemyThreatClose abort ONLY passive home recharge — never RETREAT or Prio-5 emergency movement
-      const abortHomeRecharge = hitRecently || enemyThreatClose;
       if (bot.isRechargingAtHome && (readyToReturn || abortHomeRecharge)) {
-        bot.isRechargingAtHome = false;
-        if (readyToReturn && bot.directCommand?.type === 'RETREAT') {
-          bot.directCommand = null;
+        if (readyToReturn) {
+          resetHomeRechargeState(bot);
+          intent = lastIntents.get(bot.id) ?? null;
+        } else {
+          bot.isRechargingAtHome = false;
+          bot._homeParkingSlot = null;
         }
+      } else if (homeZone && atHome && readyToReturn && (bot.directCommand?.type === 'RETREAT' || intent?.actionCmd === 'A_RETREAT')) {
+        resetHomeRechargeState(bot);
+        intent = lastIntents.get(bot.id) ?? null;
       }
 
       const leader = possession?.getActive?.(bot.ownerSlot ?? 0)
@@ -1472,20 +1877,36 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       const target = bot.aiTargetId ? lastBotsById.get(bot.aiTargetId) : null;
       const manualRetreat = cmd?.type === 'RETREAT';
       const prio5Retreat = Boolean(hasPrio5Emergency(bot));
-      const activeRetreat = manualRetreat || prio5Retreat;
+      const chipHpOrAmmoRetreat = Boolean(
+        homeZone
+        && intent?.actionCmd === 'A_RETREAT'
+        && Array.isArray(intent.conditions)
+        && intent.conditions.some((c) => c === 'C_HP_BELOW' || c === 'C_AMMO_EMPTY' || c === 'C_AMMO_LOW'),
+      );
+      const activeRetreat = manualRetreat || prio5Retreat || chipHpOrAmmoRetreat;
       const continueHomeRecharge = Boolean(bot.isRechargingAtHome && !abortHomeRecharge && !readyToReturn);
       let mortarBlockedOrFar = false;
 
       if (homeZone && activeRetreat && !atHome) {
-        stepAutonomousMove(bot, homeZone.cx, homeZone.cz, dt, 1.15, allBots);
-      } else if (homeZone && atHome && (activeRetreat || continueHomeRecharge) && !abortHomeRecharge) {
-        if (!readyToReturn) {
-          bot.isRechargingAtHome = true;
+        if (!bot._homeParkingSlot) {
+          bot._homeParkingSlot = pickDeepHomeSlot(bot, homeZone, allBots);
+        }
+        const slot = bot._homeParkingSlot ?? homeZone;
+        navigateToGoal(bot, slot.x ?? homeZone.cx, slot.z ?? homeZone.cz, dt, 1.15, allBots, {
+          allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+        });
+      } else if (homeZone && atHome && (activeRetreat || continueHomeRecharge) && !abortHomeRecharge && !readyToReturn) {
+        bot.isRechargingAtHome = true;
+        if (!bot._homeParkingSlot) {
+          bot._homeParkingSlot = pickDeepHomeSlot(bot, homeZone, allBots);
+        }
+        const slot = bot._homeParkingSlot ?? { x: homeZone.cx, z: homeZone.cz };
+        const dSlot = Math.hypot((slot.x ?? homeZone.cx) - bot.x, (slot.z ?? homeZone.cz) - bot.z);
+        if (dSlot > Math.max(1.2, getEffectiveRadius(bot) * 1.1)) {
+          navigateToGoal(bot, slot.x ?? homeZone.cx, slot.z ?? homeZone.cz, dt, 0.9, allBots);
+        } else {
           bot.isMoving = false;
           bot.actualSpeed = 0;
-        } else {
-          bot.isRechargingAtHome = false;
-          if (bot.directCommand?.type === 'RETREAT') bot.directCommand = null;
         }
       } else if (cmd?.type === 'WAIT') {
         bot.isMoving = false;
@@ -1514,7 +1935,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         if (spot) {
           const d = Math.hypot(spot.x - bot.x, spot.z - bot.z);
           if (d > 0.65) {
-            stepAutonomousMove(bot, spot.x, spot.z, dt, 1.05, allBots);
+            navigateToGoal(bot, spot.x, spot.z, dt, 1.05, allBots, {
+              allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+            });
           } else {
             bot.isMoving = false;
             bot.actualSpeed = 0;
@@ -1546,7 +1969,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           const sideSign = isLeft ? -1 : 1;
           const gx = ref.x + fwdX * fwdSign * 5.0 + rightX * sideSign * 4.5;
           const gz = ref.z + fwdZ * fwdSign * 5.0 + rightZ * sideSign * 4.5;
-          stepAutonomousMove(bot, gx, gz, dt, 1.1, allBots);
+          navigateToGoal(bot, gx, gz, dt, 1.1, allBots, {
+            allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+          });
         }
       } else if (cmd?.type === 'COVER_ME' && leader) {
         const lYaw = leader.yaw ?? cmd.anchor?.yaw ?? 0;
@@ -1556,7 +1981,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         if (spot) {
           const d = Math.hypot(spot.x - bot.x, spot.z - bot.z);
           if (d > 0.55) {
-            stepAutonomousMove(bot, spot.x, spot.z, dt, 1.1, allBots);
+            navigateToGoal(bot, spot.x, spot.z, dt, 1.1, allBots, {
+              allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+            });
           } else {
             bot.isMoving = false;
             bot.actualSpeed = 0;
@@ -1576,7 +2003,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
 
         // Non-movement chip actions
         if (intent.actionCmd === 'A_SHIELD') {
-          bot.aegisShieldActive = true;
+          if (!bot.aegisShieldBroken && (!Number.isFinite(bot.aegisShieldHp) || bot.aegisShieldHp > 0)) {
+            bot.aegisShieldActive = true;
+          }
         } else if (intent.actionCmd === 'A_HEAL') {
           let hurtAlly = null;
           let bestD = 4.0;
@@ -1640,7 +2069,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
             const awayAngle = Math.atan2(bot.x - target.x, bot.z - target.z);
             const retreatSpot = findWalkableAround(bot.x, bot.z, awayAngle, 3.2, getEffectiveRadius(bot), [0, 0.7, -0.7, 1.35, -1.35]);
             if (retreatSpot) {
-              stepAutonomousMove(bot, retreatSpot.x, retreatSpot.z, dt, 1.0, allBots);
+              navigateToGoal(bot, retreatSpot.x, retreatSpot.z, dt, 1.0, allBots);
             } else {
               bot.isMoving = false;
               bot.actualSpeed = 0;
@@ -1661,7 +2090,8 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         } else {
           const speedMult = intent.speedMult ?? 1.0;
           const path = bot.aiPath;
-          const arrivalR = Math.max(0.55, getEffectiveRadius(bot) * 0.85);
+          const rBot = getEffectiveRadius(bot);
+          const arrivalR = Math.max(0.55, rBot * 0.85);
           let wp = null;
           if (Array.isArray(path) && path.length > 0) {
             while (bot.aiPathIdx < path.length) {
@@ -1674,10 +2104,16 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
               }
             }
           }
-          if (wp) {
+          if (wp && hasDirectWalkableLine(bot.x, bot.z, wp.x, wp.z, rBot) && !bot._forceReplan) {
             stepAutonomousMove(bot, wp.x, wp.z, dt, speedMult, allBots);
           } else if (Number.isFinite(intent.moveX) && Number.isFinite(intent.moveZ)) {
-            stepAutonomousMove(bot, intent.moveX, intent.moveZ, dt, speedMult, allBots);
+            navigateToGoal(bot, intent.moveX, intent.moveZ, dt, speedMult, allBots, {
+              allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+            });
+          } else if (wp) {
+            navigateToGoal(bot, wp.x, wp.z, dt, speedMult, allBots, {
+              allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+            });
           } else {
             bot.isMoving = false;
             bot.actualSpeed = 0;
@@ -1691,7 +2127,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         if (!bot.homePos) bot.homePos = { x: bot.x, z: bot.z };
         const patrolX = bot.homePos.x + Math.sin(simTime * 0.55 + i) * 2.5;
         if (!target || Math.hypot(target.x - bot.x, target.z - bot.z) > 10) {
-          stepAutonomousMove(bot, patrolX, bot.homePos.z, dt, 1.0, allBots);
+          navigateToGoal(bot, patrolX, bot.homePos.z, dt, 1.0, allBots);
         } else {
           bot.isMoving = false;
         }
@@ -1707,10 +2143,16 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         : 40;
       const tgtDistNow = target ? Math.hypot(target.x - bot.x, target.z - bot.z) : Infinity;
       const blockedByMortarCheck = isMortarTargetCheck && mortarBlockedOrFar;
+      const hasDirectLos = !target || isIndirectMortar || !weapons?.checkLineOfSight || weapons.checkLineOfSight(
+        { x: bot.x, y: isDrone ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.4, z: bot.z },
+        { x: target.x, y: isFlyingDroneBot(target) ? (target.y ?? 4.0) : (target.y ?? 0) + 1.4, z: target.z },
+        { grid: arena?.grid },
+      );
       const skipFire = intent?.actionCmd === 'A_RETREAT'
         || Boolean(intent?.holdFire)
         || bot.roe === 'NICHT_SCHIESSEN'
         || blockedByMortarCheck
+        || !hasDirectLos
         || tgtDistNow > effWepMaxRange * 1.02;
       const turnRate = CHASSIS_TURN_RATES[bot.chassisId] ?? 6.5;
       if (!skipFire && target && target.hp > 0 && weapons?.fireWeapon) {
@@ -1732,9 +2174,12 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         const aimAligned = !AIM_LOCK_CHASSIS_SET.has(bot.chassisId) || angleDiff < 0.05;
         bot.aimAligned = aimAligned;
         const fireMode = intent?.params?.mode ?? (intent?.fireMode === 'SUPPRESS' ? 'Sperrfeuer' : 'Salve');
-        const cdMin = fireMode === 'Sperrfeuer' ? 0.6 : fireMode === 'Einzelschuss' ? 1.3 : 0.95;
-        const spread = fireMode === 'Sperrfeuer' ? 0.2 : fireMode === 'Einzelschuss' ? 0.08 : 0.14;
-        bot.aiFireCd = (bot.aiFireCd ?? 0.9) - dt;
+        const isFullAuto = Boolean(
+          activeFireDef?.id
+          && AI_AUTOFIRE_CONFIG.fullAutoWeaponIds.includes(activeFireDef.id)
+          && fireMode !== 'Einzelschuss',
+        );
+        bot.aiFireCd = (bot.aiFireCd ?? (isFullAuto ? 0.15 : 0.9)) - dt;
         const isGhostSniper = bot.chassisId === 'ghost';
         if (isGhostSniper) {
           bot.sniperAiming = bot.aiFireCd <= 0.35;
@@ -1753,12 +2198,30 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         }
         if ((activeState?.reloadTimer ?? 0) > 0) {
           bot.aiFireCd = Math.max(0, bot.aiFireCd ?? 0);
+          bot.isFiring = false;
+          bot.isSpinningUp = false;
         } else if (aimAligned && bot.aiFireCd <= 0 && ghostReadyToFire) {
           if (isGhostSniper) {
             bot.sniperAimPrep = 0;
             bot.sniperHoldTimer = 0.35;
           }
-          bot.aiFireCd = cdMin + activeRng.next() * 0.45;
+          // #7 Option A: continuous magazine dump for full-auto weapons with moderate AI spread
+          let spread = fireMode === 'Sperrfeuer' ? 0.2 : fireMode === 'Einzelschuss' ? 0.08 : 0.14;
+          if (isFullAuto) {
+            bot.isSpinningUp = (activeFireDef.spinUpSec ?? 0) > 0;
+            bot.isFiring = true;
+            const cadenceMult = AI_AUTOFIRE_CONFIG.cadenceByWeapon[activeFireDef.id] ?? 0.85;
+            const effRate = Math.max(1, (activeFireDef.fireRate ?? 8) * cadenceMult);
+            bot.aiFireCd = 1 / effRate;
+            spread = (AI_AUTOFIRE_CONFIG.spreadByWeapon[activeFireDef.id] ?? 0.22)
+              + (bot.isMoving ? AI_AUTOFIRE_CONFIG.movingSpreadBonus : 0)
+              + (fireMode === 'Sperrfeuer' ? AI_AUTOFIRE_CONFIG.suppressSpreadBonus : 0);
+          } else {
+            bot.isSpinningUp = false;
+            bot.isFiring = false;
+            const cdMin = AI_AUTOFIRE_CONFIG.nonAutoCdByMode[fireMode] ?? 0.95;
+            bot.aiFireCd = cdMin + activeRng.next() * 0.45;
+          }
           const muzzleOrigin = worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot);
           const targetIsDrone = isFlyingDroneBot(target);
           const targetY = targetIsDrone ? (target.y ?? 4.0) : (target.y ?? 0) + 0.9;
@@ -1791,8 +2254,13 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
               },
             },
           );
+        } else if (isFullAuto) {
+          bot.isSpinningUp = (activeFireDef.spinUpSec ?? 0) > 0;
+          bot.isFiring = true;
         }
       } else {
+        bot.isFiring = false;
+        bot.isSpinningUp = false;
         if (bot.chassisId === 'ghost') {
           bot.sniperAiming = false;
           bot.sniperAimPrep = 0;
@@ -1850,11 +2318,49 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       clusterEvalAccum = 0;
     }
 
+    // Snapshot pre-step positions for #28 speed cap & signed forwardSpeed projection
+    const preStepPos = new Map();
+    for (let i = 0; i < allBots.length; i += 1) {
+      const b = allBots[i];
+      if (!b || b.hp <= 0 || b.isPlayerControlled) continue;
+      preStepPos.set(b.id, { x: b.x, z: b.z });
+      b._lastSpeedMult = 1.0;
+    }
+
     // 3. Autonomous locomotion, direct commands, home-recharge, overload & AI combat (sole AI owner)
     stepAutonomousBots(dt, allBots, ctx, shouldScan, scanTickIdx);
 
-    // 4. Enforce >=1.0m surface spacing and +1.1m tank barrel clearance
-    enforceUnitSpacing(allBots);
+    // 4. Enforce mass-weighted, dt-scaled spacing and +1.1m tank barrel clearance
+    enforceUnitSpacing(allBots, dt);
+
+    // 5. #28 Hard step-speed cap (<=1.15x chassis speed) & signed forwardSpeed projection
+    const effDt = Math.max(dt, 1e-4);
+    for (let i = 0; i < allBots.length; i += 1) {
+      const b = allBots[i];
+      const prev = b ? preStepPos.get(b.id) : null;
+      if (!b || !prev || b.hp <= 0 || b.isPlayerControlled) continue;
+      let dx = b.x - prev.x;
+      let dz = b.z - prev.z;
+      const stepDist = Math.hypot(dx, dz);
+      const maxStep = CROWD_SEPARATION_CONFIG.baseMoveSpeedMps
+        * (CHASSIS_STATS[b.chassisId]?.speed ?? 1.0)
+        * Math.max(0.5, b._lastSpeedMult ?? 1.0)
+        * CROWD_SEPARATION_CONFIG.maxStepSpeedMultiplier
+        * dt;
+      if (stepDist > maxStep && stepDist > 1e-6) {
+        const scale = maxStep / stepDist;
+        const clamped = resolveCircleWallCollision(prev.x + dx * scale, prev.z + dz * scale, getEffectiveRadius(b));
+        b.x = clamped.x;
+        b.z = clamped.z;
+        dx = b.x - prev.x;
+        dz = b.z - prev.z;
+      }
+      const yaw = b.yaw ?? 0;
+      const rawFwd = (dx * (-Math.sin(yaw)) + dz * (-Math.cos(yaw))) / effDt;
+      b.forwardSpeed = Math.abs(rawFwd) > 0.08 ? rawFwd : 0;
+      b.actualSpeed = Math.hypot(dx, dz) / effDt;
+      b.isMoving = b.actualSpeed > 0.08;
+    }
   }
 
   function exportState() {

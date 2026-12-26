@@ -2,6 +2,29 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-p2b — PRE-P5-Welle Paket 2B: Home-Zones, KI, Kampf-Logik, Ketten-Separation & Abstandshaltung (`#8`, `#9/#15`, `#5`, `#7`, `#19`, `#28`, `#29`)] — 2026-12-26 *(lokal)*
+### Added
+- **Neue SOT-Configs in `src/config/unitsConfig.js` (§13, re-exportiert über `balanceConfig.js`)**: `HOME_ZONE_CONFIG`, `AI_AUTOFIRE_CONFIG`, `CROWD_SEPARATION_CONFIG`, `ENGAGEMENT_RANGE_CONFIG` (+ erweitert: `AEGIS_SHIELD_CONFIG` & `CHASSIS_STATS.aegis` mit `150` Schild-HP, `10.0s` Feld-/ `2.0s` Home-Verzögerung, `2.5x` Home-Rate, `empDamageMult: 3.0`).
+- **Symmetrische Home-Zonen (`#9/#15`)**: `generateArena({ symmetricHomeZones })`, `buildBunkerCourtyardArena(opts)`, `spawnUtils.findHomeSpawn()` bevorzugt aktive `arena.enemyHomeZone`, `worldRenderer.js` `enemyHomeZone`-Bucket (`#7a1f28`) + `minimap.js` Tönung (`#6b1d26`).
+- **Globale Navigation, Engstellen-Vorfahrt & Home-Zone-Helfer (`src/gameplay/botManager.js`)**: `getBotMass`, `isCorridorTight`, `getUnitYieldPriority`, `findCorridorYieldSpot`, `hasDirectWalkableLine`, `collectNearbyBlockedCells`, `navigateToGoal`, `pickDeepHomeSlot`, `computeHomeSafety`, `updateAegisShieldRecharge`, `resetHomeRechargeState` + `blockedCells`-Support in `aiWorker.js:directBFS`.
+- **`resolveEngagementRange()` (`src/gameplay/chipEvaluatorCore.js`, re-exportiert in `aiWorker.js`)**: 9 Rollen-Profile inkl. `+2.5m` Hysterese & Worker-Sync-Parität (`holdingEngagementRange`).
+- **`tests/preP5Paket2b.test.js`** als 31. Test-Suite (`156/156 PASS, 0 fail`).
+
+### Changed
+- **Home-Regen-Reset & Anti-Jo-Jo-Hysterese (`#8`, `botManager.js`, `possession.js`)**: Exit-Schwelle `readyHpRatio: 0.95` & `readyAmmoRatio: 0.80` (`0.80` `[SUPERSEDED]`), `hasPrio5Emergency` nutzt `HOME_ZONE_CONFIG.prio5HpThreshold`, `resetHomeRechargeState()` löscht `isRechargingAtHome`, `RETREAT` & veraltetes `A_RETREAT`-Intent.
+- **KI-Dauerfeuer Option A (`#7`, `botManager.js`)**: Vollautomatische Waffen (`SMG`, `MG`, `MINIGUN`, `COAX_MG`, `FLAMETHROWER`, `AUTO_CANNON`) feuern Magazin bei freier `LOS` mit moderater Streuung leer bis zum Auto-Reload (`Einzelschuss` ausgenommen).
+- **Ägis-Schild-Haltbarkeit (`#19`, `weapons.js`, `unitBuilders.js`, `combatHud.js`, `chipEvaluatorCore.js`)**: Fronttreffer reduzieren `aegisShieldHp` (`150` -> `0`, `EMP` `3x`, `RAILGUN`-Split); Bruch versteckt `aegisGlowMesh`/`aegisRimMeshes`, emittiert `shield_hit`+`window_break`+`16` Funken, überspringt `A_SHIELD` sofort (auch in `0.6s`-Hysterese) & lädt nach `10s` Feld / `2s` Home (`2.5x`) nach.
+- **Ketten-/Rad-Projektion & Crowd-Separation (`#28`, `botManager.js`, `playerController.js`, `unitBuilders.js`)**: Signierte `forwardSpeed`-Projektion (Deadzone `0.08`, rückwärts = rückwärts, seitlich = still), `<=1.15×` Schritt-Cap, `dt`-skalierte massengewichtete Separation (`pushTotal = Math.min(pushLimit, overlap) * wA/wB`), rechter Tangentialfluss (`0.45`).
+- **Zero-Loss-Spec-Sync** (`SPEC_INDEX`, `01A`, `03`, `04`, `07`, `BACKLOG_TRACEABILITY`, `ROADMAP_PROGRESS`, `BUILD_STATUS`, `CHANGELOG`).
+
+### Fixed
+- **Kein `b.homePos`-Spawnpunkt-Regen & Beschuss-Pause (`#9/#15`)**: `getTeamHomeZone()` liefert nur echte Team-Home-Zonen (`arena.startZone` / aktive `arena.enemyHomeZone`); `computeHomeSafety()` blockiert `rechargeBotAtHome()` selbst bei `hitRecently <= 3.0s` / `enemyThreatClose` für KI **und** Spieler-Bots (`0 HP/s`).
+- **Globaler 3-Stufen-Stuck-Detektor (`#5`)**: `0.55s`-Fenster (`<0.22m`) ersetzt Einzeltick-Stuck-Check für alle Bots/Aktionen inkl. `siege_tank` aus/in Home-Zone.
+- **`S_OBJECTIVE`-Priorität (`chipEvaluatorCore.js`)**: Bei fehlendem Feind oder `>=32m` läuft der Bot vorrangig zum Ziel statt vorzeitig in Engagement-Range zu halten.
+- **`tests/preP5Paket2a.test.js` #23 Hex-Origin**: Nutzt `hexArena.startZone.cx/cz` statt festem Arena-Mittelpunkt (lag nach Erweiterung der symmetrischen Home-Zonen auf `seed:42` in einer Hauswand).
+
+---
+
 ## [v1.9-plan2 — Spezifikations-Erweiterung: Ego-Immersion (`v1.9-feel1`/`feel2`), Waben-HUD, Kontrast-Fadenkreuz, 18-Bot-Dynamik, Fokus-Markierung & `DOME_SHIELD`] — 2026-12-26 *(docs/ only)*
 ### Added
 - **Neue Pakete `v1.9-feel1` & `v1.9-feel2` (`SPEC_INDEX.md`, `ROADMAP_PROGRESS.md`, `BACKLOG_TRACEABILITY.md`, `01A` §7.5, `02` §11, `03` §1.3/§3, `07` §12)**:

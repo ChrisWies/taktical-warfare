@@ -20,6 +20,7 @@ import {
   isChipAllowedForChassis,
   isVehicleChassis,
   resolveActionGoal,
+  resolveEngagementRange,
 } from './chipEvaluatorCore.js';
 
 export {
@@ -36,6 +37,7 @@ export {
   isChipAllowedForChassis,
   isVehicleChassis,
   resolveActionGoal,
+  resolveEngagementRange,
 };
 
 export const TEAM_CODE_MAP = Object.freeze({
@@ -172,6 +174,7 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, {
   maxNodes = 4096,
   avoidIndoor = false,
   indoorMask = null,
+  blockedCells = null,
 } = {}) {
   const sx = Math.max(0, Math.min(width - 1, Math.floor(startX)));
   const sz = Math.max(0, Math.min(height - 1, Math.floor(startZ)));
@@ -182,8 +185,9 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, {
 
   const isWide = Boolean(vehicle) || Number(unitRadius) > 0.52;
   const shouldAvoidIndoor = Boolean(avoidIndoor && indoorMask);
+  const useBlocked = Boolean(blockedCells && blockedCells.size > 0);
 
-  const runBfs = (blockIndoor, passVehicle, clearance) => {
+  const runBfs = (blockIndoor, passVehicle, clearance, respectBlocked = useBlocked) => {
     const total = width * height;
     const visited = new Uint8Array(total);
     const parent = new Int32Array(total).fill(-1);
@@ -222,6 +226,7 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, {
         if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
         const nIdx = nz * width + nx;
         if (visited[nIdx]) continue;
+        if (respectBlocked && nIdx !== goalIdx && blockedCells.has(nIdx)) continue;
         const nearStartOrGoal = (Math.abs(nx - sx) + Math.abs(nz - sz) <= 2)
           || (Math.abs(nx - gx) + Math.abs(nz - gz) <= 2);
         const effClearance = (clearance >= 1 && !nearStartOrGoal) ? clearance : 0;
@@ -253,9 +258,13 @@ function directBFS(grid, width, height, startX, startZ, goalX, goalZ, {
   if (!res.found && isWide) {
     res = runBfs(shouldAvoidIndoor, false, 0);
   }
+  if (!res.found && useBlocked) {
+    res = isWide ? runBfs(shouldAvoidIndoor, true, 1, false) : runBfs(shouldAvoidIndoor, Boolean(vehicle), 0, false);
+    if (isWide && !res.found) res = runBfs(shouldAvoidIndoor, false, 0, false);
+  }
   if (shouldAvoidIndoor && !res.found) {
-    res = isWide ? runBfs(false, true, 1) : runBfs(false, false, 0);
-    if (isWide && !res.found) res = runBfs(false, false, 0);
+    res = isWide ? runBfs(false, true, 1, false) : runBfs(false, false, 0, false);
+    if (isWide && !res.found) res = runBfs(false, false, 0, false);
   }
 
   const { found, closestIdx, parent, startIdx, goalIdx, usedIndoorBlock } = res;
@@ -378,6 +387,7 @@ export function processWorkerMessage(msg, workerState) {
       width: msg.width,
       height: msg.height,
       startZone: msg.startZone ?? null,
+      enemyHomeZone: msg.enemyHomeZone ?? null,
       sectorGraph: msg.sectorGraph ?? buildSectorGraph(msg.gridUint8, msg.width, msg.height),
       indoorMask: msg.indoorMask ?? null,
     };
@@ -399,6 +409,7 @@ export function processWorkerMessage(msg, workerState) {
           width: workerState.map.width,
           height: workerState.map.height,
           startZone: workerState.map.startZone,
+          enemyHomeZone: workerState.map.enemyHomeZone ?? null,
         }
       : null;
 

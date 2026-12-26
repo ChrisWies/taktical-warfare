@@ -182,6 +182,7 @@ export function createWorldRenderer({
   let iceMat = null;
   let gateMat = null;
   let switchMat = null;
+  let enemyHomeMat = null;
   let beaconMat = null;
 
   let scorchOverlayMesh = null;
@@ -272,6 +273,7 @@ export function createWorldRenderer({
     iceMat?.dispose?.();
     gateMat?.dispose?.();
     switchMat?.dispose?.();
+    enemyHomeMat?.dispose?.();
 
     const common = { map: albedo };
     if (isPbr) {
@@ -293,6 +295,7 @@ export function createWorldRenderer({
       : new THREE.MeshLambertMaterial({ color: '#A8E4FF', emissive: '#1E4E6E', emissiveIntensity: 0.28 });
     gateMat = new THREE.MeshLambertMaterial({ color: '#2F3B4A' });
     switchMat = new THREE.MeshLambertMaterial({ color: '#FFD600' });
+    enemyHomeMat = new THREE.MeshLambertMaterial({ color: '#7a1f28' });
 
     windowGlassMat = new THREE.MeshBasicMaterial({
       color: 0x7fd8ff,
@@ -605,6 +608,7 @@ export function createWorldRenderer({
     const buckets = {
       floor: [],
       startZone: [],
+      enemyHomeZone: [],
       extraction: [],
       resupply: [],
       mud: [],
@@ -624,6 +628,7 @@ export function createWorldRenderer({
       switchBox: [],
     };
 
+    const enemyZone = arena.enemyHomeZone && arena.enemyHomeZone.active !== false ? arena.enemyHomeZone : null;
     for (let z = z0; z < z1; z += 1) {
       for (let x = x0; x < x1; x += 1) {
         if (arena.hexVoidMask?.[z]?.[x] === 1) continue;
@@ -631,7 +636,12 @@ export function createWorldRenderer({
         const hasCeil = arena.ceilingMask?.[z]?.[x] === 1 || t === TILE.CEILING;
         if (hasCeil) buckets.ceiling.push([x + 0.5, 3.0, z + 0.5]);
 
+        const inEnemyHome = Boolean(
+          enemyZone && t !== TILE.EXTRACTION && TILE_PROPERTIES[t]?.walkable
+          && x >= enemyZone.x0 && x <= enemyZone.x1 && z >= enemyZone.z0 && z <= enemyZone.z1,
+        );
         if (t === TILE.START_ZONE) buckets.startZone.push([x + 0.5, 0.004, z + 0.5]);
+        else if (inEnemyHome) buckets.enemyHomeZone.push([x + 0.5, 0.004, z + 0.5]);
         else if (t === TILE.EXTRACTION) buckets.extraction.push([x + 0.5, 0.006, z + 0.5]);
         else if (t === TILE.RESUPPLY) buckets.resupply.push([x + 0.5, 0.006, z + 0.5]);
         else if (t === TILE.MUD) buckets.mud.push([x + 0.5, 0.005, z + 0.5]);
@@ -669,6 +679,7 @@ export function createWorldRenderer({
     }
 
     const bucketMaterials = {
+      enemyHomeZone: enemyHomeMat,
       windowPane: windowGlassMat,
       breachWall: breachWallMat,
       bush: bushMat,
@@ -688,7 +699,8 @@ export function createWorldRenderer({
     for (const [bName, items] of Object.entries(buckets)) {
       if (items.length === 0) continue;
       const mat = bucketMaterials[bName] ?? solidAtlasMat;
-      const mesh = new THREE.InstancedMesh(prototypeGeos[bName], mat, items.length);
+      const geo = bName === 'enemyHomeZone' ? prototypeGeos.floor : prototypeGeos[bName];
+      const mesh = new THREE.InstancedMesh(geo, mat, items.length);
       mesh.frustumCulled = false;
       for (let i = 0; i < items.length; i += 1) {
         const entry = items[i];
@@ -3159,6 +3171,7 @@ export function createWorldRenderer({
     iceMat?.dispose?.();
     gateMat?.dispose?.();
     switchMat?.dispose?.();
+    enemyHomeMat?.dispose?.();
     beaconMat?.dispose?.();
     solidAtlasMat = null;
     windowGlassMat = null;
@@ -3168,6 +3181,7 @@ export function createWorldRenderer({
     iceMat = null;
     gateMat = null;
     switchMat = null;
+    enemyHomeMat = null;
     beaconMat = null;
     if (botsRoot && scene) scene.remove(botsRoot);
     if (propsRoot && scene) scene.remove(propsRoot);

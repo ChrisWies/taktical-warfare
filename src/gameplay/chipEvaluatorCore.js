@@ -13,6 +13,7 @@ import {
 import {
   AIM_DELAY_BY_WEAPON,
   CHASSIS_STATS,
+  ENGAGEMENT_RANGE_CONFIG,
   MORTAR_BALLISTICS_CONFIG,
   PERF_CONFIG,
 } from '../config/unitsConfig.js';
@@ -227,9 +228,12 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
   // Sort strictly Prio 5 -> 1 (4.5 sits between 5 and 4)
   activeChips.sort((a, b) => b.prio - a.prio);
 
-  // Hysteresis check (0.6s) unless Prio 5 emergency
+  // Hysteresis check (0.6s) unless Prio 5 emergency or broken A_SHIELD
+  const lastIsBrokenShield = unit.lastFiredChipId === 'A_SHIELD'
+    && (unit.aegisShieldBroken || (Number.isFinite(unit.aegisShieldHp) && unit.aegisShieldHp <= 0));
   const inHysteresis =
     unit.lastFiredChipId &&
+    !lastIsBrokenShield &&
     nowSec - (unit.lastChipSwitchAt ?? -10) < PERF_CONFIG.hysteresisSec;
 
   let chosen = null;
@@ -237,6 +241,12 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
 
   for (const slot of activeChips) {
     if (!isChipAllowedForChassis(slot.chipId, unit.chassisId)) {
+      continue;
+    }
+    if (
+      slot.chipId === 'A_SHIELD'
+      && (unit.aegisShieldBroken || (Number.isFinite(unit.aegisShieldHp) && unit.aegisShieldHp <= 0))
+    ) {
       continue;
     }
     const condsOk = slot.conditions.every((condId) =>
@@ -301,6 +311,77 @@ export function resolveWeaponEffectiveRanges(unit, wDef) {
   return { isDeployed: false, optimalRange: baseOpt, maxRange: baseMax };
 }
 
+function clampNumber(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+export function resolveEngagementRange(unit, wDef = null, rowSensors = []) {
+  const def = wDef ?? (unit?.activeWeaponId ? getWeapon(unit.activeWeaponId) : null);
+  const { optimalRange, maxRange } = resolveWeaponEffectiveRanges(unit, def);
+  const hyst = ENGAGEMENT_RANGE_CONFIG.hysteresisM ?? 2.5;
+  const profiles = ENGAGEMENT_RANGE_CONFIG.profiles;
+  const cid = unit?.chassisId ?? 'hunter';
+
+  if (def?.id === 'CLUB' || def?.slot === 'Melee') {
+    return { profile: 'melee', minDist: 0, stopDist: 2.0, resumeDist: 2.5 };
+  }
+
+  const profileKey = (cid === 'juggernaut' && def?.id === 'FLAMETHROWER')
+    ? 'heavy_assault_flamer'
+    : (ENGAGEMENT_RANGE_CONFIG.chassisProfileMap[cid] ?? 'standard');
+  const p = profiles[profileKey] ?? profiles.standard;
+
+  let minDist = 0;
+  let stopDist = 8.0;
+  let resumeDist = stopDist + hyst;
+
+  if (profileKey === 'mortar' || def?.indirectArc) {
+    const minR = def?.minRange ?? 6.0;
+    minDist = minR + (p.minOffsetM ?? 2.0);
+    stopDist = Math.max(minDist + 4.0, maxRange - (p.maxOffsetM ?? 3.0));
+    resumeDist = Math.max(stopDist + hyst, maxRange - 0.5);
+  } else if (profileKey === 'sniper') {
+    stopDist = clampNumber(maxRange * p.stopFrac, p.minStopM, p.maxStopM);
+    resumeDist = Math.max(stopDist + hyst, maxRange * p.resumeFrac);
+  } else if (profileKey === 'shield_front') {
+    stopDist = Math.min(maxRange, clampNumber(maxRange * p.stopFrac, p.minStopM, p.maxStopM));
+    resumeDist = Math.max(stopDist + hyst, p.resumeM);
+  } else if (profileKey === 'heavy_assault') {
+    stopDist = Math.min(maxRange, clampNumber(maxRange * p.stopFrac, p.minStopM, p.maxStopM));
+    resumeDist = Math.max(stopDist + hyst, p.resumeM);
+  } else if (profileKey === 'heavy_assault_flamer') {
+    stopDist = Math.min(maxRange, clampNumber(maxRange * 0.78, p.minStopM, p.maxStopM));
+    resumeDist = Math.max(stopDist + 1.5, p.resumeM);
+  } else if (profileKey === 'tank') {
+    stopDist = Math.min(maxRange, clampNumber(maxRange * p.stopFrac, p.minStopM, p.maxStopM));
+    resumeDist = Math.max(stopDist + hyst, maxRange * p.resumeFrac);
+  } else if (profileKey === 'drone') {
+    const minFloor = Math.min(p.minStopM, maxRange * p.stopFrac);
+    stopDist = Math.min(maxRange, clampNumber(maxRange * p.stopFrac, minFloor, p.maxStopM));
+    resumeDist = Math.min(maxRange, Math.max(stopDist + hyst, maxRange * p.resumeFrac));
+  } else if (profileKey === 'melee_specialist') {
+    const rawClose = (unit?.radius ?? 0.5) + 0.5 + 1.0 + 2.5;
+    stopDist = clampNumber(rawClose, p.minStopM, p.maxStopM);
+    resumeDist = Math.max(stopDist + 1.5, p.resumeM);
+  } else {
+    stopDist = Math.min(maxRange, Math.max(p.minStopM, maxRange * p.stopFrac));
+    resumeDist = Math.max(stopDist + hyst, maxRange * p.resumeFrac);
+  }
+
+  const hasOptSensor = Array.isArray(rowSensors) && rowSensors.some((s) => (s?.chipId ?? s) === 'S_OPTIMAL_RANGE');
+  if (hasOptSensor) {
+    if (profileKey === 'mortar' || def?.indirectArc) {
+      stopDist = Math.max(minDist + 2.0, Math.min(optimalRange * 0.95, maxRange - (p.maxOffsetM ?? 3.0)));
+      resumeDist = Math.max(stopDist + hyst, optimalRange * 1.02);
+    } else {
+      stopDist = Math.min(maxRange, Math.max(minDist, optimalRange * 0.85));
+      resumeDist = Math.min(maxRange, Math.max(stopDist + 1.5, optimalRange * 0.98));
+    }
+  }
+
+  return { profile: profileKey, minDist, stopDist, resumeDist };
+}
+
 export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   const cmd = intent.actionCmd;
   const params = intent.params ?? {};
@@ -315,8 +396,14 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
     if ((unit.team === 'TEAM_BLUE' || unit.ownerSlot === 0) && arenaMeta?.startZone) {
       return { hold: false, speedMult: 1.15, goal: clampGoal(arenaMeta.startZone.cx, arenaMeta.startZone.cz, arenaMeta) };
     }
-    if (unit.homePos && Number.isFinite(unit.homePos.x) && Number.isFinite(unit.homePos.z)) {
-      return { hold: false, speedMult: 1.15, goal: clampGoal(unit.homePos.x, unit.homePos.z, arenaMeta) };
+    if (
+      unit.team === 'TEAM_RED'
+      && arenaMeta?.enemyHomeZone
+      && arenaMeta.enemyHomeZone.active !== false
+      && Number.isFinite(arenaMeta.enemyHomeZone.cx)
+      && Number.isFinite(arenaMeta.enemyHomeZone.cz)
+    ) {
+      return { hold: false, speedMult: 1.15, goal: clampGoal(arenaMeta.enemyHomeZone.cx, arenaMeta.enemyHomeZone.cz, arenaMeta) };
     }
     if (enemyPos) {
       const distM = Number(params.distM) || 8;
@@ -346,7 +433,12 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   if (cmd === 'A_COVER' || cmd === 'A_PEEK') {
     if (sensorCtx.inCover) return { hold: true, speedMult: 1.0, goal: null };
     if (sensorCtx.nearestCoverPos) return { hold: false, speedMult: 1.05, goal: sensorCtx.nearestCoverPos };
-    if (arenaMeta?.startZone) return { hold: false, speedMult: 1.05, goal: clampGoal(arenaMeta.startZone.cx, arenaMeta.startZone.cz, arenaMeta) };
+    if ((unit.team === 'TEAM_BLUE' || unit.ownerSlot === 0) && arenaMeta?.startZone) {
+      return { hold: false, speedMult: 1.05, goal: clampGoal(arenaMeta.startZone.cx, arenaMeta.startZone.cz, arenaMeta) };
+    }
+    if (unit.team === 'TEAM_RED' && arenaMeta?.enemyHomeZone && arenaMeta.enemyHomeZone.active !== false) {
+      return { hold: false, speedMult: 1.05, goal: clampGoal(arenaMeta.enemyHomeZone.cx, arenaMeta.enemyHomeZone.cz, arenaMeta) };
+    }
     return { hold: true, speedMult: 1.0, goal: null };
   }
 
@@ -387,26 +479,31 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
 
   if (cmd === 'A_FIRE' && enemyPos) {
     const wDef = unit.activeWeaponId ? getWeapon(unit.activeWeaponId) : null;
-    const { optimalRange, maxRange } = resolveWeaponEffectiveRanges(unit, wDef);
+    const { maxRange } = resolveWeaponEffectiveRanges(unit, wDef);
+    const { stopDist, resumeDist } = resolveEngagementRange(unit, wDef, intent.rowSensors);
     if (sensorCtx.nearestEnemyDist > maxRange) {
-      return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true };
+      return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true, holdingEngagementRange: false };
     }
     if (wDef?.indirectArc) {
       if (sensorCtx.mortarArcBlocked === true) {
-        return { hold: false, speedMult: 1.0, goal: enemyPos };
+        return { hold: false, speedMult: 1.0, goal: enemyPos, holdingEngagementRange: false };
       }
-      if (sensorCtx.nearestEnemyDist <= optimalRange * 0.95) {
-        return { hold: true, speedMult: 1.0, goal: null };
+      const holdDist = unit.holdingEngagementRange ? resumeDist : stopDist;
+      if (sensorCtx.nearestEnemyDist <= holdDist) {
+        return { hold: true, speedMult: 1.0, goal: null, holdingEngagementRange: true };
       }
-      return { hold: false, speedMult: 1.0, goal: enemyPos };
+      return { hold: false, speedMult: 1.0, goal: enemyPos, holdingEngagementRange: false };
     }
-    if (sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false && sensorCtx.nearestEnemyDist <= optimalRange * 0.85) {
-      return { hold: true, speedMult: 1.0, goal: null };
+    if (sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false) {
+      const holdDist = unit.holdingEngagementRange ? resumeDist : stopDist;
+      if (sensorCtx.nearestEnemyDist <= holdDist) {
+        return { hold: true, speedMult: 1.0, goal: null, holdingEngagementRange: true };
+      }
     }
-    return { hold: false, speedMult: 1.0, goal: enemyPos };
+    return { hold: false, speedMult: 1.0, goal: enemyPos, holdingEngagementRange: false };
   }
 
-  // A_MOVE / A_TAUNT / A_SHIELD / A_OVERLOAD / F_* / default
+  // A_MOVE / A_TAUNT / A_SHIELD / A_OVERLOAD / F_* / default (#29: role-based engagement range holding)
   const tempo = params.tempo;
   const speedMult = tempo === 'Vorsichtig' ? 0.72 : tempo === 'Sprint' ? 1.28 : 1.0;
   const hasObjectiveSensor = Boolean(intent.rowSensors?.some((s) => s.chipId === 'S_OBJECTIVE'));
@@ -414,22 +511,25 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
     ? dist2D(unit.x, unit.z, sensorCtx.objectivePos.x, sensorCtx.objectivePos.z)
     : Infinity;
 
-  if (enemyPos && sensorCtx.nearestEnemyDist > 3.5 && (!hasObjectiveSensor || distToObj <= 6.0 || sensorCtx.nearestEnemyDist < 32)) {
-    return { hold: false, speedMult, goal: enemyPos };
+  if (hasObjectiveSensor && sensorCtx.objectivePos && distToObj > 6.0 && (!enemyPos || sensorCtx.nearestEnemyDist >= 32)) {
+    return { hold: false, speedMult, goal: sensorCtx.objectivePos, holdingEngagementRange: false };
   }
-  if (hasObjectiveSensor && sensorCtx.objectivePos && distToObj > 2.5) {
-    return { hold: false, speedMult, goal: sensorCtx.objectivePos };
-  }
-  if (enemyPos) {
-    if (sensorCtx.nearestEnemyDist > 3.5) {
-      return { hold: false, speedMult, goal: enemyPos };
+  if (enemyPos && sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false) {
+    const wDef = unit.activeWeaponId ? getWeapon(unit.activeWeaponId) : null;
+    const { stopDist, resumeDist } = resolveEngagementRange(unit, wDef, intent.rowSensors);
+    const engageDist = unit.holdingEngagementRange ? resumeDist : stopDist;
+    if (sensorCtx.nearestEnemyDist <= engageDist) {
+      return { hold: true, speedMult, goal: null, holdingEngagementRange: true };
     }
-    return { hold: true, speedMult, goal: null };
+  }
+
+  if (enemyPos) {
+    return { hold: false, speedMult, goal: enemyPos, holdingEngagementRange: false };
   }
   if (sensorCtx.objectivePos && distToObj > 2.5) {
-    return { hold: false, speedMult, goal: sensorCtx.objectivePos };
+    return { hold: false, speedMult, goal: sensorCtx.objectivePos, holdingEngagementRange: false };
   }
-  return { hold: true, speedMult, goal: null };
+  return { hold: true, speedMult, goal: null, holdingEngagementRange: false };
 }
 
 export function computeLeadTargetPos(unit, target, weaponDef) {
@@ -547,6 +647,7 @@ export function evaluateUnitFullIntent(
 
   const resolved = resolveActionGoal(unit, intent, sensorCtx, arenaMeta);
   intent.holdPosition = Boolean(resolved.hold);
+  intent.holdingEngagementRange = Boolean(resolved.holdingEngagementRange);
   intent.speedMult = (resolved.speedMult ?? 1.0) * reflex.envSpeedMult;
   intent.resolvedGoal = resolved.goal ?? null;
   intent.outOfMaxRange = Boolean(resolved.outOfMaxRange);

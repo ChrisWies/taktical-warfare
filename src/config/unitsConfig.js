@@ -159,6 +159,8 @@ export const CHASSIS_STATS = Object.freeze({
     shieldArcDeg: 110,
     shieldDurationSec: 3.0,
     shieldCooldownSec: 10.0,
+    shieldMaxHp: 150,
+    shieldRechargeDelaySec: 10.0,
     abilities: Object.freeze(['A_SHIELD', 'SHIELD_BASH', 'MOBILE_EMBRASURE']),
     shortDesc: 'Schwerer Schildträger für die Frontlinie.',
     proTip: 'Stelle Hunter oder Ghost direkt hinter den Schild, sie schießen sicher hindurch.',
@@ -760,6 +762,12 @@ export const AEGIS_SHIELD_CONFIG = Object.freeze({
   arcDeg: 110,
   heightMin: 0,
   heightMax: 2.2,
+  maxHp: 150,
+  rechargeDelaySec: 10.0,
+  rechargeRatePerSec: 25.0,
+  homeZoneDelaySec: 2.0,
+  homeZoneRegenMult: 2.5,
+  empDamageMult: 3.0,
 });
 
 export const DOME_SHIELD_CONFIG = Object.freeze({
@@ -845,4 +853,125 @@ export const MORTAR_BALLISTICS_CONFIG = Object.freeze({
   impactWarnSec: 1.2,
   minFlightSecDefault: 0.8,
   arcPeakClamp: 20.0,
+});
+
+// =============================================================================
+// 13. v1.9-p2b HOME-ZONES, AI AUTOFIRE, CROWD SEPARATION & ENGAGEMENT RANGE
+// =============================================================================
+
+export const HOME_ZONE_CONFIG = Object.freeze({
+  hpRegenRatePerSec: 0.10,
+  ammoRegenRatePerSec: 0.10,
+  aegisShieldRegenMult: 2.5,
+  hitPauseSec: 3.0,
+  threatAbortDistM: 18.0,
+  readyHpRatio: 0.95,
+  readyAmmoRatio: 0.80,
+  prio5HpThreshold: 0.20,
+  deepSlotInsetRatio: 0.65,
+  symmetricModes: Object.freeze([
+    'test_mode',
+    'testarena',
+    'squad_vs_squad',
+    'mass_warfare',
+    'league',
+    'training',
+  ]),
+});
+
+export const AI_AUTOFIRE_CONFIG = Object.freeze({
+  fullAutoWeaponIds: Object.freeze([
+    'SMG',
+    'MG',
+    'MINIGUN',
+    'COAX_MG',
+    'FLAMETHROWER',
+    'AUTO_CANNON',
+  ]),
+  cadenceByWeapon: Object.freeze({
+    SMG: 0.85,
+    MG: 0.85,
+    MINIGUN: 0.70,
+    COAX_MG: 0.80,
+    FLAMETHROWER: 0.85,
+    AUTO_CANNON: 0.80,
+  }),
+  spreadByWeapon: Object.freeze({
+    SMG: 0.21,
+    MG: 0.22,
+    MINIGUN: 0.26,
+    COAX_MG: 0.22,
+    FLAMETHROWER: 0.20,
+    AUTO_CANNON: 0.16,
+  }),
+  movingSpreadBonus: 0.05,
+  suppressSpreadBonus: 0.04,
+  nonAutoCdByMode: Object.freeze({
+    Sperrfeuer: 0.6,
+    Salve: 0.95,
+    Einzelschuss: 1.3,
+  }),
+});
+
+export const CROWD_SEPARATION_CONFIG = Object.freeze({
+  minSurfaceGapM: 1.0,
+  corridorMinGapM: 0.45,
+  tankBarrelExtendM: 1.1,
+  maxPushSpeedMps: 3.2,
+  maxStepSpeedMultiplier: 1.15,
+  baseMoveSpeedMps: 4.6,
+  tangentialRightFlowWeight: 0.45,
+  massByChassis: Object.freeze({
+    siege_tank: 10.0,
+    light_apc: 7.0,
+    heavy_mortar_walker: 6.5,
+    juggernaut: 5.5,
+    awacs_rover: 4.5,
+    aegis: 3.2,
+    mortar: 2.2,
+    mule: 2.0,
+    engi: 1.8,
+    hunter: 1.6,
+    mole_sapper: 1.4,
+    leech: 1.3,
+    ghost: 1.1,
+    scout: 1.0,
+    mine_dog: 0.85,
+    spotter_drone: 0.8,
+    interceptor_drone: 0.8,
+  }),
+});
+
+export const ENGAGEMENT_RANGE_CONFIG = Object.freeze({
+  hysteresisM: 2.5,
+  profiles: Object.freeze({
+    sniper: Object.freeze({ stopFrac: 0.90, maxStopM: 34.0, minStopM: 18.0, resumeFrac: 0.96 }),
+    mortar: Object.freeze({ minOffsetM: 2.0, maxOffsetM: 3.0 }),
+    standard: Object.freeze({ stopFrac: 0.82, minStopM: 6.0, resumeFrac: 0.94 }),
+    shield_front: Object.freeze({ stopFrac: 0.55, minStopM: 6.5, maxStopM: 10.0, resumeM: 12.0 }),
+    heavy_assault: Object.freeze({ stopFrac: 0.38, minStopM: 9.0, maxStopM: 12.0, resumeM: 14.0 }),
+    heavy_assault_flamer: Object.freeze({ minStopM: 7.0, maxStopM: 8.0, resumeM: 9.5 }),
+    tank: Object.freeze({ stopFrac: 0.65, minStopM: 12.0, maxStopM: 20.0, resumeFrac: 0.85 }),
+    drone: Object.freeze({ stopFrac: 0.82, minStopM: 14.0, maxStopM: 20.0, resumeFrac: 0.92 }),
+    melee_specialist: Object.freeze({ minStopM: 3.5, maxStopM: 5.5, resumeM: 7.0 }),
+  }),
+  chassisProfileMap: Object.freeze({
+    scout: 'standard',
+    hunter: 'standard',
+    engi: 'standard',
+    mule: 'standard',
+    awacs_rover: 'standard',
+    ghost: 'sniper',
+    mortar: 'mortar',
+    heavy_mortar_walker: 'mortar',
+    aegis: 'shield_front',
+    juggernaut: 'heavy_assault',
+    siege_tank: 'tank',
+    light_apc: 'tank',
+    spotter_drone: 'drone',
+    interceptor_drone: 'drone',
+    leech: 'melee_specialist',
+    mine_dog: 'melee_specialist',
+    mole_sapper: 'melee_specialist',
+  }),
 });

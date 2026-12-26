@@ -5,8 +5,10 @@
  */
 
 import {
+  AEGIS_SHIELD_CONFIG,
   BRANDING,
   CHASSIS_STATS,
+  HOME_ZONE_CONFIG,
   PERF_CONFIG,
   STARTER_BOTS,
   TEST_STARTING_SCRAP,
@@ -139,6 +141,10 @@ function createBotEntity({
     maxShieldHits: 0,
     fragCount: team === 'TEAM_BLUE' ? 1 : 0,
     aegisShieldActive: chassisId === 'aegis',
+    aegisShieldMaxHp: chassisId === 'aegis' ? AEGIS_SHIELD_CONFIG.maxHp : 0,
+    aegisShieldHp: chassisId === 'aegis' ? AEGIS_SHIELD_CONFIG.maxHp : 0,
+    aegisShieldBroken: false,
+    aegisShieldLastHitAt: -99,
     isMoving: false,
     isPlayerControlled: false,
     walkPhase: 0,
@@ -419,7 +425,10 @@ async function bootstrap() {
     const seed = session?.seed ?? 1337;
     simRng.reseed(seed);
     fixedStep.reset();
-    const arenaOpts = { seed };
+    const arenaOpts = {
+      seed,
+      symmetricHomeZones: Boolean(session?.mode && HOME_ZONE_CONFIG.symmetricModes.includes(session.mode)),
+    };
     if (Number.isFinite(session?.arenaSize)) arenaOpts.size = session.arenaSize;
     currentArena = arenaRegistry.getArena(arenaId, arenaOpts);
     worldRenderer.loadArena(currentArena);

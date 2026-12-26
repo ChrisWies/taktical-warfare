@@ -186,8 +186,12 @@ export function findHomeSpawn(arena, reachable, team, radius = 0.5, occupied = [
     return findClearSpawnNear(arena, reachable, tx, tz, radius, occupied, maxR)
       ?? findRandomClearSpawn(arena, reachable, radius, occupied, { zMinFrac: 0.6, zMaxFrac: 1.0 });
   }
-  const tx = arena?.extractionPoint?.x ?? w * 0.5;
-  const tz = arena?.extractionPoint?.z ?? 5;
+  const tx = (arena?.enemyHomeZone && Number.isFinite(arena.enemyHomeZone.cx))
+    ? arena.enemyHomeZone.cx
+    : (arena?.extractionPoint?.x ?? w * 0.5);
+  const tz = (arena?.enemyHomeZone && Number.isFinite(arena.enemyHomeZone.cz))
+    ? arena.enemyHomeZone.cz
+    : (arena?.extractionPoint?.z ?? 5);
   return findClearSpawnNear(arena, reachable, tx, tz, radius, occupied, maxR)
     ?? findRandomClearSpawn(arena, reachable, radius, occupied, { zMinFrac: 0.0, zMaxFrac: 0.4 });
 }

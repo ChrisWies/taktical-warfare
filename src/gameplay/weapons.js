@@ -576,6 +576,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
   function checkAegisDeflection(bot, rayDir) {
     if (bot.chassisId !== 'aegis' || bot.aegisShieldActive === false) return false;
+    if (bot.aegisShieldBroken === true || (Number.isFinite(bot.aegisShieldHp) && bot.aegisShieldHp <= 0)) return false;
     const fwdX = -Math.sin(bot.yaw ?? 0);
     const fwdZ = -Math.cos(bot.yaw ?? 0);
     const rx = -rayDir.x;
@@ -974,17 +975,70 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
         const deflected = checkAegisDeflection(eh.bot, curDir);
         const aegisPen = weaponDef.shieldPenetration?.aegis ?? 0;
-        if (deflected && aegisPen <= 0) {
-          stats.aegisDeflections += 1;
-          worldRenderer?.spawnDebrisBurst?.({ x: eh.point.x, y: eh.point.y, z: eh.point.z, count: 6, color: '#00e5ff', speed: 4.5, size: 0.65 });
-          activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'aegis_deflect' });
-          hitResults.push({ type: 'aegis_deflect', botId: eh.bot.id, bounce, point: eh.point });
-          segmentEnd = eh.point;
-          stoppedOnEntity = true;
-          break;
-        }
-        if (deflected && aegisPen > 0) {
-          shotDamage *= aegisPen;
+        if (deflected) {
+          if (!Number.isFinite(eh.bot.aegisShieldMaxHp) || eh.bot.aegisShieldMaxHp <= 0) {
+            eh.bot.aegisShieldMaxHp = AEGIS_SHIELD_CONFIG.maxHp;
+          }
+          if (!Number.isFinite(eh.bot.aegisShieldHp)) {
+            eh.bot.aegisShieldHp = eh.bot.aegisShieldMaxHp;
+          }
+          eh.bot.aegisShieldLastHitAt = eh.bot.simTime ?? 0;
+          const empMult = weaponDef.id === 'EMP' ? AEGIS_SHIELD_CONFIG.empDamageMult : 1.0;
+          const shieldDmg = aegisPen <= 0
+            ? Math.max(1, Math.round(shotDamage * empMult))
+            : Math.max(1, Math.round(shotDamage * (1 - aegisPen) * empMult));
+          eh.bot.aegisShieldHp = Math.max(0, eh.bot.aegisShieldHp - shieldDmg);
+
+          if (eh.bot.aegisShieldHp <= 0) {
+            eh.bot.aegisShieldHp = 0;
+            eh.bot.aegisShieldBroken = true;
+            eh.bot.aegisShieldActive = false;
+            eh.bot.hitFlashTimer = Math.max(eh.bot.hitFlashTimer ?? 0, 0.10);
+            worldRenderer?.spawnDebrisBurst?.({ x: eh.point.x, y: eh.point.y, z: eh.point.z, count: 16, color: '#00e5ff', speed: 6.0, size: 0.85 });
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'shield_hit', x: eh.point.x, z: eh.point.z });
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'window_break', x: eh.point.x, z: eh.point.z });
+            activeBus?.emit(CORE_EVENTS.COMBAT_HIT, {
+              targetId: eh.bot.id,
+              shooterId: shooter?.id ?? null,
+              damage: 0,
+              shieldAbsorbed: true,
+              shieldBroken: true,
+              weaponId: weaponDef.id,
+              point: eh.point,
+            });
+            if (aegisPen <= 0) {
+              stats.aegisDeflections += 1;
+              hitResults.push({
+                type: 'aegis_break',
+                botId: eh.bot.id,
+                shieldHp: 0,
+                shieldBroken: true,
+                bounce,
+                point: eh.point,
+              });
+              segmentEnd = eh.point;
+              stoppedOnEntity = true;
+              break;
+            }
+          } else if (aegisPen <= 0) {
+            stats.aegisDeflections += 1;
+            worldRenderer?.spawnDebrisBurst?.({ x: eh.point.x, y: eh.point.y, z: eh.point.z, count: 6, color: '#00e5ff', speed: 4.5, size: 0.65 });
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'aegis_deflect', x: eh.point.x, z: eh.point.z });
+            hitResults.push({
+              type: 'aegis_deflect',
+              botId: eh.bot.id,
+              shieldHp: eh.bot.aegisShieldHp,
+              shieldBroken: false,
+              bounce,
+              point: eh.point,
+            });
+            segmentEnd = eh.point;
+            stoppedOnEntity = true;
+            break;
+          }
+          if (aegisPen > 0) {
+            shotDamage *= aegisPen;
+          }
         }
 
         const dmgRes = applyDamageToBot(

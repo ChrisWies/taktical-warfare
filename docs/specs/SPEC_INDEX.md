@@ -1,6 +1,6 @@
 # SPEC_INDEX.md — MASTER-ROUTING, ZERO-LOSS-VERTRAG & ARCHITEKTUR-KOMPASS
-# TACTICAL WARFARE v1.9-p2a IST / v1.9 Zero-Loss Spec
-# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 30 Test-Suiten
+# TACTICAL WARFARE v1.9-p2b IST / v1.9 Zero-Loss Spec
+# Status: AUTORITATIV | Save Schema: 1.4-final | 14 Spec-Dateien | 54 src/-JS-Dateien | 31 Test-Suiten
 # Zweck: Minimaler Einstiegspunkt für jeden neuen Chat — lade pro Aufgabe NUR die hier genannten 1–2 Modul-Specs!
 
 ## 1. SCHNELLSTART FÜR NEUE CHATS
@@ -11,7 +11,7 @@
 
 ## 2. GLOBALE INVARIANTEN (HART — NICHT BRECHEN)
 - `FLOORS=1`: Keine 2-Ebenen-/Etagen-Umbauten (`K1`/`F8` = `[NON-GOAL]`). Ausnahmen nur Drohnen (`y=3.0..50.0m` Player / `4.0m` AI, `CARGO_DRONE=6.0m/2.5m`) & `mole_sapper` (`A_BURROW y=-1.2m`). Gebäude `<= 3.5m` (`F6` `[DEFERRED P6]`).
-- `SINGLE_SOURCE_OF_TRUTH`: Keine Magic Numbers außerhalb `src/config/*.js` (`[IMPLEMENTED v1.7-P1]` 5er-Split: `unitsConfig.js`, `chipsConfig.js`, `worldEnvConfig.js`, `metaProgressionConfig.js`, `uiAudioConfig.js` + `weaponsRegistry.js` mit unverändertem Barrel `balanceConfig.js`).
+- `SINGLE_SOURCE_OF_TRUTH`: Keine Magic Numbers außerhalb `src/config/*.js` (`[IMPLEMENTED v1.7-P1]` 5er-Split: `unitsConfig.js`, `chipsConfig.js`, `worldEnvConfig.js`, `metaProgressionConfig.js`, `uiAudioConfig.js` + `weaponsRegistry.js` mit unverändertem Barrel `balanceConfig.js`; `[IMPLEMENTED v1.9-p2b]` ergänzt `HOME_ZONE_CONFIG`, `AI_AUTOFIRE_CONFIG`, `CROWD_SEPARATION_CONFIG`, `ENGAGEMENT_RANGE_CONFIG` & erweitertes `AEGIS_SHIELD_CONFIG`).
 - `EXPLICIT_CONFIG_NAMES (K7)`: `BUILDING_CONFIG` (`[DEFERRED P6/P8]`), `BUILDING_PREFAB_CONFIG` (`[DEFERRED P8]`, `I3`), `MORTAR_PROJECTILE_VISUAL` (`[PLANNED P5]`, `A5`), `MUZZLE_FLASH_CONFIG` (`[IMPLEMENTED v1.7-P4]`, `A6`), `COVER_HP_CONFIG` (`[DEFERRED P6]`, `F2`), `BOT_UPGRADE_CONFIG` (`[PLANNED P7]`, `J1/J3–J8`).
 - `60_FPS_iGPU`: Preset `standard` = `MeshLambertMaterial`, `128px` Atlas, `shadows=false`, `bloom=false`, `16x16` Chunked `InstancedMesh`, 1-Draw-Call-Pools (Decals, Debris, Smoke, Tracers, Muzzle, Explosion, Blob-Shadows).
 - `CATALOG_COUNTS`: `17` Chassis (`+CARGO_DRONE` = `18` 3D-Modelle) | `20` Waffen (`14` Kern + `5` Chassis + `1` Fallback) | `62` Chips (`15S/26A/15C/6F`; wächst erst mit `F1` `A_DUCK`/`C_DUCKING` `[DEFERRED P6]` auf `64`) | `6` Black-Market-Mods | `10` Ränge | `12` Trophäen | `4` Colorblind-Paletten | **`129` offizielle `AUDIO_REGISTRY`-Keys** (`[IMPLEMENTED v1.7-P4]`: `114` Kern + `6` v1.5 + `9` Phase-4).
@@ -57,7 +57,9 @@
 | `src/world/models/unitBuilders.js` (`~3.5k`) | `createChamferedBoxGeometry`, `createRoundedTrackHousingGeometry`, `createUnitMaterials`, `buildUnitModel`, `applyVeteranVisuals`, `updateTankTrackCleats`, `updateUnitAnimation`, `computeBotMuzzleOrigin`, `disposeUnitGroup` |
 | `src/ui/ui.js` (`~2.9k`) | `createUiManager`, `renderSpickzettelHtml`, `renderTopBar`, `renderLevel1`, `renderBattleHub`, `renderPreBattlePrep`, `renderOnlineLobby`, `renderLeagueView`, `renderLabPanel`, `setScreen`, `mountVisorMinimap`, `renderTabVisor`, `openBattlePause`, `openSkirmishPreviewModal` |
 | `src/ui/chipEditor.js` (`~3.2k`) | `createChipEditor`, `getChipParamDefs`, `getChipErrorSolution`, `getRowEntries`, `getRowStageState`, `getInsertableChipsForRow`, `getInsertableCategoriesForRow`, `clearPriorityRow`, `resetBotChipsToDefaults`, `computeGhostPath6s`, `createBattleplanChoreographer` |
-| `src/gameplay/botManager.js` (`~1.9k`) | `createBotManager`, `init`, `update`, `buildSensorContext`, `applyEvaluatedIntent`, `evaluateClusters`, `evaluateGroupSync`, `evaluateGroupWorker`, `notifyTileChanged`, `getEffectiveRadius`, `resolveCircleWallCollision`, `enforceUnitSpacing`, `stepAutonomousMove`, `getTeamHomeZone`, `rechargeBotAtHome` |
+| `src/gameplay/botManager.js` (`~2.4k`) | `createBotManager`, `init`, `update`, `buildSensorContext`, `applyEvaluatedIntent`, `evaluateClusters`, `evaluateGroupSync`, `evaluateGroupWorker`, `notifyTileChanged`, `getEffectiveRadius`, `resolveCircleWallCollision`, `getBotMass`, `isCorridorTight`, `getUnitYieldPriority`, `enforceUnitSpacing`, `findCorridorYieldSpot`, `hasDirectWalkableLine`, `collectNearbyBlockedCells`, `navigateToGoal`, `stepAutonomousMove`, `getTeamHomeZone`, `pickDeepHomeSlot`, `computeHomeSafety`, `updateAegisShieldRecharge`, `rechargeBotAtHome`, `resetHomeRechargeState` |
+| `src/gameplay/chipEvaluatorCore.js` (`~0.7k`) | `evaluateUnitChips`, `resolveWeaponEffectiveRanges`, `resolveEngagementRange`, `resolveActionGoal`, `computeLeadTargetPos`, `evaluateUnitFullIntent` |
+| `src/config/unitsConfig.js` (`~1.0k`) | `CHASSIS_STATS`, `AEGIS_SHIELD_CONFIG`, `HOME_ZONE_CONFIG`, `AI_AUTOFIRE_CONFIG`, `CROWD_SEPARATION_CONFIG`, `ENGAGEMENT_RANGE_CONFIG` |
 
 ## 4. DATEI-INVENTAR (`docs/`)
 ### `docs/specs/` (14 autoritative Zero-Loss Modul-Specs)
@@ -80,9 +82,9 @@
 | `08_SPEC_UI_THEME_AND_ICONS.md` | `theme.css` Tokens, Colorblind CSS-Overrides, Phase-4 Typografie, **62 SVG-Chip-Vektormotive**, Galerie, `CHIP_ERROR_BADGES`-Trigger, Battleplan, HUD/Scope/Radar, `Escape`-Kette | UI-Theme |
 
 ### `docs/` (Multi-Chat-Gedächtnis)
-- `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8` + `v1.9-p1b/p1c/p2a/p2b/ui/audio/gfx1/feel1/feel2/p3`), Commit-Hashes, Gemini-Modus, Startprompt (`v1.9-p2b`), Zero-Loss-Gate.
-- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3` -> `v1.9-p1` -> `v1.9-p1b` -> `v1.9-p1c` -> `v1.9-p2a` -> `v1.9-plan2`).
-- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.9-p2a` / `v1.9-plan2`), ehrliche Schulden & Regressions-Guardrails.
+- `docs/ROADMAP_PROGRESS.md` — Phasen-Tracker (`Phase 0..8` + `v1.9-p1b/p1c/p2a/p2b/ui/audio/gfx1/feel1/feel2/p3`), Commit-Hashes, Gemini-Modus, Startprompt (`v1.9-ui`), Zero-Loss-Gate.
+- `docs/CHANGELOG.md` — Chronologisches Änderungsprotokoll (`v1.4-final` -> `v1.5` -> `v1.6` -> `v1.7-P1..P4` -> `v1.8-spec-consolidation` -> `v1.8-stage3` -> `v1.9-p1` -> `v1.9-p1b` -> `v1.9-p1c` -> `v1.9-p2a` -> `v1.9-plan2` -> `v1.9-p2b`).
+- `docs/BUILD_STATUS.md` — Aktueller Technik-/Test-/Flag-Stand (`v1.9-p2b`), ehrliche Schulden & Regressions-Guardrails.
 
 ## 5. STATUS-TAG-LEGENDE
 - **`[IMPLEMENTED v1.6]`** — Live im Code vor Phase 1 (verifizierter Bestand).
@@ -96,8 +98,9 @@
 - **`[IMPLEMENTED v1.9-p1b]`** — In PRE-P5-Welle Paket 1B (`v1.9-p1b`) umgesetzt.
 - **`[IMPLEMENTED v1.9-p1c]`** — In PRE-P5-Welle Paket 1C (`v1.9-p1c`) umgesetzt.
 - **`[IMPLEMENTED v1.9-p2a]`** — In PRE-P5-Welle Paket 2A (`v1.9-p2a`, `0709695`) umgesetzt.
+- **`[IMPLEMENTED v1.9-p2b]`** — In PRE-P5-Welle Paket 2B (`v1.9-p2b`) umgesetzt.
 - **`[OPEN DEBT]`** — Teilweise oder früher als erledigt markiert, aber im Code nachweislich noch offen (z. B. historisch `possession.js:879 updateAutonomousBots()`, in Stufe 3 aufgelöst).
-- **`[PLANNED v1.9-p2b]` / `[PLANNED v1.9-ui]` / `[PLANNED v1.9-audio]` / `[PLANNED v1.9-gfx1]` / `[PLANNED v1.9-feel1]` / `[PLANNED v1.9-feel2]` / `[PLANNED v1.9-p3]` / `[PLANNED P5]` / `[PLANNED v1.9-gfx2]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
+- **`[PLANNED v1.9-ui]` / `[PLANNED v1.9-audio]` / `[PLANNED v1.9-gfx1]` / `[PLANNED v1.9-feel1]` / `[PLANNED v1.9-feel2]` / `[PLANNED v1.9-p3]` / `[PLANNED P5]` / `[PLANNED v1.9-gfx2]` / `[PLANNED P7]`** — Beschlossen, wird phasenweise umgesetzt (`docs/ROADMAP_PROGRESS.md`).
 - **`[DEFERRED P6]` / `[DEFERRED P8]`** — Bewusst zurückgestellt (erst nach Abschluss der aktiven Phasen).
 - **`[SUPERSEDED by ...]`** — Bewusst durch eine neuere Entscheidung/Regel ersetzt; Ursprung bleibt dokumentiert.
 - **`[NON-GOAL]`** — Explizit gestrichen, NICHT implementieren.

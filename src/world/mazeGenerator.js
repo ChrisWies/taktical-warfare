@@ -217,6 +217,7 @@ export function generateArena({
   startEdge = 'SOUTH',
   extractionFixed = true,
   layout = null,
+  symmetricHomeZones = true,
 } = {}) {
   const effectiveMode = layout || mode || 'semi';
   const [width, height] = parseSize(size);
@@ -238,12 +239,12 @@ export function generateArena({
     return hexNormDist(x + 0.5, z + 0.5, hexMetrics.cx, hexMetrics.cz, hexMetrics.rxInner, hexMetrics.rzInner) <= maxNorm;
   };
 
-  // Deep startZone: 25–30% of southern half (depth ~28%), kept strictly inside hex bounds
+  // Deep startZone & mirrored enemyHomeZone ("Spielfeld"), kept strictly inside hex bounds
   const minPlayZ = isHex && hexMetrics ? Math.max(1, Math.ceil(hexMetrics.cz - hexMetrics.rzInner + 0.5)) : 1;
   const maxPlayZ = isHex && hexMetrics ? Math.min(height - 2, Math.floor(hexMetrics.cz + hexMetrics.rzInner - 0.5)) : height - 2;
   const halfDepth = Math.floor(height / 2);
-  const zoneDepth = Math.max(4, Math.min(isHex ? 6 : 8, Math.round(halfDepth * 0.28)));
-  const zoneWidth = Math.max(8, Math.round(width * (isHex ? 0.30 : 0.36)));
+  const zoneDepth = Math.max(5, Math.min(isHex ? 16 : 20, Math.round(halfDepth * (width >= 90 ? 0.22 : 0.28))));
+  const zoneWidth = Math.max(10, Math.round(width * (isHex ? 0.36 : 0.42)));
   const zoneX0 = Math.floor((width - zoneWidth) / 2);
   const zoneX1 = zoneX0 + zoneWidth - 1;
   const isNorthStart = startEdge === 'NORTH';
@@ -264,6 +265,18 @@ export function generateArena({
     z1: zoneZ1,
     cx: (zoneX0 + zoneX1 + 1) / 2,
     cz: (zoneZ0 + zoneZ1 + 1) / 2,
+  };
+
+  const enemyZ0 = isNorthStart ? maxPlayZ - zoneDepth + 1 : minPlayZ;
+  const enemyZ1 = isNorthStart ? maxPlayZ : minPlayZ + zoneDepth - 1;
+  const enemyHomeZone = {
+    x0: zoneX0,
+    z0: enemyZ0,
+    x1: zoneX1,
+    z1: enemyZ1,
+    cx: (zoneX0 + zoneX1 + 1) / 2,
+    cz: (enemyZ0 + enemyZ1 + 1) / 2,
+    active: Boolean(symmetricHomeZones),
   };
 
   // Extraction pad at opposite edge (3x3)
@@ -302,6 +315,14 @@ export function generateArena({
     w: extSize + 4,
     h: extSize + 4,
   };
+  const enemyGuard = symmetricHomeZones
+    ? {
+        x: Math.max(1, zoneX0 - 1),
+        z: Math.max(1, enemyZ0 - 1),
+        w: Math.min(width - 2, zoneWidth + 2),
+        h: Math.min(height - 2, zoneDepth + 2),
+      }
+    : null;
 
   const isLarge = width >= 90;
   const areaRatio = (width * height) / 2500;
@@ -328,6 +349,7 @@ export function generateArena({
     if (bx < 3 || bz < playZMin || bx + bw > width - 3 || bz + bh > playZMax) return false;
     if (rectsOverlap(rect, startGuard, isLarge ? 2 : 1)) return false;
     if (rectsOverlap(rect, extractGuard, isLarge ? 2 : 1)) return false;
+    if (enemyGuard && rectsOverlap(rect, enemyGuard, isLarge ? 2 : 1)) return false;
     if (blocks.some((other) => rectsOverlap(rect, other, blockPad))) return false;
     if (
       isHex && (
@@ -660,6 +682,7 @@ export function generateArena({
     ceilingMask,
     blocks,
     startZone,
+    enemyHomeZone,
     extractionPoint,
     coverTiles,
     columnSpawns,

@@ -13,6 +13,7 @@
 
 import * as THREE from 'three';
 import {
+  AEGIS_SHIELD_CONFIG,
   CHASSIS_STATS,
   COLORBLIND_PALETTES,
   ELEVATION_EXCEPTIONS,
@@ -1104,8 +1105,9 @@ function buildAegisUnit(mats, showContours) {
 
   // Glowing top/bottom rim arcs on shield
   const rimGeo = new THREE.CylinderGeometry(0.79, 0.79, 0.05, 12, 1, true, Math.PI - arcRad * 0.5, arcRad);
-  addPart(shieldPivot, rimGeo, mats.visorMat, root, { pos: [0.46, 0.61, 0.54], contour: false });
-  addPart(shieldPivot, rimGeo, mats.visorMat, root, { pos: [0.46, -0.61, 0.54], contour: false });
+  const topRim = addPart(shieldPivot, rimGeo, mats.visorMat, root, { pos: [0.46, 0.61, 0.54], contour: false });
+  const botRim = addPart(shieldPivot, rimGeo, mats.visorMat, root, { pos: [0.46, -0.61, 0.54], contour: false });
+  pivots.aegisRimMeshes = [topRim, botRim];
 
   return root;
 }
@@ -3059,15 +3061,25 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     }
   }
 
-  // Differential Track & Wheel Rotation (supports skid-steer turning in place)
+  // Differential Track & Wheel Rotation (#28: signed dot(deltaPos, forward) projection; sideways = 0)
   const tc = pivots.trackConfig ?? null;
-  const vFwd = movingFactor > 0 ? Math.max(0.2, speed) : 0;
+  let vFwd = 0;
+  if (Number.isFinite(unitState.forwardSpeed)) {
+    vFwd = Math.abs(unitState.forwardSpeed) > 0.08 ? unitState.forwardSpeed : 0;
+  } else if ((Number.isFinite(unitState.vx) || Number.isFinite(unitState.vz)) && typeof unitState.yaw === 'number') {
+    const fwdX = -Math.sin(unitState.yaw);
+    const fwdZ = -Math.cos(unitState.yaw);
+    const proj = (unitState.vx ?? 0) * fwdX + (unitState.vz ?? 0) * fwdZ;
+    vFwd = Math.abs(proj) > 0.08 ? proj : 0;
+  } else {
+    vFwd = movingFactor > 0 ? Math.max(0.2, speed) : 0;
+  }
   const trackHalfW = tc?.trackHalfW ?? 0.88;
   const vLeft = vFwd + turnVel * trackHalfW;
   const vRight = vFwd - turnVel * trackHalfW;
   if (pivots.trackLinksLeft?.length > 0 || pivots.trackLinksRight?.length > 0) {
-    anim.trackPhaseL += vLeft * dt * 1.4;
-    anim.trackPhaseR += vRight * dt * 1.4;
+    if (Math.abs(vLeft) > 0.01) anim.trackPhaseL += vLeft * dt * 1.4;
+    if (Math.abs(vRight) > 0.01) anim.trackPhaseR += vRight * dt * 1.4;
     const cfgLeft = tc
       ? { xPos: tc.xLeft, zHalf: tc.zHalf, r: tc.r, yCenter: tc.yCenter, zCenter: tc.zCenter ?? 0 }
       : -0.88;
@@ -3086,10 +3098,12 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
       const dR = dt * vRight * 4.5;
       for (const wp of pivots.rightWheelPivots) wp.rotation.x -= dR;
     }
-  } else if (pivots.wheelPivots.length > 0 && (movingFactor > 0 || isTurning)) {
-    const wheelDelta = dt * (vFwd + Math.abs(turnVel) * 0.5) * 5.2;
-    for (const wp of pivots.wheelPivots) {
-      wp.rotation.x -= wheelDelta;
+  } else if (pivots.wheelPivots.length > 0 && (Math.abs(vFwd) > 0.01 || isTurning)) {
+    const wheelDelta = dt * (vFwd + (isTurning ? Math.sign(turnVel) * Math.abs(turnVel) * 0.5 : 0)) * 5.2;
+    if (Math.abs(wheelDelta) > 1e-5) {
+      for (const wp of pivots.wheelPivots) {
+        wp.rotation.x -= wheelDelta;
+      }
     }
   }
 
@@ -3278,12 +3292,29 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     if (pivots.headPivot) pivots.headPivot.rotation.z = ghostHeadRoll;
   }
 
-  // 4. Aegis Shield Active State
+  // 4. Aegis Shield Active State & Durability Readout
   if (pivots.aegisShieldPivot) {
-    const shieldUp = unitState.aegisShieldActive !== false;
+    const shieldMaxHp = unitState.aegisShieldMaxHp > 0 ? unitState.aegisShieldMaxHp : AEGIS_SHIELD_CONFIG.maxHp;
+    const shieldHp = Number.isFinite(unitState.aegisShieldHp) ? Math.max(0, unitState.aegisShieldHp) : shieldMaxHp;
+    const shieldRatio = Math.max(0, Math.min(1, shieldHp / shieldMaxHp));
+    const shieldBroken = Boolean(unitState.aegisShieldBroken || (Number.isFinite(unitState.aegisShieldHp) && unitState.aegisShieldHp <= 0));
+    const shieldUp = unitState.aegisShieldActive !== false && !shieldBroken;
     pivots.aegisShieldPivot.rotation.y = shieldUp ? 0 : 0.72;
     if (pivots.aegisGlowMesh) {
       pivots.aegisGlowMesh.visible = shieldUp;
+      if (shieldUp && pivots.aegisGlowMesh.material) {
+        pivots.aegisGlowMesh.material.opacity = 0.16 + 0.24 * shieldRatio;
+        if (shieldRatio < 0.35) {
+          pivots.aegisGlowMesh.material.color.set('#ffab00');
+        } else if (mats?.coreMat?.color) {
+          pivots.aegisGlowMesh.material.color.copy(mats.coreMat.color);
+        }
+      }
+    }
+    if (Array.isArray(pivots.aegisRimMeshes)) {
+      for (const rim of pivots.aegisRimMeshes) {
+        if (rim) rim.visible = shieldUp;
+      }
     }
   }
 

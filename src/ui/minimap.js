@@ -304,13 +304,18 @@ export function createMinimap() {
 
       const cellW = vp.scale;
       const cellH = vp.scale;
+      const ez = arena.enemyHomeZone && arena.enemyHomeZone.active !== false ? arena.enemyHomeZone : null;
       for (let z = 0; z < rows; z += 1) {
         const row = grid[z];
         if (!row) continue;
         for (let x = 0; x < cols; x += 1) {
           if (isHexArena && arena.hexVoidMask?.[z]?.[x] === 1) continue;
           const tile = row[x];
-          ctx2d.fillStyle = TILE_COLOR_MAP[tile] ?? '#182838';
+          const inEnemyHome = Boolean(
+            ez && tile !== TILE.EXTRACTION && tile !== TILE.WALL && tile !== TILE.HIGH_WALL && tile !== TILE.CORE_WALL
+            && x >= ez.x0 && x <= ez.x1 && z >= ez.z0 && z <= ez.z1,
+          );
+          ctx2d.fillStyle = inEnemyHome ? '#6b1d26' : (TILE_COLOR_MAP[tile] ?? '#182838');
           ctx2d.fillRect(vp.offsetX + x * cellW, vp.offsetY + z * cellH, Math.ceil(cellW), Math.ceil(cellH));
         }
       }
