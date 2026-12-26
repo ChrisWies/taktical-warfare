@@ -13,6 +13,13 @@ Bevor eine Phase von `NEXT` auf `DONE` gestellt wird:
 6. Automatisches Zero-Loss-Audit prüfen (0 unerklärte Verluste); in Implementierungsphasen zusätzlich `npm test && npm run build` ausführen und erst nach Freigabe committen/pushen.
 7. **Folge-Chat-Prompt automatisch generieren (Pflicht am Ende jedes Loops):** Am Ende jeder abgeschlossenen Phase automatisch einen kopierfertigen Startprompt für die nächste `NEXT`-Phase im strukturierten Phasen-Template ausgeben — mit Repo/Basis-Commit/Teststand, Pflichtlektüre, geplanten Phasen-Punkten, dem Einfügeblock `## Meine weiteren Bugfixes & Änderungen für …` (`[HIER OPTIONAL WEITERE BUGFIXES & ÄNDERUNGEN EINFÜGEN]`), der Vorab-Prüfung (ob neue User-Bugfixes/-Änderungen sinnvoll in die aktuelle Phase passen oder auf Folgephasen aufgeteilt und verlustfrei in Specs/Roadmap/Traceability eingetragen werden sollen + kurzes Klärungs-Interview vor dem Kodieren) sowie dem Pflicht-Abschluss (inkl. erneutem Folge-Prompt am Ende).
 
+> **5-Zeilen-Doku-Mini-Schritt (nach grünem `npm test && npm run build`, nur geänderte Dateien anfassen!):**
+> 1. `docs/specs/*.md`: nur tatsächlich berührte Modul-Specs (`[PLANNED]` → `[IMPLEMENTED]`, Zero-Loss!)
+> 2. `docs/specs/BACKLOG_TRACEABILITY.md`: nur betroffene IDs updaten
+> 3. `docs/ROADMAP_PROGRESS.md`: Phase abhaken, Hash eintragen, nächste Phase auf `NEXT`
+> 4. `docs/BUILD_STATUS.md` + `docs/CHANGELOG.md`: Testzahl/Build-Stand + 1 knapper Abschnitt
+> 5. Zero-Loss-Audit (`0` Verluste) + ZIPs (`unzip -tq`) + Folge-Prompt ausgeben
+
 ---
 
 ## Phasen-Übersicht
@@ -209,3 +216,30 @@ Prüfe vor Code-Generierung/Kompilierung, ob alle Punkte (inkl. meiner ergänzte
 - `K1` 2-Ebenen-Vertikalität (`FLOORS > 1`, `Kritik #15`)
 - `J2` 12 neue Bot-Attribute (`Kritik #16`)
 - Umbau von `mortar` auf 4 Spinnenbeine (User-Entscheidung: bleibt 2-beinig)
+
+---
+
+## Optionale Doku-Hygiene (`docs/` only, jederzeit einschiebbar)
+- [ ] **`HYGIENE-01D` — Optionaler Split `01C → 01C + 01D` (Zero-Loss nach Muster `05A/05B`):** `01C_SPEC_WORLD_META_UI_AUDIO.md` (`178` Zeilen, Misch-Container) splitten in `01C` (Umwelt/Ökonomie/Meta/Trophäen/Ränge) + `01D_SPEC_AUDIO_AND_KEYBINDS.md` (`129` Audio-Keys & Keybinds), inkl. Aktualisierung aller Verweise in `SPEC_INDEX.md` & Tests + Zero-Loss-Audit (`0` Verluste).
+- [x] **`HYGIENE-CODEMAP`:** Funktions-Anker für die 5 größten Dateien (`worldRenderer.js`, `unitBuilders.js`, `ui.js`, `chipEditor.js`, `botManager.js`) in `docs/specs/SPEC_INDEX.md` §3.1 hinterlegt.
+- [x] **`HYGIENE-CHECKLIST`:** Kompakte 5-Zeilen-Doku-Checkliste (separater Mini-Schritt nach `npm test && npm run build`) oben unter `Pflicht-Protokoll` verankert.
+
+---
+
+## Handbuch-Bauplan (`MANUAL-HTML` — Trigger: **„erstelle Handbuch“**)
+> **Sobald der User in einem Chat *„erstelle Handbuch“* sagt, genau so vorgehen (kein 70-Seiten-Monolith in einem Prompt!):**
+1. **Single-Source-of-Truth-Generator (`scripts/buildManual.mjs` + npm-Script `"build:manual"`):**
+   - Liest **live** aus `src/config/*.js` (nie Zahlen von Hand abtippen!): alle **18 Einheiten/Chassis**, **20 Waffen**, **62 Chips**, **17 `DEFAULT_CHIP_CONFIGS`** (Standard-Boards), **Keybinds**, **Spielmodi**, **Grafikstufen** (`GRAPHICS_PRESETS`) und **Umwelt-/Wetter-Configs**.
+   - Baut daraus **1 eigenständige Offline-HTML-Datei**: `docs/manual/TACTICAL_WARFARE_HANDBUCH.html` — mit festem **Inhaltsverzeichnis** (Sidebar + Sprungmarken), **Volltextsuche**, **Filter** (Chip-Kategorie / Einheit), Dark-Mode im Spiel-Stil und **Druck-/PDF-CSS** (`Strg+P` → PDF für Tester).
+   - **Synergie mit `v1.9-p3`:** Nutzt dieselbe 62-Chip-Explain-Datenquelle wie `#tw-chip-explain-modal` (null Doppelarbeit!).
+2. **Prosa-Kapitel häppchenweise in `docs/manual/chapters/01..08.md` pflegen** *(kontingentschonend — erst Kapitel `01` als Tester-Quickstart, Rest pro Bedarf in 1–2 Kapiteln pro Lauf)*:
+   - `01_schnellstart_steuerung.md` — Schnellstart, `WASD`, `TAB`, Drohne, Testmodus *(sofort als Mini-Tester-Handbuch nutzbar!)*
+   - `02_spielmodi_missionen.md` — Bootcamp, Solo/Squad, Missionen, Survival, PvP/WEGO
+   - `03_einheiten_guide.md` — Rolle, Stärken, Konter *(Stats auto-generiert)*
+   - `04_waffen_deckung_umwelt.md` — Ballistik, Ricochet, Deckung, Tageszeit, Wetter *(Tabellen auto-generiert)*
+   - `05_chips_standard_builds.md` — 62 Chips, Fehler-Symbole (`!`/`!!`/`?`/`↓`/`X`), 17 Standard-Boards *(auto-generiert)*
+   - `06_taktik_formationen.md` — Formationen, Befehle, Team-Synergien, Anti-Autobattler-Tipps
+   - `07_werkstatt_editor_grafik.md` — Werkstatt, Progression, Editoren, Grafikstufen (`PERFORMANCE`→`ULTRA`)
+   - `08_tester_faq_troubleshooting.md` — Bekannte Grenzen, Bug-Report-Tipps, Performance-Tipps
+3. **Verifizierung:** `npm run build:manual` fehlerfrei + HTML-Link-/Anker-Check; danach Tester-Link/Datei bereitstellen (mit Hinweis auf `Strg+P` PDF-Export).
+

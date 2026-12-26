@@ -49,6 +49,16 @@
 | **Sapper, Wracks, Abschleppseil, Gadgets** | `03` (§6–7) + `01A` (§5–6) | `src/gameplay/sapperSystem.js`, `src/gameplay/wreckSystem.js`, `src/gameplay/items.js` | `sapperWreckGadgets.test.js` |
 | **Traceability / Konfliktprüfung (`DELTA v1.5`, `A1–K8`, `Kritik #1–#20`, `Bugs #1–#16`)** | `BACKLOG_TRACEABILITY.md` | — | Audit-Skript (`verify_zero_loss.py`) |
 
+### 3.1 `CODE-MAP` — FUNKTIONS-ANKER GROSSER DATEIEN *(keine brüchigen Zeilennummern!)*
+*Orientierung vor dem Lesen/Bearbeiten (`rg` nach diesen Funktionsnamen spart Such-Tokens):*
+| Datei (ca. LOC) | Zentrale Einstiegsfunktionen (`export` / Factory-intern) |
+|---|---|
+| `src/world/worldRenderer.js` (`~3.3k`) | `createWorldRenderer`, `rebuildChunk`, `loadArena`, `markTileDirty`, `rebuildDirtyChunks`, `spawnDecal`, `spawnSmoke`, `spawnExplosionFlash`, `setSceneEntities`, `clearBotVisuals`, `setHangarMode`, `setGraphicsOptions`, `update`, `dispose` |
+| `src/world/models/unitBuilders.js` (`~3.5k`) | `createChamferedBoxGeometry`, `createRoundedTrackHousingGeometry`, `createUnitMaterials`, `buildUnitModel`, `applyVeteranVisuals`, `updateTankTrackCleats`, `updateUnitAnimation`, `computeBotMuzzleOrigin`, `disposeUnitGroup` |
+| `src/ui/ui.js` (`~2.9k`) | `createUiManager`, `renderSpickzettelHtml`, `renderTopBar`, `renderLevel1`, `renderBattleHub`, `renderPreBattlePrep`, `renderOnlineLobby`, `renderLeagueView`, `renderLabPanel`, `setScreen`, `mountVisorMinimap`, `renderTabVisor`, `openBattlePause`, `openSkirmishPreviewModal` |
+| `src/ui/chipEditor.js` (`~3.2k`) | `createChipEditor`, `getChipParamDefs`, `getChipErrorSolution`, `getRowEntries`, `getRowStageState`, `getInsertableChipsForRow`, `getInsertableCategoriesForRow`, `clearPriorityRow`, `resetBotChipsToDefaults`, `computeGhostPath6s`, `createBattleplanChoreographer` |
+| `src/gameplay/botManager.js` (`~1.9k`) | `createBotManager`, `init`, `update`, `buildSensorContext`, `applyEvaluatedIntent`, `evaluateClusters`, `evaluateGroupSync`, `evaluateGroupWorker`, `notifyTileChanged`, `getEffectiveRadius`, `resolveCircleWallCollision`, `enforceUnitSpacing`, `stepAutonomousMove`, `getTeamHomeZone`, `rechargeBotAtHome` |
+
 ## 4. DATEI-INVENTAR (`docs/`)
 ### `docs/specs/` (14 autoritative Zero-Loss Modul-Specs)
 *(Historische Delta-Dateien `DIFF_SPEC` / `DIFF_SPEC_AI` wurden in `c8cf593` in `00–08` konsolidiert; alle darin enthaltenen Werte sind verlustfrei hier erhalten.)*
