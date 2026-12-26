@@ -166,6 +166,7 @@ Prüfe vor Code-Generierung/Kompilierung, ob alle Punkte (inkl. meiner ergänzte
 - [ ] Kostenlose `STANDARD`-Politur (`textureAtlas.js`): schärfere Blechstöße/Nieten/Schmutzverlauf, gebackene Sockel-/Kontaktschatten (1 Draw-Call), abgestimmtes Fill-Light
 - [ ] **Wetter-Sprites statt Boxen (1 Draw-Call)**: weiche Billboard-Schneeflocken (`BLIZZARD`/`WINTER` + `sin`-Taumeln), weiche Nebelschwaden (`DENSE_FOG`), Staub-Sprites (`SANDSTORM`), runde Funken (`ION_STORM`), feinere Regenstriche (`RAIN_LIGHT`/`RAIN_HEAVY`)
 - [ ] **`D1–D4` vorgezogen aus Phase 8**: `D3` (Bodenpfeile, Warnschilder, Sektor-Nummern, Gefahrenstreifen, hängende Wandkabel, Rohre, Wandlampen-Gehäuse), `D2` (Comic-Wandlampen an/aus/sanftes Flackern **`<=1 Hz`** + additive Fake-Lichtkegel & Boden-Glow auf `STANDARD`/`ENHANCED`/`HIGH`), `D1` (Ketten-/Ölspuren-Ringbuffer max `200` Decals), `D4`-Basis (sparsame Dampf-/Staubschwaden)
+- [ ] **Live-Preset-Wechsel (`setGraphicsOptions()`):** `weatherPool`-Rebuild, `renderer.toneMapping`, `unitBuilders.init({ preset })` & `propBuilders.init({ preset })` (`detailLevel`) live einhängen (`antialias` bleibt WebGL-Kontext-Flag / Reload-Ausnahme)
 
 ### v1.9-p3 — PRE-P5-Welle Paket 3: Granaten & Chip-Guide (`PENDING`)
 - [ ] `#27` Granaten-Erweiterung (Bot-Zuordnung vorher mit User abstimmen)
@@ -186,7 +187,7 @@ Prüfe vor Code-Generierung/Kompilierung, ob alle Punkte (inkl. meiner ergänzte
 
 ### v1.9-gfx2 — High-End GPU-Grafikpaket (`HIGH` & `ULTRA`, `PENDING` nach Phase 5)
 - [ ] **`HIGH`**: Echte Kamera-nahe ShadowMap (`1024–2048px`), PBR Normal/Roughness `256px`, Regen-Spritzringe + nasse Glanzflächen (`roughness` reduziert), Wetter-Pools `600–800`, stärkere `D4`-Partikel
-- [ ] **`ULTRA`**: `detailLevel: 2` (`bevelSegments: 2`, Zylinder `12–16` Segmente, Zusatzdetails), `PCFSoftShadowMap` (`2048–4096px`), `512px` PBR Normal/Roughness/AO, **gepoolte echte `SpotLight`s (`4–8` nächste Nacht-Wandlampen zur Kamera)**, `1200–2500` Schneeflocken (Tiefenstaffelung), Pfützen-Spiegelung (`RAIN_HEAVY`), dichte `D4`-Volumenschwaden, `ION_STORM`-Lichtbögen, `EffectComposer` + dezentes **Epilepsie-capped Bloom** (`<=0.10s`/`<=1 Hz`) + ACES Tone Mapping + leichtes SSAO
+- [ ] **`ULTRA`**: `detailLevel: 2` (`bevelSegments: 2`, Zylinder `12–16` Segmente, Zusatzdetails), `PCFSoftShadowMap` (`2048–4096px`), `512px` PBR Normal/Roughness/AO, **gepoolte echte `SpotLight`s (`4–8` nächste Nacht-Wandlampen zur Kamera)**, `1200–2500` Schneeflocken (Tiefenstaffelung), Pfützen-Spiegelung (`RAIN_HEAVY`), dichte `D4`-Volumenschwaden, `ION_STORM`-Lichtbögen, `EffectComposer` + dezentes **Epilepsie-capped Bloom** (`<=0.10s`/`<=1 Hz`) + ACES Tone Mapping + leichtes SSAO; **ohne Hardware-Sperre** (optionaler UI-Hinweis `starke GPU empfohlen`, live umschaltbar via `setGraphicsOptions()`)
 
 ### Phase 7 — Bot-Upgrades & 3-Säulen-Release-Feinschliff (`PENDING` nach P5)
 - [ ] `BOT_UPGRADE_CONFIG` (`J1/J3–J8`, **ohne `J2`**) — 10 Attribute aus `01A` §7.2 mit harten Caps (`Speed <= +15%`, `HP <= +25%`, `Armor <= -35%`, `PS <= +200`/Bot, Boss ausgeschlossen, `50%` Respec, Attribut-Caching)
