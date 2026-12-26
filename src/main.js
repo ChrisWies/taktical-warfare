@@ -27,7 +27,7 @@ import { commandPost } from './gameplay/commandPost.js';
 import { inputRouter } from './gameplay/inputRouter.js';
 import { itemsSystem } from './gameplay/items.js';
 import { modeManager } from './gameplay/modeManager.js';
-import { playerController } from './gameplay/playerController.js';
+import { computeMenuFlyoverCameraPose, playerController } from './gameplay/playerController.js';
 import { possessionController } from './gameplay/possession.js';
 import { replayRecorder } from './gameplay/replayRecorder.js';
 import { sapperSystem } from './gameplay/sapperSystem.js';
@@ -488,6 +488,7 @@ async function bootstrap() {
 
   const fixedStep = createFixedStepAccumulator({ fixedDt: FIXED_DT, maxSubSteps: MAX_SUB_STEPS });
   let hangarOrbit = false;
+  let menuFlyoverTime = 0;
   let matchTimeSec = 0;
   let soloPaused = false;
   let envEditOpen = false;
@@ -584,19 +585,13 @@ async function bootstrap() {
     botMap.clear();
     crashingDrones.length = 0;
     worldRenderer.setSceneEntities({ bots: [], drops: [], wrecks: [], domes: [] });
-    const meta = state.getSlice('meta');
-    const roster = Array.isArray(meta?.squadState?.roster) ? meta.squadState.roster : [];
-    const hangarSquad = roster.length > 0
-      ? roster.slice(0, 5).map((r) => ({ chassisId: r.chassisId || 'scout', team: 'TEAM_BLUE' }))
-      : undefined;
-    worldRenderer.setHangarMode(true, {
-      ...(hangarSquad ? { squad: hangarSquad } : {}),
-      ...(meta?.squadState?.emblem ? { emblem: meta.squadState.emblem } : {}),
-    });
+    hangarOrbit = false;
+    menuFlyoverTime = 0;
+    worldRenderer.setHangarMode?.(false);
     uiManager.setTabVisorOpen(false);
     uiManager.setScreen(1);
     syncCombatInputState();
-    uiManager.showRadioLine('Gefecht abgebrochen — zurück im Hangar.');
+    uiManager.showRadioLine('Gefecht abgebrochen — zurück im Hauptmenü.');
   }
 
   let testSpawnSeq = 1;
@@ -942,7 +937,6 @@ async function bootstrap() {
     },
     onSetHangarMode: (flag) => {
       hangarOrbit = Boolean(flag);
-      playerController.setTopDownActive(hangarOrbit);
     },
     onPauseSolo: (flag) => {
       soloPaused = Boolean(flag);
@@ -1358,7 +1352,9 @@ async function bootstrap() {
         if (envEditOpen) {
           environmentSystem.update(dt, { bots: [], itemsSystem, onTileChanged: handleTileChanged });
         }
-        playerController.update(0, { arena: currentArena, bots, domes, realDt: dt, onTileChanged: handleTileChanged });
+        if (inCombatLevel) {
+          playerController.update(0, { arena: currentArena, bots, domes, realDt: dt, onTileChanged: handleTileChanged });
+        }
       } else if (steps === 0) {
         playerController.update(0, { arena: currentArena, bots, domes, realDt: 0, onTileChanged: handleTileChanged });
       }
@@ -1372,7 +1368,18 @@ async function bootstrap() {
         localBotId: activeBot?.id ?? '',
         localTeam: 'TEAM_BLUE',
       });
-      worldRenderer.update(dt);
+      if (!inCombatLevel) {
+        menuFlyoverTime += dt;
+        const pose = computeMenuFlyoverCameraPose({
+          arenaW: currentArena?.width ?? 40,
+          arenaH: currentArena?.height ?? 40,
+          timeSec: menuFlyoverTime,
+        });
+        worldRenderer.setCameraTransform?.(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+      }
+      if (!uiManager.isUnitGalleryOpen?.()) {
+        worldRenderer.update(dt);
+      }
 
       const weaponInfo = activeBot ? weaponsSystem.resolveActiveWeaponDef(activeBot) : null;
       const weaponStats = weaponsSystem.getStats();

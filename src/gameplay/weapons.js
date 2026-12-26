@@ -1334,6 +1334,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       weaponDef,
       shooter,
       shooterId: shooter?.id ?? null,
+      team: shooter?.team ?? 'TEAM_BLUE',
       originX: origin.x,
       originY: origin.y,
       originZ: origin.z,

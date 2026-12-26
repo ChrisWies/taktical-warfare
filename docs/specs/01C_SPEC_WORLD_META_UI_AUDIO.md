@@ -170,3 +170,9 @@
 | `mine_trigger` | `mine_beep` |
 | `cargo_drone_inbound` | `cargo_drone_flyby` |
 | `go_code_horn` | `overdrive_siren` |
+
+### 6.5 `[IMPLEMENTED v1.9-p1b]` Audio-Lifecycle, Unlock-Sync & Einzel-Voice-Stop (`src/audio/audioEngine.js`)
+- **`stopVoice(voiceId)` & `stopKey(rawKey)`**: Gezieltes Beenden laufender Preview-/Effekt-Stimmen (z. B. Live-Galerie beim Bot-Wechsel/Feuern/Schließen); `virtualHandle.stop()` im Headless-Modus ruft jetzt sauber `removeVoiceHandle(key, virtualHandle)` auf.
+- **Menü-Musik-Startfix (`#10`)**: `hasLiveMusicHandle()` verhindert blinde Neu-Starts; `resumeIfSuspended()` triggert nach aufgelöstem `audioCtx.resume()` `applyGainGraph()` + `syncMusicLayers()`; `preloadSounds()` ruft bei `gestureUnlocked && musicContext !== 'silent'` `syncMusicLayers()`.
+- **Placeholder-Token-Race**: `startMusicLoopIfNeeded()` markiert ladende Tracks mit `isPlaceholder: true` und aktualisiert bei erneutem `syncMusicLayers()` `existing.token = musicSyncToken`, sodass laufende Decodes nicht mehr abgebrochen werden. Unverändert: **`129` offizielle Keys**.
+

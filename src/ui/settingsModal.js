@@ -409,7 +409,7 @@ export function createSettingsModal() {
         if (!first) return;
         const token = window.prompt?.(`Zur Bestätigung exakt eingeben: ${STORAGE_KEYS.RESET_CONFIRM_TOKEN}`);
         if (token === STORAGE_KEYS.RESET_CONFIRM_TOKEN) {
-          await ctxRef.saveManager?.resetProfile?.(token);
+          await ctxRef.saveManager?.resetProfile?.(true, token);
           const fresh = await ctxRef.saveManager?.loadProfile?.();
           if (fresh) ctxRef.state?.updateSlice?.('meta', fresh, 'profile_reset');
           playTick();

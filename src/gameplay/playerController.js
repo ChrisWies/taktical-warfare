@@ -93,6 +93,23 @@ export function computeTopDownCameraPose({ arenaW = 40, arenaH = 40, vpW = 1280,
   };
 }
 
+export function computeMenuFlyoverCameraPose({ arenaW = 40, arenaH = 40, timeSec = 0 } = {}) {
+  const cx = arenaW * 0.5;
+  const cz = arenaH * 0.5;
+  const maxDim = Math.max(arenaW, arenaH);
+  const angle = timeSec * 0.14;
+  const orbitR = Math.max(10, maxDim * 0.28);
+  const camY = Math.max(18, maxDim * 0.48);
+  const camX = cx + Math.sin(angle) * orbitR;
+  const camZ = cz + Math.cos(angle) * orbitR;
+  const dx = cx - camX;
+  const dz = cz - camZ;
+  const dy = 0.8 - camY;
+  const yaw = Math.atan2(-dx, -dz);
+  const pitch = Math.atan2(dy, Math.max(0.001, Math.hypot(dx, dz)));
+  return { x: camX, y: camY, z: camZ, yaw, pitch };
+}
+
 export function createPlayerController({
   bus = defaultEventBus,
   router = defaultInputRouter,
@@ -1196,7 +1213,9 @@ export function createPlayerController({
         const previewOrigin = topDownActive ? getMuzzleOrigin(false) : eyeOrigin;
         const arc = weapons?.computeMortarArc?.(previewOrigin, aimDir, activeWpn, { rangeMeters });
         if (arc) {
-          worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.scatterRadius ?? arc.splashRadius, '#ff9100');
+          const previewColor = worldRenderer?.getTeamColor?.(bot.team)
+            ?? (bot.team === 'TEAM_RED' ? '#ff1744' : bot.team === 'TEAM_GOLD' ? '#ffd600' : '#2979ff');
+          worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.scatterRadius ?? arc.splashRadius, previewColor);
         }
       } else if (mortarCharging) {
         mortarCharging = false;

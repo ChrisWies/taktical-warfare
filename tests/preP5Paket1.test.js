@@ -239,7 +239,15 @@ test('P1.4: Live-Galerie team colors, drone framing/cone, hoverHeight=0, muzzle 
   assert.equal(GALLERY_UNITS.length, 18);
   for (const uid of GALLERY_UNITS) {
     const meta = getUnitMeta(uid);
-    assert.ok(AUDIO_REGISTRY[meta.soundKey], `Invalid soundKey for ${uid}`);
+    if (uid === 'CARGO_DRONE') {
+      assert.equal(meta.hasWeapon, false);
+      assert.equal(meta.soundKey, null);
+    } else {
+      assert.equal(meta.hasWeapon, true);
+      const entry = AUDIO_REGISTRY[meta.soundKey];
+      assert.ok(entry, `Invalid soundKey for ${uid}: ${meta.soundKey}`);
+      assert.ok(!entry.loop, `Looping soundKey not allowed for gallery unit ${uid}: ${meta.soundKey}`);
+    }
     assert.ok(typeof meta.sightRange === 'number');
     assert.ok(typeof meta.armorLabel === 'string' && meta.armorLabel.length > 0);
     assert.ok(Array.isArray(meta.weapons) && meta.weapons.length >= 1);
@@ -253,7 +261,7 @@ test('P1.4: Live-Galerie team colors, drone framing/cone, hoverHeight=0, muzzle 
     const mz = getUnitMuzzleTransform(model, 0);
     assert.ok(Math.abs(mz.direction.length() - 1) < 0.01);
     if (uid === 'mortar') {
-      assert.ok(mz.direction.y > 0.5, 'mortar muzzle direction should point upward (+Y)');
+      assert.ok(mz.direction.y > 0.5 && mz.direction.z < -0.3, `mortar muzzle direction should point forward-up (+Y/-Z), got ${JSON.stringify(mz.direction)}`);
     } else {
       assert.ok(mz.direction.z < -0.5, `${uid} muzzle direction should point forward (-Z), got ${mz.direction.z}`);
     }

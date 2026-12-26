@@ -407,12 +407,20 @@ test('A5: juggernaut DEFAULT_CHIP_CONFIGS has no dead-shadowing and A_OVERLOAD e
   bm.dispose();
 });
 
-test('B6: unitGalleryModal uses CARGO_DRONE_CONFIG.hp, 18 valid AUDIO_REGISTRY keys, and zero obsolete IDs/keys', () => {
+test('B6: unitGalleryModal uses CARGO_DRONE_CONFIG.hp, 17 non-looping AUDIO_REGISTRY keys + silent CARGO_DRONE, and zero obsolete IDs/keys', () => {
   assert.equal(GALLERY_UNITS.length, 18);
   assert.equal(AUDIO_KEYS.length, 129);
   for (const uid of GALLERY_UNITS) {
     const meta = getUnitMeta(uid);
-    assert.ok(AUDIO_REGISTRY[meta.soundKey], `Invalid soundKey "${meta.soundKey}" for unit "${uid}"`);
+    if (uid === 'CARGO_DRONE') {
+      assert.equal(meta.hasWeapon, false);
+      assert.equal(meta.soundKey, null);
+    } else {
+      assert.equal(meta.hasWeapon, true);
+      const entry = AUDIO_REGISTRY[meta.soundKey];
+      assert.ok(entry, `Invalid soundKey "${meta.soundKey}" for unit "${uid}"`);
+      assert.ok(!entry.loop, `Looping soundKey "${meta.soundKey}" not allowed for unit "${uid}"`);
+    }
   }
   assert.equal(getUnitMeta('CARGO_DRONE').hp, CARGO_DRONE_CONFIG.hp);
   assert.equal(getUnitMeta('CARGO_DRONE').hp, 60);

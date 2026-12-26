@@ -107,3 +107,18 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
 - **Chip-Editor & Live-Galerie**: Siehe `08` §7 (Zeilen-Hover-Tooltips, `SENSOR → BEDINGUNG → AKTION/FUNK`-Filter, `analyzeChipStack` 0 Fehler auf 17 Default-Chassis, `getChipErrorSolution`, LIFO `[X]`, `[? CHIP EXPLAIN]`, Galerie `{ team }`, `hideSearchlightCone`, `hoverHeight: 0`, `Box3`-Auto-Framing, echte `muzzleAnchors[]` inkl. Doppelrohr-Wechsel, erweiterte Info-Karte).
 - **Tests**: `tests/preP5Paket1.test.js` (`tests/phase4RegressionFixes.test.js` Seed-Regex auf `Karten-Seed (Layout-Nr.):` aktualisiert).
 
+## 8. `v1.9-p1b` PRE-P5-WELLE PAKET 1B ADDENDUM (`[IMPLEMENTED v1.9-p1b]`)
+- **Profil-Reset (`src/ui/settingsModal.js`, `#1`)**: `SPIELSTAND ZURUECKSETZEN` ruft nun `saveManager.resetProfile?.(true, token)` auf (Doppelbestätigung erfüllt).
+- **Startscreen & Footer (`src/ui/ui.js`, `src/ui/theme.css`, `#2`, `#11`, `#25`)**: Quests-Titel lautet **`QUESTS // TACTICAL_CONTRACTS`** ohne Zähler-Suffix (`claimedCount` entfernt); Start-Badge lautet **`LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT`**; `.tw-start-screen`/`.tw-start-layout` nutzen `min-height: 0; overflow: hidden;` und `.tw-start-footer` `flex-shrink: 0;`, damit `Reload sounds` im Viewport bleibt.
+- **Formations-HUD (`src/ui/combatHud.js`, `#4`)**: `#tw-formation-hud` wird als erstes Kind im Fluss oben in `.tw-hud-bl` (`position: relative; width: 100%; margin-bottom: 2px;`) über der Bot-Info verankert (`position: fixed; left: 12px; bottom: 240px;` als Fallback ohne `.tw-hud-bl`).
+- **Chip-Editor (`src/ui/chipEditor.js`, `src/ui/tooltipManager.js`, `#12`, `#13`, `#14`)**:
+  - `[STANDARD]`-Button (`#tw-chip-reset-defaults`) ruft `resetBotChipsToDefaults(bot)` auf (Chassis-Defaults ohne `sensors`).
+  - `tooltipManager.extractTooltipData()` ignoriert `[data-tip-ignore]`; `#tw-chip-explain-btn` und `[data-prio-info]` tragen `data-tip-ignore="true"` (`[data-prio-info]` ohne natives `title`, nutzt `aria-label` + `tooltipManager.hide()`).
+  - `mountHologramPreview()` nutzt `Box3`-Auto-Framing (`computeUnitBoundingFraming`, `dist * 0.90`, `pitch = 0.24`), 4-Licht-Rig, `pixelRatio <= 1.5`, `hideSearchlightCone: true` und Echtzeit-`updateUnitAnimation()`.
+- **Live-Galerie (`src/ui/unitGalleryModal.js`, `src/main.js`, `#17`, `#18`, `#22`)**:
+  - 2-Spalten-Layout (`#tw-gallery-body`: `270px minmax(0,1fr)`): links **`2×9`-Scroll-Strip** (`#tw-gallery-strip`), rechts große freie 3D-Bühne, **`.tw-gallery-meta-card` + Teamfarben + Feuer-Button darunter** (`#tw-gallery-footer`) — *früheres `9x2`-Grid oben + überlagertes Meta-Overlay in §2.2 = `[SUPERSEDED by v1.9-p1b]`*.
+  - `pixelRatio <= 1.5`, `ResizeObserver`, zügige Animation/Steuerung (`walkPhase: animTime * 8.0`, Drag `0.015/0.012`, Zoom `*1.12/0.89`), `syncMuzzleFlashTransform()` nur bei `actionTimer > 0`; `main.js` pausiert `worldRenderer.update(dt)` solange `uiManager.isUnitGalleryOpen?.()` wahr ist.
+  - Alle `17` bewaffneten Einheiten spielen einmalig ihren nicht-loopenden Waffen-Sound (`getWeapon(defaultWeapons[0])?.audioKey`, `loop: false`); unbewaffnete `CARGO_DRONE` hat `hasWeapon: false, soundKey: null` (Button deaktiviert `KEINE WAFFE (VERSORGUNG)`); `stopPreviewSound()` stoppt aktive Stimmen bei Wechsel/Feuern/Close.
+- **Tests**: `tests/preP5Paket1b.test.js` (28. Test-Suite, `139/139 PASS`).
+
+

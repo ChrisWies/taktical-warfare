@@ -20,7 +20,9 @@ import {
 import { findPath2DBFS } from '../gameplay/aiWorker.js';
 import { careerManager } from '../gameplay/careerManager.js';
 import { TILE } from '../world/arenaRegistry.js';
-import { buildUnitModel, disposeUnitGroup } from '../world/models/unitBuilders.js';
+import { buildUnitModel, disposeUnitGroup, updateUnitAnimation } from '../world/models/unitBuilders.js';
+import { tooltipManager } from './tooltipManager.js';
+import { computeUnitBoundingFraming } from './unitGalleryModal.js';
 
 // =============================================================================
 // 1. 62 UNIQUE VECTOR CHIP ICONS (synced with public/icons/chips-sprite.svg)
@@ -1086,6 +1088,27 @@ export function moveChipToPriorityRow(bot, fromSlotIdx, fromCondIdx, targetKey) 
 // 4B. 3-COLUMN CHIP EDITOR
 // =============================================================================
 
+export function resetBotChipsToDefaults(bot) {
+  if (!bot) return [];
+  const defaults = getDefaultChipStack(bot.chassisId);
+  bot.chipStack = Array.isArray(defaults)
+    ? defaults.map((slot) => ({
+        ...slot,
+        conditions: Array.isArray(slot.conditions) ? [...slot.conditions] : [],
+        params: slot.params ? { ...slot.params } : {},
+        ...(slot.condParams
+          ? {
+              condParams: Object.fromEntries(
+                Object.entries(slot.condParams).map(([k, v]) => [k, { ...v }]),
+              ),
+            }
+          : {}),
+      }))
+    : [];
+  normalizeBotChipStack(bot);
+  return bot.chipStack;
+}
+
 export function createChipEditor() {
   let containerEl = null;
   let botRef = null;
@@ -1233,33 +1256,74 @@ export function createChipEditor() {
     }
 
     try {
+      const w = Math.max(120, canvas.clientWidth || canvas.width || 260);
+      const h = Math.max(90, canvas.clientHeight || canvas.height || 145);
+      const aspect = w / Math.max(1, h);
       holoRenderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-      holoRenderer.setSize(canvas.width, canvas.height, false);
+      holoRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      holoRenderer.setSize(w, h, false);
       holoScene = new THREE.Scene();
-      holoCamera = new THREE.PerspectiveCamera(42, canvas.width / Math.max(1, canvas.height), 0.1, 30);
-      holoCamera.position.set(0, 1.45, 3.6);
-      holoCamera.lookAt(0, 0.85, 0);
+      holoCamera = new THREE.PerspectiveCamera(40, aspect, 0.1, 60);
 
-      holoScene.add(new THREE.HemisphereLight(0x88e8ff, 0x162230, 1.2));
-      const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
-      keyLight.position.set(3, 5, 4);
+      holoScene.add(new THREE.AmbientLight(0xdbeafe, 1.0));
+      holoScene.add(new THREE.HemisphereLight(0x88e8ff, 0x162230, 1.1));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+      keyLight.position.set(3, 6, 4);
       holoScene.add(keyLight);
+      const rimLight = new THREE.DirectionalLight(0x66b8ff, 0.65);
+      rimLight.position.set(-4, 2, -4);
+      holoScene.add(rimLight);
 
       holoModel = buildUnitModel(chassisId, {
         team: 'TEAM_BLUE',
         palette: COLORBLIND_PALETTES.STANDARD,
         presetId: 'standard',
         veteranRank: botRef.veteranStars ?? 0,
+        hideSearchlightCone: true,
       });
+      updateUnitAnimation(holoModel, {
+        chassisId,
+        isMoving: false,
+        hoverHeight: 0,
+        lowFlight: false,
+        timeSec: 0,
+        aegisShieldActive: chassisId === 'aegis',
+      }, 0);
+      const framing = computeUnitBoundingFraming(holoModel, 40, aspect);
+      holoModel.position.sub(framing.center);
+      const dist = framing.dist * 0.90;
+      const pitch = 0.24;
+      holoCamera.position.set(0, Math.sin(pitch) * dist, Math.cos(pitch) * dist);
+      holoCamera.lookAt(0, 0, 0);
       holoScene.add(holoModel);
 
-      const spin = () => {
+      let holoAnimTime = 0;
+      let lastTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const baseSpeed = Math.max(1.5, CHASSIS_STATS[chassisId]?.speed ?? 1.5);
+      const spin = (now) => {
         if (!holoRenderer || !holoScene || !holoCamera || !holoModel) return;
-        holoModel.rotation.y += 0.014;
+        const ts = typeof now === 'number' ? now : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+        lastTs = ts;
+        holoAnimTime += dt;
+        updateUnitAnimation(holoModel, {
+          chassisId,
+          isMoving: true,
+          actualSpeed: baseSpeed,
+          moveSpeed: baseSpeed,
+          walkPhase: holoAnimTime * 7.5,
+          timeSec: holoAnimTime,
+          yaw: 0,
+          turretYaw: Math.sin(holoAnimTime * 0.8) * 0.5,
+          hoverHeight: 0,
+          lowFlight: false,
+          aegisShieldActive: chassisId === 'aegis',
+        }, dt);
+        holoModel.rotation.y += dt * 0.75;
         holoRenderer.render(holoScene, holoCamera);
         holoRaf = requestAnimationFrame(spin);
       };
-      spin();
+      holoRaf = requestAnimationFrame(spin);
     } catch {
       disposeHologram();
       draw2DHologramFallback(canvas, chassisId);
@@ -1496,7 +1560,7 @@ export function createChipEditor() {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="tw-btn tw-btn-gold" id="tw-chip-explain-btn" title="Chip-Anleitung öffnen">[? CHIP EXPLAIN]</button>
+          <button type="button" class="tw-btn tw-btn-gold" id="tw-chip-explain-btn" data-tip-ignore="true" title="Chip-Anleitung öffnen">[? CHIP EXPLAIN]</button>
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:10px;color:var(--muted);">COMMAND-BUDGET</span>
             ${renderSegmentedBudgetBar(used, max)}
@@ -1569,12 +1633,15 @@ export function createChipEditor() {
         <div class="tw-panel tw-chip-col">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
             <strong>PRIORITÄTEN-STAPEL (PRIO 5 → 1)</strong>
-            <label style="font-size:10px;display:flex;align-items:center;gap:5px;">
-              0-Pkt-Umwelt-Reflex:
-              <select class="tw-select" id="tw-chip-env-reflex" style="padding:3px 6px;font-size:10px;" ${combatLocked ? 'disabled' : ''}>
-                ${Object.keys(ENV_REFLEX_MODES).map((m) => `<option value="${m}" ${botRef.envReflex === m ? 'selected' : ''}>${m}</option>`).join('')}
-              </select>
-            </label>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="tw-btn" id="tw-chip-reset-defaults" data-tip-ignore="true" title="Alle Slots auf Standard-IQ-Chips dieses Chassis zurücksetzen" style="padding:3px 8px;font-size:10px;" ${combatLocked ? 'disabled' : ''}>[STANDARD]</button>
+              <label style="font-size:10px;display:flex;align-items:center;gap:5px;">
+                0-Pkt-Umwelt-Reflex:
+                <select class="tw-select" id="tw-chip-env-reflex" style="padding:3px 6px;font-size:10px;" ${combatLocked ? 'disabled' : ''}>
+                  ${Object.keys(ENV_REFLEX_MODES).map((m) => `<option value="${m}" ${botRef.envReflex === m ? 'selected' : ''}>${m}</option>`).join('')}
+                </select>
+              </label>
+            </div>
           </div>
           <div style="font-size:10px;color:var(--muted);">
             Reihenfolge je Zeile: <strong>SENSOR → BEDINGUNG → AKTION / FUNK</strong>. <strong>[X]</strong> entfernt jeweils den letzten Chip (LIFO).
@@ -1604,7 +1671,7 @@ export function createChipEditor() {
                       <button type="button" class="tw-btn" data-swap-prio="${row.prio}:${row.prio + 1}" title="Mit PRIO ${row.prio + 1} tauschen" style="padding:2px 6px;" ${row.prio >= 5 || combatLocked ? 'disabled' : ''}>↑</button>
                       <button type="button" class="tw-btn" data-swap-prio="${row.prio}:${row.prio - 1}" title="Mit PRIO ${row.prio - 1} tauschen" style="padding:2px 6px;" ${row.prio <= 1 || combatLocked ? 'disabled' : ''}>↓</button>
                       <button type="button" class="tw-btn tw-btn-danger" data-pop-row="${row.targetKey}" title="Letzten Chip aus ${row.label} entfernen (LIFO)" style="padding:2px 7px;font-size:10px;" ${entries.length === 0 || combatLocked ? 'disabled' : ''}>X</button>
-                      <button type="button" class="tw-btn${infoRowKey === row.targetKey ? ' tw-btn-primary' : ''}" data-prio-info="${row.targetKey}" title="Chip-Erklärung &amp; Gesamtverhalten anzeigen" style="padding:2px 6px;font-size:10px;">?</button>
+                      <button type="button" class="tw-btn${infoRowKey === row.targetKey ? ' tw-btn-primary' : ''}" data-prio-info="${row.targetKey}" data-tip-ignore="true" aria-label="Chip-Erklärung &amp; Gesamtverhalten anzeigen" style="padding:2px 6px;font-size:10px;">?</button>
                     </div>
                   </div>
                   <div class="tw-prio-row-body">
@@ -1893,9 +1960,23 @@ export function createChipEditor() {
         render();
         return;
       }
+      if (e.target.closest?.('#tw-chip-reset-defaults') && !combatLocked && botRef) {
+        tooltipManager.hide();
+        resetBotChipsToDefaults(botRef);
+        selectedSlotIdx = -1;
+        selectedCondIdx = null;
+        previewLibChipId = null;
+        infoRowKey = null;
+        validationDetailOpen = false;
+        saveFlashMsg = 'Standard-IQ-Chips wiederhergestellt';
+        onChange?.(botRef);
+        render();
+        return;
+      }
       const infoBtn = e.target.closest?.('[data-prio-info]');
       if (infoBtn) {
         e.stopPropagation();
+        tooltipManager.hide();
         const rk = infoBtn.getAttribute('data-prio-info');
         infoRowKey = infoRowKey === rk ? null : rk;
         render();

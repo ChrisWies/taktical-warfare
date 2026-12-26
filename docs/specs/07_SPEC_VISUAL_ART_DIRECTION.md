@@ -136,3 +136,11 @@
 - **`updateUnitAnimation()` `hoverHeight`-Vorrang**: Explizite numerische `unitState.hoverHeight` (inkl. `0` für die Live-Galerie) hat Vorrang vor `unitState.lowFlight && chassisId === 'CARGO_DRONE'`; bei `hoverY === 0` wird das Bobbing auf `±0.06m` halbiert.
 - **Live-Galerie (`unitGalleryModal.js`)**: `computeUnitBoundingFraming()` (sichtbare Struktur-Meshes ohne Kegel/Hulls/Ringe/Fallschirm), `getUnitMuzzleTransform()` über reale `userData.muzzleAnchors[]` (`mortar` `+Y`, sonst `-Z`, Doppelrohr-Wechsel), kein Gesamt-Bot-Z-Rücksprung beim Feuern.
 
+## 9. `v1.9-p1b` 3D-MODELL- & ANIMATIONS-FIXES (`[IMPLEMENTED v1.9-p1b]`)
+- **Mündungsfeuer-Anker (`#16`)**: `muzzle_SMG` auf `z = -0.575`; gemessene Welt-Offsets in `MUZZLE_LOCAL_OFFSETS`: `scout [0.28, 0.765, -0.754]`, `mortar [0.18, 1.842, -0.495]`, `engi [0.34, 0.50, -0.53]`; `muzzleGeo.translate(0, 0, 0.30)` im `worldRenderer.js`-Pool.
+- **`mortar` (`#20`, bleibt 2-beinig!)**: `barrelPivot` nach vorn geneigt (`pos: (0.18, 0.58, 0.08)`, `rotation.x = -0.62`, Rückstoß `baseRotX + anim.recoil * 0.9`); Mündungsvektor zeigt nach vorn-oben (`y > 0.5 && z < -0.3`, Bodenfreiheit `min.y: -0.0011 >= -0.02`).
+- **`engi` (`#21`)**: Massives Unterdeck (`0.46×0.20×0.72`), 2 Querachsen (`z = ±0.24`), Hüftkragen (`bodyPivot.position.y = 0.32`, Torso `pos: [0, 0.26, 0]`), `12` animierte Ketten-Glieder pro Seite + `trackConfig` (`xLeft/Right: ±0.30, zHalf: 0.38, r: 0.155, yCenter: 0.16, trackHalfW: 0.30`), Stollen-Balken auf allen Rädern (`leftWheelPivots`/`rightWheelPivots`, `min.y: -0.0110 >= -0.02`).
+- **`mole_sapper` (`#21`)**: `12` animierte Ketten-Glieder pro Seite + `trackConfig` (`xLeft/Right: ±0.44, zHalf: 0.42, r: 0.13, yCenter: 0.12, zCenter: 0.05, trackHalfW: 0.44`).
+- **`mule` & `awacs_rover` (`#21`)**: Differential-Räder (`leftWheelPivots`/`rightWheelPivots`) + Stollen-Balken; `light_apc` & `siege_tank` Stollen-Balken; `updateTankTrackCleats()` akzeptiert `{ xPos, zHalf, r, yCenter, zCenter }` sowie Legacy-`xPos` (`siege_tank` `-0.88/0.88`).
+
+

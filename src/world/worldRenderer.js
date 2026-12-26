@@ -449,6 +449,7 @@ export function createWorldRenderer({
     // Unlit 3D Muzzle Flash Pool (MeshBasicMaterial, 0.05s duration, all presets)
     const muzzleGeo = new THREE.OctahedronGeometry(0.16, 0);
     muzzleGeo.scale(0.85, 0.85, 2.1);
+    muzzleGeo.translate(0, 0, 0.30);
     const muzzleMat = makeGlowMat({ transparent: true, opacity: 0.95, depthWrite: false });
     poolGeos.push(muzzleGeo);
     glowPool.muzzleFlashes = new THREE.InstancedMesh(muzzleGeo, muzzleMat, MAX_MUZZLE_INSTANCES);
@@ -1921,7 +1922,7 @@ export function createWorldRenderer({
       _scale.set(0.24, 0.24, 0.62);
       _m4.compose(_pos, _quat, _scale);
       glowPool.beacons.setMatrixAt(bIdx, _m4);
-      _color.set(mp.color ?? '#FF9100');
+      _color.set(getTeamColor(mp.team ?? mp.shooter?.team ?? 'NEUTRAL_HOSTILE'));
       glowPool.beacons.setColorAt(bIdx, _color);
       bIdx += 1;
       // Compact trailing smoke puff along mortar shell path
@@ -2286,7 +2287,7 @@ export function createWorldRenderer({
         _scale.set(r, 1, r);
         _m4.compose(_pos, _quat, _scale);
         glowPool.eventMarkers.setMatrixAt(emIdx, _m4);
-        _color.set(inWarn ? '#FF1744' : (mp.color ?? '#FF9100'));
+        _color.set(getTeamColor(mp.team ?? mp.shooter?.team ?? 'NEUTRAL_HOSTILE'));
         glowPool.eventMarkers.setColorAt(emIdx, _color);
         emIdx += 1;
       }
@@ -3218,6 +3219,7 @@ export function createWorldRenderer({
     setCameraFov,
     handleResize,
     getArena: () => arena,
+    getTeamColor,
     getCamera: () => camera,
     getScene: () => scene,
     getRenderStats: () => ({ ...renderStats }),

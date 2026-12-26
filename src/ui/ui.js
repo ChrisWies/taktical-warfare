@@ -520,7 +520,6 @@ export function createUiManager() {
     const ac = meta.activeContracts ?? {};
     const allContracts = [...(ac.daily ?? []), ...(ac.weekly ?? [])];
     const openContracts = allContracts.filter((c) => !c.claimed);
-    const claimedCount = allContracts.length - openContracts.length;
     const today = new Date().toISOString().slice(0, 10);
     const canReroll = ac.lastRerollDate !== today;
 
@@ -612,12 +611,12 @@ export function createUiManager() {
 
         <div class="tw-start-right-col">
           <div class="tw-hangar-stage-tag" style="pointer-events:auto;">
-            <span class="tw-badge is-info">LIVE-3D-HANGAR // EINSATZBEREIT</span>
+            <span class="tw-badge is-info">LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT</span>
             ${hangarPhotoMode ? '<span class="tw-badge is-mark">KAMERA / SHOWCASE AKTIV</span> <button type="button" class="tw-btn tw-btn-gold" id="tw-hangar-snap">📷 FOTO (PNG)</button>' : ''}
           </div>
           <aside class="tw-panel tw-start-contracts-panel" aria-label="Quests und Aufträge">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-shrink:0;">
-              <strong style="font-size:12px;color:#00d8ff;">QUESTS // TACTICAL_CONTRACTS (${openContracts.length} OFFEN${claimedCount > 0 ? ` · ${claimedCount}✓` : ''})</strong>
+              <strong style="font-size:12px;color:#00d8ff;">QUESTS // TACTICAL_CONTRACTS</strong>
               <span class="tw-badge is-info">${canReroll ? '1x REROLL FREI' : 'REROLL GENUTZT'}</span>
             </div>
             <div class="tw-contracts-scroll">
@@ -2829,6 +2828,10 @@ export function createUiManager() {
         }
         ctxRef.audioEngine?.play?.('dispatch_card_stamp');
       });
+    },
+
+    isUnitGalleryOpen() {
+      return Boolean(unitGalleryModal?.isOpen?.());
     },
 
     exportState() {

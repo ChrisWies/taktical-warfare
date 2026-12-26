@@ -128,3 +128,9 @@
 - **Live-Galerie (`src/ui/unitGalleryModal.js`)**: Teamfarben-Fix (`{ team }` + `NEUTRAL_HOSTILE` `#ff9100`), `{ hideSearchlightCone: true }`, `hoverHeight: 0`, `computeUnitBoundingFraming()` (ohne Lichtkegel), Kamera-Auto-Reset (`DEFAULT_ORBIT_YAW/PITCH`) beim Bot-Wechsel, Live-Animation (`isMoving: true`, `actualSpeed`, Turm-Schwenk), `getUnitMuzzleTransform()` über echte `userData.muzzleAnchors[]` (`-Z`, Mörser `+Y`, Doppelrohr-Wechsel bei `siege_tank` & `interceptor_drone`), erweiterte Info-Karte (`.tw-gallery-meta-card`) mit HP, Tempo, Sichtweite/Radar, Panzerung, allen Standardwaffen, `shortDesc` & `proTip`.
 - **Tests**: `tests/preP5Paket1.test.js` (27. Test-Suite, `130/130 PASS`).
 
+## 8. `v1.9-p1b` LAYOUT-, FOOTER- & TOOLTIP-ADDENDUM (`[IMPLEMENTED v1.9-p1b]`)
+- **Startscreen Viewport-Sicherung (`src/ui/theme.css`, `#11`)**: `.tw-start-screen` (`min-height: 0; overflow: hidden; gap: 8px; padding: 10px 18px 12px;`), `.tw-start-layout` (`flex: 1 1 auto; min-height: 0; overflow: hidden;`), `.tw-start-hero` (`max-height: 100%; min-height: 0;`), `.tw-start-right-col` (`min-height: 0; max-height: 100%;`), `.tw-start-contracts-panel` (`max-height: 100%;`), `.tw-start-footer` (`flex-shrink: 0;`).
+- **Live-Galerie 2-Spalten-Layout (`src/ui/unitGalleryModal.js`, `#17`, `#18`)**: `#tw-gallery-body` (`grid-template-columns: 270px minmax(0,1fr)`), `#tw-gallery-strip` (`repeat(2, minmax(0,1fr))`, scrollbar), freie 3D-Bühne rechts, `#tw-gallery-footer` darunter mit `.tw-gallery-meta-card` (`position: static; max-width: none;`) + Teamfarben + Feuer-Button *(`9x2` oben + überlagertes Overlay `[SUPERSEDED by v1.9-p1b]`)*.
+- **Chip-Editor & Tooltips (`#12`, `#13`, `#14`)**: `[STANDARD]`-Button (`#tw-chip-reset-defaults`), `[data-tip-ignore]` unterdrückt Hover-Tooltips auf `#tw-chip-explain-btn` und `[data-prio-info]`.
+
+

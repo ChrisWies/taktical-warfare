@@ -536,7 +536,7 @@ function buildWeaponMesh(type, rootGroup, mats, showContours) {
     addPart(weaponGroup, createChamferedBoxGeometry(0.05, 0.10, 0.06, 0.008), mats.frameMat, rootGroup, {
       pos: [0, -0.07, -0.04], rot: [0.22, 0, 0], contour: false,
     });
-    addMuzzleAnchor(weaponGroup, rootGroup, 0, 0.015, -0.56, 'muzzle_SMG');
+    addMuzzleAnchor(weaponGroup, rootGroup, 0, 0.015, -0.575, 'muzzle_SMG');
   } else if (type === 'BURST_RIFLE' || type === 'HEAVY_RIFLE') {
     const scale = type === 'HEAVY_RIFLE' ? 1.15 : 1.0;
     weaponGroup.scale.setScalar(scale);
@@ -1156,7 +1156,12 @@ function buildMuleUnit(mats, showContours) {
       addPart(wPivot, new THREE.CylinderGeometry(0.09, 0.09, 0.16, 8), mats.armorHighlightMat, root, {
         rot: [0, 0, Math.PI / 2], contour: false,
       });
+      addPart(wPivot, new THREE.BoxGeometry(0.17, 0.045, 0.28), mats.accentMat, root, {
+        contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
+      if (side < 0) pivots.leftWheelPivots.push(wPivot);
+      else pivots.rightWheelPivots.push(wPivot);
     }
   }
 
@@ -1198,9 +1203,9 @@ function buildMortarUnit(mats, showContours) {
     width: 0.26, height: 0.19, depth: 0.26, visorW: 0.19, visorH: 0.05, antenna: false, earPods: true,
   });
 
-  // Heavy hydraulic dorsal mortar barrel + cradle + recoil sleeve (`barrelPivot` elevates on fire)
-  pivots.barrelPivot.position.set(0.12, 0.56, 0.12);
-  pivots.barrelPivot.rotation.x = 0.62;
+  // Heavy hydraulic dorsal mortar barrel + cradle + recoil sleeve (`barrelPivot` tilts forward along -Z)
+  pivots.barrelPivot.position.set(0.18, 0.58, 0.08);
+  pivots.barrelPivot.rotation.x = -0.62;
   pivots.bodyPivot.add(pivots.barrelPivot);
   addJointCylinder(pivots.barrelPivot, 0.09, 0.30, [0, 0.02, 0], root);
   addPart(pivots.barrelPivot, createChamferedBoxGeometry(0.26, 0.22, 0.28, 0.02), mats.frameMat, root, {
@@ -1461,10 +1466,26 @@ function buildEngiUnit(mats, showContours) {
   const { pivots, meta } = root.userData;
   meta.veteranMountPos = [0, 1.50, 0];
 
-  // Tracked base treads + 6 outlined wheels
+  // Solid central undercarriage deck + cross-axles + waist turret ring connecting track pods & torso
+  addPart(root, createChamferedBoxGeometry(0.46, 0.20, 0.72, 0.025), mats.frameMat, root, {
+    pos: [0, 0.19, 0], outline: true, showContours,
+  });
+  for (const zAxle of [-0.24, 0.24]) {
+    addPart(root, new THREE.CylinderGeometry(0.055, 0.055, 0.62, 8), mats.weaponMat, root, {
+      pos: [0, 0.16, zAxle], rot: [0, 0, Math.PI / 2], contour: false,
+    });
+  }
+  addPart(root, new THREE.CylinderGeometry(0.19, 0.21, 0.14, 10), mats.armorHighlightMat, root, {
+    pos: [0, 0.32, 0], outline: true, showContours,
+  });
+
+  // Tracked base treads + 6 outlined wheels with lug bars + 12 animated track cleats per side
   const wheelGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.24, 8);
   wheelGeo.rotateZ(Math.PI / 2);
   root.userData.ownedGeometries.push(wheelGeo);
+  const cleatGeo = createChamferedBoxGeometry(0.24, 0.032, 0.075, 0.006);
+  root.userData.ownedGeometries.push(cleatGeo);
+  const ENGI_CLEAT_COUNT = 12;
   for (const side of [-1, 1]) {
     addPart(root, createChamferedBoxGeometry(0.22, 0.28, 0.86, 0.03), mats.frameMat, root, {
       pos: [side * 0.30, 0.16, 0], outline: true, showContours,
@@ -1479,15 +1500,28 @@ function buildEngiUnit(mats, showContours) {
       wPivot.add(wm);
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
+      addPart(wPivot, new THREE.BoxGeometry(0.26, 0.032, 0.17), mats.accentMat, root, {
+        contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
+      if (side < 0) pivots.leftWheelPivots.push(wPivot);
+      else pivots.rightWheelPivots.push(wPivot);
+    }
+    const trackArr = side < 0 ? pivots.trackLinksLeft : pivots.trackLinksRight;
+    for (let t = 0; t < ENGI_CLEAT_COUNT; t += 1) {
+      const cleat = new THREE.Mesh(cleatGeo, mats.weaponMat);
+      cleat.position.set(side * 0.30, 0.315, 0);
+      root.add(cleat);
+      trackArr.push(cleat);
     }
   }
+  pivots.trackConfig = { xLeft: -0.30, xRight: 0.30, zHalf: 0.38, r: 0.155, yCenter: 0.16, zCenter: 0, trackHalfW: 0.30 };
 
-  // V-shaped upright technician torso + utility chest pouches
-  pivots.bodyPivot.position.set(0, 0.34, 0);
+  // V-shaped upright technician torso mounted directly on waist collar + utility chest pouches
+  pivots.bodyPivot.position.set(0, 0.32, 0);
   root.add(pivots.bodyPivot);
   addPart(pivots.bodyPivot, createTaperedVBoxGeometry(0.54, 0.38, 0.48, 0.34, 0.03), mats.armorMat, root, {
-    pos: [0, 0.30, 0], outline: true, showContours,
+    pos: [0, 0.26, 0], outline: true, showContours,
   });
   for (const side of [-1, 1]) {
     addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.14, 0.16, 0.09, 0.015), mats.vestMat, root, {
@@ -1792,10 +1826,13 @@ function buildMoleSapperUnit(mats, showContours) {
   pivots.bodyPivot.position.set(0, 0.22, 0);
   root.add(pivots.bodyPivot);
 
-  // Flat wedge hull + side tracks + narrow team flank stripes + core eye
+  // Flat wedge hull + side tracks (12 animated cleats/side) + narrow team flank stripes + core eye
   addPart(pivots.bodyPivot, createWedgeGeometry(0.76, 0.34, 1.06, 0.56, 0.03), mats.armorMat, root, {
     pos: [0, 0.18, 0.05], outline: true, showContours,
   });
+  const moleCleatGeo = createChamferedBoxGeometry(0.20, 0.03, 0.075, 0.005);
+  root.userData.ownedGeometries.push(moleCleatGeo);
+  const MOLE_CLEAT_COUNT = 12;
   for (const side of [-1, 1]) {
     addPart(pivots.bodyPivot, createChamferedBoxGeometry(0.18, 0.24, 0.96, 0.02), mats.frameMat, root, {
       pos: [side * 0.44, 0.12, 0.05], outline: true, showContours,
@@ -1803,7 +1840,15 @@ function buildMoleSapperUnit(mats, showContours) {
     addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.035, 0.045, 0.68), mats.accentMat, root, {
       pos: [side * 0.535, 0.16, 0.05], contour: false,
     });
+    const trackArr = side < 0 ? pivots.trackLinksLeft : pivots.trackLinksRight;
+    for (let t = 0; t < MOLE_CLEAT_COUNT; t += 1) {
+      const cleat = new THREE.Mesh(moleCleatGeo, mats.weaponMat);
+      cleat.position.set(side * 0.44, 0.25, 0.05);
+      pivots.bodyPivot.add(cleat);
+      trackArr.push(cleat);
+    }
   }
+  pivots.trackConfig = { xLeft: -0.44, xRight: 0.44, zHalf: 0.42, r: 0.13, yCenter: 0.12, zCenter: 0.05, trackHalfW: 0.44 };
   addPart(pivots.bodyPivot, new THREE.BoxGeometry(0.28, 0.06, 0.05), mats.visorMat, root, {
     pos: [0, 0.34, -0.32], contour: false,
   });
@@ -2147,7 +2192,12 @@ function buildAwacsRoverUnit(mats, showContours) {
       addPart(wPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.24, 8), mats.armorHighlightMat, root, {
         rot: [0, 0, Math.PI / 2], contour: false,
       });
+      addPart(wPivot, new THREE.BoxGeometry(0.25, 0.06, 0.44), mats.accentMat, root, {
+        contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
+      if (side < 0) pivots.leftWheelPivots.push(wPivot);
+      else pivots.rightWheelPivots.push(wPivot);
     }
   }
 
@@ -2378,6 +2428,9 @@ function buildLightApcUnit(mats, showContours) {
       addPart(wPivot, new THREE.CylinderGeometry(0.14, 0.14, 0.24, 8), mats.armorHighlightMat, root, {
         rot: [0, 0, Math.PI / 2], contour: false,
       });
+      addPart(wPivot, new THREE.BoxGeometry(0.25, 0.06, 0.44), mats.accentMat, root, {
+        contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
       if (side < 0) pivots.leftWheelPivots.push(wPivot);
       else pivots.rightWheelPivots.push(wPivot);
@@ -2425,6 +2478,9 @@ function buildSiegeTankUnit(mats, showContours) {
       wPivot.add(wm);
       addTacticalContour(wm, root, showContours);
       addInvertedHullOutline(wm, root, showContours);
+      addPart(wPivot, new THREE.BoxGeometry(0.50, 0.05, 0.34), mats.accentMat, root, {
+        contour: false,
+      });
       pivots.wheelPivots.push(wPivot);
       if (side < 0) pivots.leftWheelPivots.push(wPivot);
       else pivots.rightWheelPivots.push(wPivot);
@@ -2692,11 +2748,14 @@ function solve2BoneIK(L1, L2, targetZ, targetY, kneeSign = 1) {
   };
 }
 
-function updateTankTrackCleats(cleats, phaseDist, xPos) {
+function updateTankTrackCleats(cleats, phaseDist, xPosOrCfg) {
   if (!cleats || cleats.length === 0) return;
-  const zHalf = 1.02;
-  const r = 0.27;
-  const yCenter = 0.29;
+  const isCfg = xPosOrCfg && typeof xPosOrCfg === 'object';
+  const xPos = isCfg ? xPosOrCfg.xPos : xPosOrCfg;
+  const zHalf = isCfg ? xPosOrCfg.zHalf : 1.02;
+  const r = isCfg ? xPosOrCfg.r : 0.27;
+  const yCenter = isCfg ? xPosOrCfg.yCenter : 0.29;
+  const zCenter = isCfg ? (xPosOrCfg.zCenter ?? 0) : 0;
   const straightLen = zHalf * 2;
   const arcLen = Math.PI * r;
   const loopLen = straightLen * 2 + arcLen * 2;
@@ -2727,7 +2786,7 @@ function updateTankTrackCleats(cleats, phaseDist, xPos) {
       rotX = Math.PI - a;
     }
     const c = cleats[i];
-    c.position.set(xPos, y, z);
+    c.position.set(xPos, y, z + zCenter);
     c.rotation.set(rotX, 0, 0);
   }
 }
@@ -2889,15 +2948,22 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
   }
 
   // Differential Track & Wheel Rotation (supports skid-steer turning in place)
+  const tc = pivots.trackConfig ?? null;
   const vFwd = movingFactor > 0 ? Math.max(0.2, speed) : 0;
-  const trackHalfW = 0.88;
+  const trackHalfW = tc?.trackHalfW ?? 0.88;
   const vLeft = vFwd + turnVel * trackHalfW;
   const vRight = vFwd - turnVel * trackHalfW;
   if (pivots.trackLinksLeft?.length > 0 || pivots.trackLinksRight?.length > 0) {
     anim.trackPhaseL += vLeft * dt * 1.4;
     anim.trackPhaseR += vRight * dt * 1.4;
-    updateTankTrackCleats(pivots.trackLinksLeft, anim.trackPhaseL, -0.88);
-    updateTankTrackCleats(pivots.trackLinksRight, anim.trackPhaseR, 0.88);
+    const cfgLeft = tc
+      ? { xPos: tc.xLeft, zHalf: tc.zHalf, r: tc.r, yCenter: tc.yCenter, zCenter: tc.zCenter ?? 0 }
+      : -0.88;
+    const cfgRight = tc
+      ? { xPos: tc.xRight, zHalf: tc.zHalf, r: tc.r, yCenter: tc.yCenter, zCenter: tc.zCenter ?? 0 }
+      : 0.88;
+    updateTankTrackCleats(pivots.trackLinksLeft, anim.trackPhaseL, cfgLeft);
+    updateTankTrackCleats(pivots.trackLinksRight, anim.trackPhaseR, cfgRight);
   }
   if (pivots.leftWheelPivots?.length > 0 && pivots.rightWheelPivots?.length > 0) {
     if (Math.abs(vLeft) > 0.01) {
@@ -2964,7 +3030,7 @@ export function updateUnitAnimation(meshGroup, unitState, dt = 0.016) {
     pivots.barrelPivot.userData.baseZ = baseZ;
     pivots.barrelPivot.userData.baseRotX = baseRotX;
     if (chassisId === 'mortar') {
-      pivots.barrelPivot.rotation.x = baseRotX + anim.recoil * 1.1;
+      pivots.barrelPivot.rotation.x = baseRotX + anim.recoil * 0.9;
     } else {
       pivots.barrelPivot.position.z = baseZ + anim.recoil * 0.65;
     }
@@ -3123,14 +3189,14 @@ export function dispose() {
 }
 
 const MUZZLE_LOCAL_OFFSETS = Object.freeze({
-  scout: [0.28, 0.766, -0.739],
+  scout: [0.28, 0.765, -0.754],
   hunter: [0.30, 0.930, -1.130],
   aegis: [0.49, 0.953, -1.228],
   mule: [0, 0.62, -0.60],
-  mortar: [0.12, 1.891, 0.597],
+  mortar: [0.18, 1.842, -0.495],
   mine_dog: [0, 0.56, -0.75],
   leech: [0, 0.42, -0.62],
-  engi: [0.34, 0.52, -0.53],
+  engi: [0.34, 0.50, -0.53],
   ghost: [0.23, 0.920, -1.540],
   juggernaut: [0.80, 1.420, -1.160],
   mole_sapper: [0, 0.40, -1.11],

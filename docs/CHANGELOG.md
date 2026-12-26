@@ -2,6 +2,31 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-p1b — PRE-P5-Welle Paket 1B: UI, Audio, Chip-Editor, Live-Galerie, 3D-Modelle, Mörser-Teamfarbe & Menü-Überflug] — 2026-12-26
+### Added
+- **`computeMenuFlyoverCameraPose()`** in `src/gameplay/playerController.js` (zentrierter langsamer Arena-Überflug im Hauptmenü).
+- **`stopVoice(voiceId)` & `stopKey(rawKey)`** in `src/audio/audioEngine.js` (inkl. sauberer Entfernung virtueller Handles in `virtualHandle.stop()`).
+- **`resetBotChipsToDefaults(bot)`** & **`#tw-chip-reset-defaults` (`[STANDARD]`)** in `src/ui/chipEditor.js`.
+- **`data-tip-ignore`**-Schutz in `src/ui/tooltipManager.js` (verhindert Hover-Tooltips auf `?`-Hilfebuttons).
+- **`isUnitGalleryOpen()`** in `src/ui/ui.js` & **`getTeamColor`** Export in `src/world/worldRenderer.js`.
+- **`tests/preP5Paket1b.test.js`** als 28. Test-Suite (`139/139 PASS, 0 fail`).
+
+### Changed
+- **Live-Galerie (`src/ui/unitGalleryModal.js`)**: Neues 2-Spalten-Layout (`270px minmax(0,1fr)`) mit `2×9`-Scroll-Auswahl links, großer freier 3D-Bühne rechts und `.tw-gallery-meta-card` + Teamfarben + Feuer-Button **unter** dem Canvas *(`9x2` oben + Overlay `[SUPERSEDED]`)*; `pixelRatio <= 1.5`, `ResizeObserver`, zügige Animation/Orbit/Zoom (`walkPhase * 8.0`, Drag `0.015/0.012`, Zoom `*1.12/0.89`), `syncMuzzleFlashTransform()` nur bei `actionTimer > 0`; Hintergrund-Arena (`worldRenderer.update(dt)`) pausiert bei offener Galerie; unbewaffnete `CARGO_DRONE` ohne Waffe/Sound (`hasWeapon: false, soundKey: null`).
+- **Chip-Editor-Preview (`src/ui/chipEditor.js`)**: `mountHologramPreview()` nutzt `Box3`-Auto-Framing (`computeUnitBoundingFraming`, `dist * 0.90`, `pitch = 0.24`), `hideSearchlightCone: true`, 4-Licht-Rig, `pixelRatio <= 1.5` & Echtzeit-`updateUnitAnimation()`.
+- **Startscreen & HUD (`src/ui/ui.js`, `src/ui/theme.css`, `src/ui/combatHud.js`)**: Quests-Titel `QUESTS // TACTICAL_CONTRACTS` ohne Zähler-Suffix (`claimedCount` entfernt); Start-Badge `LIVE-ARENA-ÜBERFLUG // EINSATZBEREIT`; viewport-sichere Flex-Begrenzung für `.tw-start-footer`; `#tw-formation-hud` im Fluss oben in `.tw-hud-bl` über Bot-Info positioniert (`position:fixed`-Fallback).
+- **3D-Modelle (`src/world/models/unitBuilders.js`)**: `mortar`-Rohr nach vorn geneigt (`-0.62 rad`, `barrelPivot` `(0.18, 0.58, 0.08)`, Recoil `baseRotX + recoil * 0.9`); `engi` mit massivem Unterbau/Querachsen/Hüftkragen (`bodyPivot.y = 0.32`), `12` Ketten-Gliedern/Seite & Stollenrädern; `mole_sapper` mit `12` Ketten-Gliedern/Seite + `trackConfig`; `mule` & `awacs_rover` mit Differential-Rädern (`leftWheelPivots`/`rightWheelPivots`) + Stollen; `updateUnitAnimation()` liest `pivots.trackConfig`.
+- **Neue Roadmap** in `docs/ROADMAP_PROGRESS.md` (`v1.9-p1b` `DONE` -> `v1.9-p2a` `NEXT` + Copy-Paste-Startprompt -> `v1.9-p2b` -> `v1.9-p3` -> Phase 5/7/6/8) + Zero-Loss-Spec-Sync (`01C`, `02`, `05A`, `07`, `08`, `SPEC_INDEX`, `BACKLOG_TRACEABILITY`, `BUILD_STATUS`, `CHANGELOG`).
+
+### Fixed
+- **Profil-Reset (`#1`)**: `src/ui/settingsModal.js` ruft `saveManager.resetProfile?.(true, token)` statt `(token)` auf.
+- **Menü-Audio-Start & Galerie-Sound-Loop (`#10`, `#22`)**: `hasLiveMusicHandle()`, `resumeIfSuspended()`/`preloadSounds()` starten Musiklayer nach Unlock, Placeholder-Token-Race behoben; Galerie spielt echte nicht-loopende Waffen-Shots (`loop: false`) über `stopPreviewSound()` bei Wechsel/Schuss/Schließen.
+- **Mündungsfeuer-Versatz (`#16`)**: `muzzle_SMG` auf `-0.575`, `scout`-Muzzle `[0.28, 0.765, -0.754]`, `mortar`-Muzzle `[0.18, 1.842, -0.495]`, `engi`-Muzzle `[0.34, 0.50, -0.53]`, `muzzleGeo.translate(0, 0, 0.30)`.
+- **Menü-Arena-Überflug (`#25`)**: `abortBattle()` behält letzte Arena (`setHangarMode(false)`); `onSetHangarMode` kappt `setTopDownActive`-Entführung; `tick()` steuert Kamera zentriert über `computeMenuFlyoverCameraPose()`.
+- **Mörser-Teamfarbe (`#26`)**: `fireMortarShot()` setzt `team: shooter?.team ?? 'TEAM_BLUE'`; Flug-Beacon, Warnkreis & Spieler-Preview nutzen `getTeamColor(...)`.
+
+---
+
 ## [v1.9-p1 — PRE-P5-Welle Paket 1: UI, Offline-Fonts, Chip-Editor, Galerie & Test-UX] — 2026-12-25
 ### Added
 - **6 lokale Sci-Fi-Schriften (`.woff2`, 100 % offline, Umlaute `ÄÖÜäöüß`)** in `public/fonts/`: `orbitron-latin.woff2`, `chakra-petch-700-latin.woff2`, `chakra-petch-700-latin-ext.woff2`, `rajdhani-700-latin.woff2`, `rajdhani-700-latin-ext.woff2`, `share-tech-mono-latin.woff2` (inkl. `dist/fonts/` im Vite-Build).

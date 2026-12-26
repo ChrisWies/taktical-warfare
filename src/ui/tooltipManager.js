@@ -84,6 +84,7 @@ export function createTooltipManager() {
   }
 
   function extractTooltipData(target) {
+    if (target?.closest?.('[data-tip-ignore]')) return null;
     const el = target?.closest?.('[data-tip-id], [data-tip-title]');
     if (!el) return null;
     const id = el.getAttribute('data-tip-id');

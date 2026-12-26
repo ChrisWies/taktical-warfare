@@ -1,9 +1,11 @@
 /**
- * TACTICAL WARFARE (v1.9-p1) — Interactive 3D Live-Galerie Modal
+ * TACTICAL WARFARE (v1.9-p1b) — Interactive 3D Live-Galerie Modal
  * - Renders all 18 units (17 CHASSIS_STATS + CARGO_DRONE) thumbnails via a single shared Offscreen WebGLRenderer
+ * - Two-column layout: 2×9 unit selector strip on the left, large unobstructed 3D stage on the right, info + controls below canvas
  * - Team color switcher (Blau / Rot / Gold / Neutral) passing `{ team }` to buildUnitModel
  * - Box3 auto-framing (no searchlight cone, drones centered at hoverHeight = 0), camera auto-reset on unit switch
  * - Live locomotion/turret/rotor animation + real `userData.muzzleAnchors[]` flash along barrel axis (twin-barrel alternation)
+ * - Non-looping weapon shot preview audio (unarmed CARGO_DRONE silent) with clean voice stop on switch / close
  * - Extended tactical info card (HP, Tempo, Panzerung, Sichtweite, alle Standardwaffen, shortDesc + proTip)
  * - Cleanly disposes all 3D resources on close()
  */
@@ -27,22 +29,6 @@ const TEAM_CHOICES = [
   { id: 'TEAM_GOLD', label: 'Gold', color: '#ffd600' },
   { id: 'NEUTRAL_HOSTILE', label: 'Neutral', color: '#ff9100' },
 ];
-
-const GALLERY_SOUND_OVERRIDES = Object.freeze({
-  juggernaut: 'minigun',
-  ghost: 'sniper_rifle',
-  mortar: 'mortar',
-  heavy_mortar_walker: 'mortar',
-  aegis: 'aegis_deflect',
-  awacs_rover: 'radar_sweep',
-  mole_sapper: 'mole_dig_rumble',
-  spotter_drone: 'drone_hum',
-  interceptor_drone: 'interceptor_zap',
-  siege_tank: 'rocket_launcher',
-  light_apc: 'burst_rifle',
-  mine_dog: 'mine_beep',
-  leech: 'emp',
-});
 
 const EXCLUDED_BOUNDS_NAMES = new Set([
   'tw_searchlight_cone',
@@ -112,8 +98,9 @@ export function getUnitMeta(unitId) {
       name: 'Cargo-Drohne',
       unitClass: 'Air',
       role: 'Versorgung & Luftpost',
-      weapon: 'Abwurf-Container',
-      soundKey: 'cargo_drone_hum',
+      weapon: null,
+      hasWeapon: false,
+      soundKey: null,
       hp: CARGO_DRONE_CONFIG.hp,
       speed: 7.5,
       sightRange: 18,
@@ -137,19 +124,19 @@ export function getUnitMeta(unitId) {
   const st = CHASSIS_STATS[unitId] ?? CHASSIS_STATS.scout;
   const weaponIds = Array.isArray(st.defaultWeapons) && st.defaultWeapons.length > 0
     ? st.defaultWeapons
-    : ['BURST_RIFLE'];
-  const w0 = weaponIds[0];
-  const weaponAudio = getWeapon(w0)?.audioKey;
-  const overrideKey = GALLERY_SOUND_OVERRIDES[unitId];
-  const soundKey = overrideKey && AUDIO_REGISTRY[overrideKey]
-    ? overrideKey
-    : (weaponAudio && AUDIO_REGISTRY[weaponAudio] ? weaponAudio : 'burst_rifle');
+    : [];
+  const w0 = weaponIds[0] ?? null;
+  const weaponDef = w0 ? getWeapon(w0) : null;
+  const weaponAudio = weaponDef?.audioKey;
+  const entry = weaponAudio ? AUDIO_REGISTRY[weaponAudio] : null;
+  const soundKey = entry && !entry.loop ? weaponAudio : (w0 ? 'burst_rifle' : null);
   return {
     id: unitId,
     name: st.name ?? unitId,
     unitClass: st.unitClass ?? 'Mech',
     role: st.role ?? st.shortDesc ?? 'Kampfeinheit',
     weapon: w0,
+    hasWeapon: Boolean(w0),
     soundKey,
     hp: st.hp ?? 100,
     speed: st.speed ?? 4.0,
@@ -283,6 +270,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   let selectedUnitId = GALLERY_UNITS[0] ?? 'scout';
   let selectedTeam = 'TEAM_BLUE';
   let rafId = null;
+  let resizeObserver = null;
 
   let mainRenderer = null;
   let scene = null;
@@ -290,6 +278,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   let currentUnitGroup = null;
   let fxGroup = null;
   let muzzleFlashGroup = null;
+  let activePreviewVoice = null;
 
   let orbitYaw = DEFAULT_ORBIT_YAW;
   let orbitPitch = DEFAULT_ORBIT_PITCH;
@@ -304,6 +293,30 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   let muzzleBarrelIdx = 0;
   let animTime = 0;
   const thumbCache = new Map();
+
+  function stopPreviewSound() {
+    if (!activePreviewVoice) return;
+    if (activePreviewVoice.voiceId && audioEngine?.stopVoice) {
+      audioEngine.stopVoice(activePreviewVoice.voiceId);
+    } else if (activePreviewVoice.key && audioEngine?.stopKey) {
+      audioEngine.stopKey(activePreviewVoice.key);
+    }
+    activePreviewVoice = null;
+  }
+
+  function syncCanvasSize(canvas) {
+    if (!canvas || !mainRenderer || !camera) return;
+    const width = Math.max(120, Math.floor(canvas.clientWidth || canvas.width || 760));
+    const height = Math.max(120, Math.floor(canvas.clientHeight || canvas.height || 380));
+    if (canvas.width !== width || canvas.height !== height) {
+      mainRenderer.setSize(width, height, false);
+    }
+    const nextAspect = width / Math.max(1, height);
+    if (Math.abs(camera.aspect - nextAspect) > 0.005) {
+      camera.aspect = nextAspect;
+      camera.updateProjectionMatrix();
+    }
+  }
 
   function generateThumbnails() {
     const missing = GALLERY_UNITS.filter((id) => !thumbCache.has(id));
@@ -392,6 +405,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   }
 
   function buildStageUnit({ resetCamera = true } = {}) {
+    stopPreviewSound();
     if (!scene) return;
     clearCurrentUnit();
 
@@ -427,14 +441,14 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
 
     // Muzzle flash group pointing along local -Z (aligned dynamically to userData.muzzleAnchors[])
     muzzleFlashGroup = new THREE.Group();
-    const coreGeo = new THREE.OctahedronGeometry(0.16, 0);
-    coreGeo.scale(0.85, 0.85, 1.85);
+    const coreGeo = new THREE.OctahedronGeometry(0.14, 0);
+    coreGeo.scale(0.8, 0.8, 1.7);
     const coreMat = new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.95 });
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
-    coreMesh.position.z = -0.14;
+    coreMesh.position.z = -0.24;
     muzzleFlashGroup.add(coreMesh);
 
-    const plumeGeo = new THREE.ConeGeometry(0.16, 0.56, 8);
+    const plumeGeo = new THREE.ConeGeometry(0.14, 0.48, 8);
     plumeGeo.rotateX(-Math.PI / 2);
     const plumeMat = new THREE.MeshBasicMaterial({ color: 0xff6f00, transparent: true, opacity: 0.78 });
     const plumeMesh = new THREE.Mesh(plumeGeo, plumeMat);
@@ -453,6 +467,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     const meta = getUnitMeta(selectedUnitId);
     const titleEl = modalEl.querySelector('#tw-gallery-unit-title');
     const infoEl = modalEl.querySelector('#tw-gallery-unit-info');
+    const fireBtn = modalEl.querySelector('#tw-gallery-fire');
     if (titleEl) titleEl.textContent = `${meta.name} (${meta.id}) · ${meta.unitClass}`;
     if (infoEl) {
       const radarPart = meta.radarRange > 0 ? ` · RADAR: ${meta.radarRange}m` : '';
@@ -470,6 +485,13 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
         <div style="margin-top:2px;font-size:10px;color:#ffd600;">TIPP: ${escapeHtml(meta.proTip)}</div>
       `;
     }
+    if (fireBtn) {
+      fireBtn.disabled = !meta.hasWeapon || !meta.soundKey;
+      fireBtn.textContent = meta.hasWeapon && meta.soundKey
+        ? '[FEUERN / AKTION TESTEN]'
+        : 'KEINE WAFFE (VERSORGUNG)';
+      fireBtn.style.opacity = fireBtn.disabled ? '0.55' : '';
+    }
     modalEl.querySelectorAll('[data-gallery-unit]').forEach((btn) => {
       const active = btn.getAttribute('data-gallery-unit') === selectedUnitId;
       btn.style.borderColor = active ? '#00d8ff' : '';
@@ -483,7 +505,9 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   }
 
   function triggerAction() {
+    stopPreviewSound();
     const meta = getUnitMeta(selectedUnitId);
+    if (!meta.hasWeapon || !meta.soundKey) return;
     const anchors = currentUnitGroup?.userData?.muzzleAnchors ?? [];
     if (anchors.length > 1) {
       muzzleBarrelIdx = (muzzleBarrelIdx + 1) % anchors.length;
@@ -494,16 +518,20 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     recoilOffset = 0.22;
     syncMuzzleFlashTransform();
     if (audioEngine?.play) {
-      audioEngine.play(meta.soundKey, { volume: 0.75 });
+      const res = audioEngine.play(meta.soundKey, { volume: 0.75, loop: false });
+      activePreviewVoice = {
+        voiceId: res?.voiceId ?? null,
+        key: res?.key ?? meta.soundKey,
+      };
     }
   }
 
   function setupMainScene(canvas) {
     try {
-      const width = canvas.clientWidth || 760;
-      const height = canvas.clientHeight || 380;
+      const width = Math.max(120, Math.floor(canvas.clientWidth || 760));
+      const height = Math.max(120, Math.floor(canvas.clientHeight || 380));
       mainRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-      mainRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      mainRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       mainRenderer.setSize(width, height, false);
 
       scene = new THREE.Scene();
@@ -520,6 +548,12 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
       scene.add(rim);
 
       buildStageUnit({ resetCamera: true });
+      syncCanvasSize(canvas);
+
+      if (typeof ResizeObserver === 'function') {
+        resizeObserver = new ResizeObserver(() => syncCanvasSize(canvas));
+        resizeObserver.observe(canvas);
+      }
 
       let lastTs = performance.now();
       const loop = (now) => {
@@ -532,12 +566,12 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
         if (currentUnitGroup) {
           const isDrill = selectedUnitId === 'mole_sapper';
           const isMinigun = selectedUnitId === 'juggernaut';
-          const moveSpeed = Math.max(0.6, meta.speed ?? 1.0);
+          const moveSpeed = Math.max(1.5, meta.speed ?? 1.5);
           updateUnitAnimation(currentUnitGroup, {
             isMoving: true,
             actualSpeed: moveSpeed,
             moveSpeed,
-            walkPhase: animTime * 3.0,
+            walkPhase: animTime * 8.0,
             timeSec: animTime,
             yaw: 0,
             turretYaw: Math.sin(animTime * 0.55) * 0.65,
@@ -555,7 +589,9 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
           if (recoilOffset > 0) {
             recoilOffset = Math.max(0, recoilOffset - dt * 1.45);
           }
-          syncMuzzleFlashTransform();
+          if (actionTimer > 0) {
+            syncMuzzleFlashTransform();
+          }
         }
 
         if (actionTimer > 0) {
@@ -596,8 +632,8 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     modalEl.className = 'tw-modal-backdrop';
     modalEl.id = 'tw-unit-gallery-modal';
     modalEl.innerHTML = `
-      <div class="tw-panel tw-modal" style="width:min(1080px,96vw);max-height:92vh;display:flex;flex-direction:column;gap:10px;padding:14px;background:#05080d;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div class="tw-panel tw-modal" style="width:min(1220px,97vw);height:min(820px,93vh);max-height:93vh;display:flex;flex-direction:column;gap:10px;padding:14px;background:#05080d;overflow:hidden;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-shrink:0;">
           <div>
             <strong style="color:#00d8ff;font-size:18px;">3D-LIVE-GALERIE // ALLE 18 EINHEITEN</strong>
             <div class="tw-muted" style="font-size:11px;">Ziehen = Drehen · Mausrad = Zoom · Teamfarbe umschalten · Aktion testen</div>
@@ -605,31 +641,38 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
           <button type="button" class="tw-btn" id="tw-gallery-close">✕ Schließen [ESC]</button>
         </div>
 
-        <div id="tw-gallery-strip" style="display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;padding-bottom:4px;">
-          ${GALLERY_UNITS.map((uid) => {
-            const m = getUnitMeta(uid);
-            const img = thumbCache.get(uid) || '';
-            return `
-              <button type="button" class="tw-card is-clickable" data-gallery-unit="${uid}" style="min-width:0;width:100%;padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;">
-                ${img ? `<img src="${img}" alt="${escapeHtml(m.name)}" style="width:100%;height:50px;object-fit:contain;background:#05080d;border-radius:3px;" />` : `<div style="width:100%;height:50px;display:flex;align-items:center;justify-content:center;background:#05080d;font-size:10px;">3D</div>`}
-                <strong style="font-size:9px;color:#e6edf3;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;">${escapeHtml(m.name)}</strong>
-                <span class="tw-badge" style="font-size:8px;padding:1px 4px;">${escapeHtml(m.unitClass)}</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-
-        <div style="position:relative;flex:1;min-height:360px;background:radial-gradient(circle at center, rgba(0,216,255,0.12), #05080d 75%);border:1px solid rgba(0,216,255,0.35);border-radius:6px;overflow:hidden;">
-          <canvas id="tw-gallery-canvas" width="760" height="380" style="width:100%;height:100%;min-height:360px;display:block;cursor:grab;"></canvas>
-          <div class="tw-gallery-meta-card" style="position:absolute;left:12px;bottom:12px;max-width:480px;">
-            <div id="tw-gallery-unit-title" style="color:#00d8ff;font-weight:700;font-size:13px;"></div>
-            <div id="tw-gallery-unit-info" style="margin-top:4px;"></div>
+        <div id="tw-gallery-body" style="display:grid;grid-template-columns:270px minmax(0,1fr);gap:12px;flex:1 1 auto;min-height:0;overflow:hidden;">
+          <div id="tw-gallery-strip" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;overflow-y:auto;align-content:start;padding-right:4px;min-height:0;">
+            ${GALLERY_UNITS.map((uid) => {
+              const m = getUnitMeta(uid);
+              const img = thumbCache.get(uid) || '';
+              return `
+                <button type="button" class="tw-card is-clickable" data-gallery-unit="${uid}" style="min-width:0;width:100%;padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;">
+                  ${img ? `<img src="${img}" alt="${escapeHtml(m.name)}" style="width:100%;height:50px;object-fit:contain;background:#05080d;border-radius:3px;" />` : `<div style="width:100%;height:50px;display:flex;align-items:center;justify-content:center;background:#05080d;font-size:10px;">3D</div>`}
+                  <strong style="font-size:9px;color:#e6edf3;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;">${escapeHtml(m.name)}</strong>
+                  <span class="tw-badge" style="font-size:8px;padding:1px 4px;">${escapeHtml(m.unitClass)}</span>
+                </button>
+              `;
+            }).join('')}
           </div>
-          <div style="position:absolute;right:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-            ${TEAM_CHOICES.map((t) => `
-              <button type="button" class="tw-btn" data-gallery-team="${t.id}" style="font-size:11px;border-left:3px solid ${t.color};">${t.label}</button>
-            `).join('')}
-            <button type="button" class="tw-btn tw-btn-gold" id="tw-gallery-fire" style="font-size:11px;font-weight:700;">[FEUERN / AKTION TESTEN]</button>
+
+          <div style="display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:hidden;">
+            <div style="position:relative;flex:1 1 auto;min-height:340px;background:radial-gradient(circle at center, rgba(0,216,255,0.12), #05080d 75%);border:1px solid rgba(0,216,255,0.35);border-radius:6px;overflow:hidden;">
+              <canvas id="tw-gallery-canvas" width="760" height="380" style="width:100%;height:100%;min-height:340px;display:block;cursor:grab;"></canvas>
+            </div>
+
+            <div id="tw-gallery-footer" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between;flex-shrink:0;background:rgba(10,16,24,0.92);border:1px solid rgba(0,216,255,0.28);border-radius:6px;padding:10px 12px;">
+              <div class="tw-gallery-meta-card" style="flex:1 1 420px;min-width:0;position:static;max-width:none;">
+                <div id="tw-gallery-unit-title" style="color:#00d8ff;font-weight:700;font-size:13px;"></div>
+                <div id="tw-gallery-unit-info" style="margin-top:4px;"></div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;">
+                ${TEAM_CHOICES.map((t) => `
+                  <button type="button" class="tw-btn" data-gallery-team="${t.id}" style="font-size:11px;border-left:3px solid ${t.color};">${t.label}</button>
+                `).join('')}
+                <button type="button" class="tw-btn tw-btn-gold" id="tw-gallery-fire" style="font-size:11px;font-weight:700;">[FEUERN / AKTION TESTEN]</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -649,7 +692,7 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     window.addEventListener('mouseup', onMouseUp);
     canvas?.addEventListener('wheel', (e) => {
       e.preventDefault();
-      orbitDist = Math.max(1.8, Math.min(12.0, orbitDist + Math.sign(e.deltaY) * 0.45));
+      orbitDist = Math.max(1.4, Math.min(14.0, orbitDist * (e.deltaY > 0 ? 1.12 : 0.89)));
     }, { passive: false });
 
     modalEl.addEventListener('click', (e) => {
@@ -681,8 +724,8 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
     const dy = e.clientY - lastMouseY;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
-    orbitYaw -= dx * 0.012;
-    orbitPitch = Math.max(-0.35, Math.min(1.18, orbitPitch + dy * 0.01));
+    orbitYaw -= dx * 0.015;
+    orbitPitch = Math.max(-0.35, Math.min(1.18, orbitPitch + dy * 0.012));
   }
 
   function onMouseUp() {
@@ -694,9 +737,14 @@ export function createUnitGalleryModal({ audioEngine = null, onClose = null } = 
   function close() {
     if (!openState) return;
     openState = false;
+    stopPreviewSound();
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
+    }
+    if (resizeObserver) {
+      resizeObserver.disconnect?.();
+      resizeObserver = null;
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('mousemove', onMouseMove);

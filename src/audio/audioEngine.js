@@ -310,11 +310,22 @@ export function createAudioEngine({
     return audioCtx;
   }
 
+  function hasLiveMusicHandle() {
+    return Object.values(activeMusicHandles).some((h) => h && !h.stopped);
+  }
+
   function resumeIfSuspended() {
     if (audioCtx && audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
       try {
         const res = audioCtx.resume();
-        if (res && typeof res.catch === 'function') res.catch(() => {});
+        if (res && typeof res.then === 'function') {
+          res.then(() => {
+            applyGainGraph();
+            if (musicContext !== 'silent' && !hasLiveMusicHandle()) {
+              syncMusicLayers();
+            }
+          }).catch(() => {});
+        }
       } catch {
         // Ignore resume errors in restricted contexts.
       }
@@ -409,6 +420,9 @@ export function createAudioEngine({
     await Promise.all(urls.map((url) => fetchRawSound(url)));
     if (audioCtx) {
       await Promise.all(urls.map((url) => decodeSoundFile(url)));
+    }
+    if (gestureUnlocked && musicContext !== 'silent') {
+      syncMusicLayers();
     }
     return { fetched: rawBufferCache.size, decoded: decodedBuffers.size };
   }
@@ -532,7 +546,9 @@ export function createAudioEngine({
         playback: 'virtual',
         stopped: false,
         stop() {
+          if (this.stopped) return;
           this.stopped = true;
+          removeVoiceHandle(key, virtualHandle);
         },
       };
       registerActiveVoice(key, virtualHandle);
@@ -632,12 +648,17 @@ export function createAudioEngine({
     const manifestEntry = activeLoader?.getSoundEntry?.(trackKey);
     const entry = AUDIO_REGISTRY[trackKey];
     if (!manifestEntry?.file || !entry) return false;
-    if (activeMusicHandles[trackKey] && !activeMusicHandles[trackKey].stopped) return true;
+    const existing = activeMusicHandles[trackKey];
+    if (existing && !existing.stopped) {
+      if (existing.isPlaceholder) {
+        existing.token = musicSyncToken;
+      }
+      return true;
+    }
 
     const ctx = ensureAudioContext();
     if (!ctx) return false;
     const destNode = musicLayerGains[trackKey] || channelGains.music || masterGain;
-    const myToken = musicSyncToken;
     const cached = decodedBuffers.get(manifestEntry.file);
     if (cached) {
       activeMusicHandles[trackKey] = playDecodedBuffer(trackKey, entry, manifestEntry, cached, {
@@ -649,10 +670,15 @@ export function createAudioEngine({
       return true;
     }
 
-    const placeholder = { stopped: false, stop() { this.stopped = true; } };
+    const placeholder = {
+      isPlaceholder: true,
+      token: musicSyncToken,
+      stopped: false,
+      stop() { this.stopped = true; },
+    };
     activeMusicHandles[trackKey] = placeholder;
     void decodeSoundFile(manifestEntry.file).then((decoded) => {
-      if (myToken !== musicSyncToken || placeholder.stopped || !decoded) {
+      if (placeholder.token !== musicSyncToken || placeholder.stopped || !decoded) {
         if (activeMusicHandles[trackKey] === placeholder) activeMusicHandles[trackKey] = null;
         return;
       }
@@ -883,6 +909,35 @@ export function createAudioEngine({
     activeVoicesByKey.clear();
   }
 
+  function stopVoice(voiceId) {
+    if (!voiceId) return false;
+    for (const [k, bucket] of activeVoicesByKey.entries()) {
+      const idx = bucket.findIndex((h) => h && h.id === voiceId);
+      if (idx !== -1) {
+        const handle = bucket[idx];
+        handle?.stop?.();
+        if (bucket.length === 0) activeVoicesByKey.delete(k);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function stopKey(rawKey) {
+    if (!rawKey) return 0;
+    const key = resolveKey(rawKey);
+    const bucket = activeVoicesByKey.get(key);
+    if (!bucket || bucket.length === 0) return 0;
+    const handles = [...bucket];
+    let stopped = 0;
+    for (const h of handles) {
+      h?.stop?.();
+      stopped += 1;
+    }
+    activeVoicesByKey.delete(key);
+    return stopped;
+  }
+
   let onFullscreenRecover = null;
 
   function bindGestureUnlock() {
@@ -1048,6 +1103,8 @@ export function createAudioEngine({
     dispose,
     play,
     stopAll,
+    stopVoice,
+    stopKey,
     reloadSounds,
     preloadSounds,
     setMusicContext,

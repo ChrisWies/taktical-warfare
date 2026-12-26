@@ -336,11 +336,16 @@ export function createCombatHud() {
       els.testAliveNeutral = counter.querySelector('#tw-test-alive-neutral');
     }
 
-    // 2d. Compact Formation HUD indicator + mini formation dot diagram
+    // 2d. Compact Formation HUD indicator + mini formation dot diagram (docked above bot info in .tw-hud-bl)
     if (!q('tw-formation-hud')) {
       const fHud = document.createElement('div');
       fHud.id = 'tw-formation-hud';
-      fHud.style.cssText = 'position:fixed;left:12px;bottom:118px;width:214px;background:#05080d;border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;border-radius:4px;padding:6px 8px;font-size:10px;color:#e6edf3;pointer-events:none;z-index:24;box-shadow:0 4px 12px rgba(0,0,0,0.45);';
+      const hudBl = rootEl.querySelector?.('.tw-hud-bl');
+      if (hudBl) {
+        fHud.style.cssText = 'position:relative;left:auto;bottom:auto;width:100%;margin-bottom:2px;background:#05080d;border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;border-radius:4px;padding:6px 8px;font-size:10px;color:#e6edf3;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,0.45);';
+      } else {
+        fHud.style.cssText = 'position:fixed;left:12px;bottom:240px;width:214px;background:#05080d;border:1px solid rgba(0,216,255,0.45);border-left:3px solid #00d8ff;border-radius:4px;padding:6px 8px;font-size:10px;color:#e6edf3;pointer-events:none;z-index:24;box-shadow:0 4px 12px rgba(0,0,0,0.45);';
+      }
       fHud.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div style="min-width:0;">
@@ -351,7 +356,13 @@ export function createCombatHud() {
         </div>
         <div style="color:#8b949e;font-size:9px;margin-top:4px;letter-spacing:0.2px;">[X] Halbkreis · [H] Schutz · [Q] Halten · [G] Rückzug</div>
       `;
-      rootEl.appendChild(fHud);
+      if (hudBl && typeof hudBl.prepend === 'function') {
+        hudBl.prepend(fHud);
+      } else if (hudBl) {
+        hudBl.insertBefore(fHud, hudBl.firstChild ?? null);
+      } else {
+        rootEl.appendChild(fHud);
+      }
       els.formationHud = fHud;
       els.formationLabel = fHud.querySelector('#tw-formation-label');
       els.formationSvg = fHud.querySelector('#tw-formation-svg');
