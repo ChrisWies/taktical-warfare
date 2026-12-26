@@ -156,6 +156,25 @@
 - **Epilepsie-sicherer Ego-Defekt-Glitch (`[PLANNED P5c]`, `<25% HP`):** Alle `3–6s` kurzer (`<=0.08s`), ruhiger lokaler HUD-/Visier-Glitch (Scanline/Rand-Funke), **sofortiger Reset nach Heilung (`>=30% HP`)**.
 - **Taktik-Kill-Feed (`#tw-kill-feed`, `[IMPLEMENTED v1.9-ui]`):** Oben rechts im Glass/Bezel-Design (`max 4 Zeilen`, `4.5s` Fade, `#05080d`-Grund, Team-/Event-Kontrastfarben).
 - **Squad-Funk-Einzeiler (`[PLANNED P5b]`) & Comic-Treffer-Callouts (`[PLANNED P5c]`):** Kompakte `1.8s`-Funkzeile + `0.5s`-Comic-Badges (`HEADSHOT!`/`ARMOR!`/`SHIELD BREAK!`/`OVERKILL!`, dicke `#05080d`-Kontur, abschaltbar in Settings).
-- **Wabenförmige Live-Arena-Anzeigetafel (`[PLANNED v1.9-gfx1]`):** **Sechseck-/Waben-Rahmen (NICHT rechteckig!)** passend zur Hex-Arena und zum Waben-HUD, dunkler `#05080d`-Grund mit klaren `BLAU : ROT`-Zählern & kurzem Event-Flash (`HEADSHOT!` / `TANK DOWN!`).
+- **Wabenförmige Live-Arena-Anzeigetafel (`[PLANNED v1.9-gfx1b]`):** **Sechseck-/Waben-Rahmen (NICHT rechteckig!)** passend zur Hex-Arena und zum Waben-HUD, dunkler `#05080d`-Grund mit klaren `BLAU : ROT`-Zählern & kurzem Event-Flash (`HEADSHOT!` / `TANK DOWN!`). **`v1.9-plan6` (`GFX1-SCOREBOARD-TEST`):** MVP-Rufzeichen nach Welle, Multi-Kill-Text (`DOPPEL!`/`TRIPLE!`/`SCHROTTLAWINE!`), `LETZTER MANN STEHT`, Bot-Cam-Gag (winkender Bot unter `stadiumGagsEnabled`), Wellen-Countdown in Pause; **auch im Testmodus aktiv** (Detailstufe gemäß Preset, An/Aus via Gag-Settings, fest **`WELLE 1`**; **in wellenlosen Modi keine Wellenanzeige**, nur Score/Kills/Status).
 - **Scope-Distanz, Bonus-MVP-Badges, KI-Steckbrief & Gag-Settings (`[IMPLEMENTED v1.9-ui]`, `v1.9-plan5`):** Digitale Entfernungsanzeige (`m`) im Sniper-Scope-HUD; `1–2` witzige Bonus-MVP-Badges im Glass/Bezel-Stil unter den 3 Haupt-MVP-Karten; KI-Steckbrief-Visitenkarte beim `.squad.json`/`.bot.json`-Import; Settings-Block mit `1` Hauptschalter (`gameplay.stadiumGagsEnabled`, Default `AN`, entkoppelt vom Grafik-Preset!) + `3` Einzel-Audio-Toggles (`audio.gagReverseBeep`, `audio.gagElevatorMusic`, `audio.gagHomeQuietZone`, Default `AN`).
 - **Portal-Stil Stadion-Durchsagen-Ticker (`[PLANNED v1.9-audio]`, `v1.9-plan5`):** Kompakter Glass/Bezel-Einzeiler (`18–25 s` Cooldown, nur Highlights, `stadium_pa_chime`, abschaltbar über `gameplay.stadiumGagsEnabled`).
+- **`[PLANNED v1.9-ui-hf]` HUD-Hotfix (`v1.9-plan6`):**
+  - **Zielfernrohr-HUD:** **Munition (unten rechts) & Radar (oben) liegen über der Scope-Vignette** (`z-index > 22`) und sind voll lesbar.
+  - **Wetter-Modifikator-Panel (`#tw-env-right`):** verschieben, keine Überlappung mit `.tw-hud-br` (Kollisionsprüfung der HUD-Ecken).
+  - **Reine Wabenform (`.tw-hud-br`):** rechteckigen Rahmen (Border + `--chamfer-md`-Clip) entfernen → **nur noch Waben** (Rest aus `v1.9-ui`).
+  - **`F2`-Beschriftung:** Spickzettel & Start-Footer (`ui.js:108,660`) → `DevMode` statt „Audio-Mixer“.
+- **`[PLANNED v1.9-dbg]` `DEBUG-CAPTURE` HUD-Badge (`05B` §10):** `● DEBUG REC 00:42 · 7 Einheiten im Kreis · Marker 2` (rot pulsierend **`<= 1 Hz`**) + Detail-Limit-Anzeige (`40/63 detailliert`) + Kreis-HUD-Label (`Ø 60 m`) + `F9`-Einzeilen-Notizeingabe.
+- **`[PLANNED v1.9-feel1]` 3D-Menü-Plate (nur CSS, Startmenü + alle Titel-Menüs, `v1.9-plan6`):**
+  - mehrschichtiger Box-Shadow als Kante von **`4–6 px`**, Bevel-Highlight oben/links
+  - Neigung **`2–3°`** + Maus-Parallax **`±3°`**
+  - Button sinkt beim Drücken **`2 px`** ein
+  - Untermenü-Platten stapeln sich (Hauptmenü tritt zurück und wird abgedunkelt)
+  - nur **`transform`/`opacity`**, **kein `backdrop-filter`**; bei **`prefers-reduced-motion` keine Neigung**
+- **`[PLANNED v1.9-feel1]` 3D-Waben-HUD (DOM/SVG, `0` DC, `v1.9-plan6`):**
+  - Bevel-Gradient + Glow am Innenrand
+  - Visier-Krümmung **`±4°`** zur Bildmitte
+  - volle Zellen erhaben, leere eingesunken und matt; Zahlen schweben (Schatten-Offset)
+  - Nachladen als Lichtbogen am Rand
+  - Helm-Trägheit **`1–2 px`** (abschaltbar)
+  - statisches Riss-Overlay bei wenig HP

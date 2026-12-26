@@ -1,9 +1,9 @@
 # 01C_SPEC_WORLD_META_UI_AUDIO.md — ÖKONOMIE, UMWELT, PROGRESSION, KEYBINDS & 129 AUDIO-KEYS
-# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4] · [PLANNED P5/P7] · [DEFERRED P8]
+# TACTICAL WARFARE v1.9-ui IST / v1.9-plan6 Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/v1.9-ui] · [PLANNED v1.9-ui-hf/dbg/audio/feel1/P5/P7] · [DEFERRED P8]
 # OWNS_FILES: src/config/worldEnvConfig.js, src/config/metaProgressionConfig.js, src/config/uiAudioConfig.js, src/config/balanceConfig.js, src/audio/audioEngine.js
-# EXPORTS_SOT: SCRAP_INCOME, SCRAP_COSTS, COMMAND_POST_CONFIG, FIELD_TACTICS_CONFIG, SECTOR_BUDGET_CONFIG, SECTOR_UNLOCKS, NEUTRAL_OBJECTS_CONFIG, TIME_OF_DAY_CONFIG, TIME_FLOW_PRESETS, SEASONS_CONFIG, EXTREME_WEATHER_CONFIG, AIR_EVENTS_CONFIG, GROUND_EVENTS_CONFIG, VETERAN_RANKS_CONFIG, COMMANDER_RANKS_TABLE, TROPHY_CABINET_MILESTONES, CONTRACT_GENERATOR_TEMPLATES, MISSION_RANK_THRESHOLDS, MATCH_TIMER_PRESETS, NET_CONFIG, ENDLESS_SURVIVAL_CONFIG, TRAINING_FOCUS_TEMPLATES, GRAPHICS_PRESETS, UI_THEME_COLORS, MINIMAP_SHAPES, COLORBLIND_PALETTES, KEYBIND_CONTEXTS, RESERVED_GLOBAL_KEYS, DEFAULT_KEYBINDS_TABLE, KEYBIND_PRESETS, QUICK_CHAT_CATALOG, VOICE_PACKS_PRESETS, SQUAD_EMBLEM_CATALOG, EDITOR_PREFABS_CATALOG, USER_SETTINGS_DEFAULTS, AUDIO_DEFAULTS, AUDIO_REGISTRY, AUDIO_KEYS, ADAPTIVE_SYNTH_SCORE_STAGES
-# INVARIANTS: 129 offizielle AUDIO_REGISTRY Keys (uiAudioConfig.js) | DEFAULT_KEYBINDS_TABLE v1.6 (J=Possession, F+1..4=Flanke) + P5 (H+1..4=Formationen, AltLeft=FREE_LOOK) | 4 Colorblind-Paletten | 12 Trophäen-Bedingungen erhalten
+# EXPORTS_SOT: SCRAP_INCOME, SCRAP_COSTS, COMMAND_POST_CONFIG, FIELD_TACTICS_CONFIG, SECTOR_BUDGET_CONFIG, SECTOR_UNLOCKS, NEUTRAL_OBJECTS_CONFIG, TIME_OF_DAY_CONFIG, TIME_FLOW_PRESETS, SEASONS_CONFIG, EXTREME_WEATHER_CONFIG, AIR_EVENTS_CONFIG, GROUND_EVENTS_CONFIG, VETERAN_RANKS_CONFIG, COMMANDER_RANKS_TABLE, TROPHY_CABINET_MILESTONES, CONTRACT_GENERATOR_TEMPLATES, MISSION_RANK_THRESHOLDS, MATCH_TIMER_PRESETS, NET_CONFIG, ENDLESS_SURVIVAL_CONFIG, TRAINING_FOCUS_TEMPLATES, GRAPHICS_PRESETS, UI_THEME_COLORS, MINIMAP_SHAPES, COLORBLIND_PALETTES, KEYBIND_CONTEXTS, RESERVED_GLOBAL_KEYS, DEFAULT_KEYBINDS_TABLE, KEYBIND_PRESETS, QUICK_CHAT_CATALOG, VOICE_PACKS_PRESETS, SQUAD_EMBLEM_CATALOG, EDITOR_PREFABS_CATALOG, USER_SETTINGS_DEFAULTS, AUDIO_DEFAULTS, AUDIO_REGISTRY, AUDIO_KEYS, ADAPTIVE_SYNTH_SCORE_STAGES, DEBUG_CAPTURE_CONFIG [PLANNED v1.9-dbg]
+# INVARIANTS: 129 offizielle AUDIO_REGISTRY Keys IST (uiAudioConfig.js; Ziel: 130 v1.9-ui-hf -> 157 v1.9-audio -> 159 P5d) | DEFAULT_KEYBINDS_TABLE v1.6 (J=Possession, F+1..4=Flanke) + v1.9-dbg (F8/F9) + P5 (H+1..4=Formationen, AltLeft=FREE_LOOK) | 4 Colorblind-Paletten | 12 Trophäen-Bedingungen erhalten
 # TESTS: tests/configIntegrity.test.js, tests/keybinds.test.js, tests/environmentSystem.test.js, tests/p4ModesCareer.test.js, tests/phase4VisualFeedback.test.js
 
 ## 1. SCRAP ECONOMY, COMMAND POST, FIELD TACTICS & SECTORS (`[IMPLEMENTED v1.6]`)
@@ -84,6 +84,7 @@
 
 - `USER_SETTINGS_DEFAULTS`: `graphics:{preset:'standard',particleDensity:1.0,shadows:false,bloom:false,cullDist:70,fpsCounter:true,colorblind:'STANDARD',hudScale:1.0,screenShake:1.0,menuBackground:'flyover',crosshairNeutralColor:'#39FF14'}` | `audio:{master:0.8,sfx:0.85,music:0.6,voiceSynth:0.75,adaptiveScore:true,muted:false,voiceMode:'TEXT_SCHNELLFUNK',micDeviceId:'',micGain:1.0,noiseSuppression:true}` | `controls:{mouseSens:1.0,invertY:false,droneScrollSpeed:1.0,touchpadMode:false,keybindPreset:'DEFAULT',keybinds:{}}` | `gameplay:{defaultEnvReflex:'AUTO_TACTICAL',emergencyEject:true,killcamEnabled:true,defaultVoicePack:'MILITAERISCH_KUEHL',testerMode:false,tooltipDelayMs:300,showProTips:true}` | `cloud:{enabled:false,endpointUrl:'',lastSyncAt:0}`.
   - **`[IMPLEMENTED v1.9-ui]` Gag- & Stadion-Deko-Defaults (`v1.9-plan5`, alle Default `AN`, entkoppelt vom Grafik-Preset!):** `gameplay.stadiumGagsEnabled: true` *(Hauptschalter für Megafone, Mauer-Bots, Durchsagen-Ticker, Werkbank-Deko, Wand-Graffitis, Wackelkopf & Bot-Gags — auch auf `PERFORMANCE`/`LOW` aktiv!)* | 3 Einzel-Audio-Toggles: `audio.gagReverseBeep: true`, `audio.gagElevatorMusic: true`, `audio.gagHomeQuietZone: true`.
+  - **`[PLANNED v1.9-feel1 / P5c]` Weitere Komfort-Toggles (`v1.9-plan6`):** Helm-Trägheit im 3D-Waben-HUD (`1–2 px`, abschaltbar, `v1.9-feel1`) sowie Solo-Micro-Hitstop-Toggle (`35–45 ms` bei Sniper-Headshot-Kill, Panzerabwehr, C4/Overload; nur Solo-Ego, `P5c`).
 
 ## 5. `DEFAULT_KEYBINDS_TABLE` (LIVE `v1.6` + P5 KONFLIKTFREI), QUICK-CHAT, VOICE & PREFABS
 - `KEYBIND_CONTEXTS`: `GLOBAL | EGO | DRONE | TAB_VISOR | REBOOT | SPECTATOR | EDITOR`.
@@ -106,8 +107,12 @@
 | `WEAPON_WHEEL` | **`KeyB`** (+ Mausrad / `Digit1..3`; *frühere Doppelbelegung `MouseMiddle -> Waffenrad` & `KeyQ -> Commander-Fokus` = `[SUPERSEDED by P5b]`*) | — | `EGO`, `DRONE` |
 | `VOICE_PTT` / `TACTICAL_CEASEFIRE` / `MUTE_AUDIO` | `KeyC` / `KeyP` / `KeyN` | gleich | `GLOBAL` |
 | `CONTEXT_HELP` / `FIELD_MANUAL` / `DEV_MODE` / `PAUSE_MENU` | `F1` / `Shift+F1` / `F2` / `Escape` | gleich | `GLOBAL` |
+| **`DEBUG_CAPTURE_TOGGLE`** *(`[PLANNED v1.9-dbg]`)* | **`F8`** *(1× Zielmodus Drohne, 2× START, 3× STOPP + Dialog; `Esc` bricht Zielmodus ab; `Shift + Mausrad` = Kreisradius `10–80 m`, vor `droneMode`-Zweig abgefangen, nur bei aktivem Capture!)* | — | `EGO`, `DRONE` *(Test & Spiel)* |
+| **`DEBUG_CAPTURE_MARKER`** *(`[PLANNED v1.9-dbg]`)* | **`F9`** *(Marker + optionale einzeilige Notiz; Spiel läuft weiter, Steuerung während Tippens gesperrt)* | — | `EGO`, `DRONE` *(Test & Spiel)* |
 | Testmodus-Shortcuts (`main.js`/`playerController.js`) | `F4` Env-Edit · `F5` Alle Waffen · `Ctrl+E` Test-Panel · `B` Waffenrad *(ehem. `Mittelklick` `[SUPERSEDED by P5b]`)* | — | `test_mode` |
 | **`FREE_LOOK`** *(`[PLANNED P5b]`, `G4`)* | **`AltLeft`** (trennt `cameraYaw`/`bodyYaw`; Befehle nutzen `bodyYaw`) | — | `EGO` |
+
+- *`[PLANNED v1.9-ui-hf]` `F2`-Beschriftungs-Fix (`v1.9-plan6`):* `src/ui/ui.js:108` (Spickzettel) & `:660` (Start-Footer) beschriften `F2` fälschlich als „Audio-Mixer“, während `devMode.js` / `uiAudioConfig.js` `F2` als `DEV_MODE` binden → in `v1.9-ui-hf` auf **`DevMode`** korrigieren.
 
 - `QUICK_CHAT_CATALOG` (12, `V`-Taste + Karten-Ping): `[1] Angriff auf mein Ziel!` | `[2] Sammelpunkt bei GO_A!` | `[3] Flanke decken / Rückzug!` | `[4] Halte Position / Verteidigen!` | `[5] Brauche Luftpost / Munition hier!` | `[6] Reparatur / Techniker benötigt!` | `[7] Bitte Bereich mit Flare ausleuchten!` | `[8] Ziel markiert — Artillerie-Feuer!` | `[9] Tunnelbohrer-Alarm (Untergrund)!` | `[10] Panzer / Ace-Veteran gesichtet!` | `[11] Verstanden / Bin unterwegs!` | `[12] Bitte Waffenstillstand (Kurze Pause)!`
 - **`VOICE_PACKS_PRESETS`** (vollständige Stil-Beschreibungen):
@@ -207,7 +212,7 @@
       - `squad_callout_support` (`comms/voiceSynth`) — Funk-Impuls bei Reparatur / Munition / `DOME_SHIELD`
       - `squad_callout_kill` (`comms/voiceSynth`) — Funk-Bestätigung bei Ziel ausgeschaltet
       - `announcer_headshot` (`flow/voiceSynth`) — markantes „HEADSHOT!“-Callout bei Spieler-Kopftreffer (abschaltbar über Callouts/Voice-Regler)
-      - `mortar_incoming` (`combat/sfx`) — abfallendes Anflug-Pfeifen in den letzten `~1.0s` vor Einschlag (`<16m` um Spieler)
+      - `mortar_incoming` (`combat/sfx`) — abfallendes Anflug-Pfeifen in den letzten **`1.2s`** vor Einschlag, **nur wenn der Einschlag `<= 15m` vom Spieler liegt** *(vorher `~1.0s / <16m` `[SUPERSEDED by v1.9-plan6]`; keine Doppelzählung, war bereits in `152` enthalten!)*
       - `bullet_near_miss` (`combat/sfx`) — scharfes „Zing/Snap“-Vorbeizischen bei knappem Streifschuss (`<1.5m` am Ego-Kopf)
       - `prop_metal_clang` (`world/sfx`) — hohles Metall-Scheppern (Blechfässer, Warnschilder)
       - `prop_glass_lamp` (`world/sfx`) — Glas-Plopp + Funken (Wandlampen, Neonröhren, Monitore)
@@ -228,4 +233,22 @@
         - `intermission_vinyl_scratch` (`flow/sfx`, Option `audio.gagElevatorMusic`, Default `AN`) — kurzer Schallplatten-Kratzer beim Abbruch der Pausen-Musik
         - `home_heal_ding` (`flow/sfx`, Option `audio.gagHomeQuietZone`, Default `AN`) — freundliches grünes „Ding!“ bei `100 %` HP in der Home-Zone
         - `bot_panic_siren` (`comms/voiceSynth`, für `P5c`) — kurzes „Wee-oo!“ bei panischer Flucht leichter Bots
-      - *Wiederverwendung / `[OPT-P7]`:* Der `REC`-Drohnen-Foto-Blitz (`v1.9-gfx1`) nutzt den bestehenden Key **`shutter_snap`**; **`boss_foghorn`** ist separat als `[OPT-P7]` (`H5`) vorgemerkt und zählt nicht in die `152` Keys von `v1.9-audio`.
+      - *Wiederverwendung / `[OPT-P7]`:* Der `REC`-Drohnen-Foto-Blitz (`v1.9-gfx1b`) nutzt den bestehenden Key **`shutter_snap`**; **`boss_foghorn`** ist separat als `[OPT-P7]` (`H5`) vorgemerkt und zählt nicht in die offiziellen Audio-Summen.
+
+### 6.7 `[PLANNED v1.9-ui-hf / v1.9-audio / P5d]` `v1.9-plan6` Audio-Fortschreibung (`129 -> 130 -> 157 -> 159`)
+- **IST-Basis (`v1.9-ui`):** `129` offizielle `AUDIO_REGISTRY`-Keys.
+- **`[PLANNED v1.9-ui-hf]` (`129 -> 130`, `+1` Key):**
+  - **`aegis_shield_shatter`** (`combat/sfx`, räumlich mit `x/z`): Energie-Zerbersten (absteigendes Sirren + Kristall-Klirren + kurzer Tiefton-Puff). Ersetzt `shield_hit` + `window_break` in `weapons.js ~1159–1160` (`[SUPERSEDED by v1.9-plan6]`).
+  - **`bot_hit`-Drosselung:** `weapons.js:699` (bisher ohne Position/Limit) & `worldRenderer.js:1258` (schwere Explosionen) → **höchstens `1×` pro `60 ms`**, **höchstens `3` gleichzeitige Voices**.
+  - **Knack-Sound (offen, Folge-Analyse nach `v1.9-dbg`):** Der User hört ein schnelles Knacken `2–4×/s`, solange Mörser im Spiel sind (auch mit `2` eigenen Bots + `1` Mörser). Verdacht: `bot_hit`, `mortar`-Abschuss (Sinus `140→42 Hz` + Rauschen; auf Notebook-Lautsprechern bleibt nur Knacken), fehlende Positionierung in `weapons.js:1843`. **Nicht im Hotfix raten** → nach `v1.9-dbg` gezielt über `DEBUG-CAPTURE` `AUDIO`-Events auswerten.
+- **`[PLANNED v1.9-audio]` (`130 -> 157`, `+27` Keys = bestehende `23` aus §6.6 + `4` neue Keys):**
+  - **Low-Ammo-Akustik („Garand-Ping“):** Ab `< 25 %` Magazin wird der Klick progressiv heller (`lowAmmoThreshold: 0.25` wirkte bisher nur visuell, `empty_click` nur bei Magazin+Reserve leer); beim letzten Schuss vor dem Auto-Reload ein metallisches „PLING!“ über **`low_ammo_ping`** (`weapons/sfx`).
+  - **Multi-Kill-Pitch:** Kill-Bestätigungston steigt pro Kill innerhalb von `4 s`; ab dem 4. Kill ein Akkord (keine neuen Dateien).
+  - **`weapon_ready` (`uiAudioConfig.js ~385`):** Registriert, aber bisher nie getriggert → Einbindung prüfen & sauber verdrahten.
+  - **Mörser-Abschuss-Synth-Upgrade:** Ersatz für den Bass im hörbaren Bereich (`~180–220 Hz` „Plopp“) statt `140 -> 42 Hz` + Rauschen (`[SUPERSEDED by v1.9-plan6]`).
+  - **`mortar_incoming`:** In §6.6 bereits enthalten (keine Doppelzählung!) — präzisiert auf letzte **`1.2 s`**, nur wenn Einschlag **`<= 15 m`** vom Spieler liegt.
+  - **Neue `+4` Keys (`130 + 23 + 4 = 157`):** `low_ammo_ping` (`weapons/sfx`) | `tank_crush_crunch` (`combat/sfx`, Panzer-Überrollen `P5b`) | `mine_dog_fuse_beep` (`combat/sfx`, `<= 1 Hz`, `0.8 s` Zündverzögerung `P5b`) | `emp_web_zap` (`combat/sfx`, EMP-Störnetz `P5b`).
+- **`[PLANNED P5d]` (`157 -> 159`, `+2` Keys):**
+  - `grenade_launcher` (`weapons/sfx`, dumpfer Granatwerfer-„Thump“ für `GRENADIER`).
+  - `fire_pool_ignite` (`combat/sfx`, Zünden der `PYRO`-Brandlache; optional später `fire_pool_loop`).
+  - *`[OPT-P7]` `boss_foghorn` bleibt separat außerhalb der `159`-Zählung.*

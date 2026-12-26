@@ -1,12 +1,12 @@
 # 04_SPEC_CHIPS_AI_WORKER.md — CHIP-EVALUATOR, WEB WORKER, 2D-BFS & CLUSTER-KI
-# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P3] · [OPEN DEBT] · [PLANNED P5] · [DEFERRED P6/P8]
+# TACTICAL WARFARE v1.9-ui IST / v1.9-plan6 Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P3/P5a] · [PLANNED v1.9-dbg/P5b/P5c/P5d] · [DEFERRED P6/P8]
 # OWNS_FILES: src/gameplay/chipEvaluatorCore.js, src/gameplay/botManager.js, src/gameplay/aiWorker.js
 # EXPORTS_SOT: evaluateUnitChips, evaluateCondition, findPath2DBFS, buildSectorGraph, isChipAllowedForChassis, checkOverclockSynergy, AI_DOCTRINES, CLUSTER_TEMPLATES
 # INVARIANTS: 4 staggered Gruppen (0.2s, 0.6s Hysterese) | Worker >=30 Einheiten | >=1.0m Oberflächenabstand + +1.1m Panzerrohr | S_OPTIMAL_RANGE != maxRange | mapRevision invalidiert Worker-Intents [P1]
-# TESTS: tests/chipsAiWorker.test.js, tests/arenaFramingAndBotAi.test.js, tests/tacticalBatchFixes.test.js, tests/phase1DeterminismAndParity.test.js, tests/phase4RegressionFixes.test.js
+# TESTS: tests/chipsAiWorker.test.js, tests/arenaFramingAndBotAi.test.js, tests/tacticalBatchFixes.test.js, tests/phase1DeterminismAndParity.test.js, tests/phase4RegressionFixes.test.js, tests/debugCapture.test.js [PLANNED v1.9-dbg]
 
-*Chip-Tabelle (62 IDs) & Live-`DEFAULT_CHIP_CONFIGS` (17 Chassis @ `b4391ac`) -> `01B_SPEC_CHIPS_AI_DATA.md`.*
+*Chip-Tabelle (62 IDs) & Live-`DEFAULT_CHIP_CONFIGS` (17 Chassis @ `b4391ac`; Ziel `19` in `P5d`: `+pyro`, `+grenadier`) -> `01B_SPEC_CHIPS_AI_DATA.md`.*
 
 ## 1. CHIP-EVALUATOR (`botManager.js` / `aiWorker.js`, `[IMPLEMENTED v1.6]`)
 - **Tick & Anti-Oszillation**: `4` staggered Gruppen (max `25` Bots/Gruppe); pro `0.2s`-Tick evaluiert `1` Gruppe. Auswertung **`Prio 5 -> 1`** (Ausnahme: aktiver `Live-Chip-Override` injiziert temporäres `overrideChipSlot` auf **`Prio 4.5`** für `12.0s`). Erster Chip mit erfüllten Bedingungen feuert, niedrigere werden übersprungen. **`0.6s` Hysterese** verhindert Zustand-Flattern (`R8`).
@@ -26,7 +26,7 @@
   - `S_OBJECTIVE`: `EXTRACTION`/`PEDESTAL`/`GATE`/`FORWARD_RELAY`/Resupply.
   - `S_ALLY`: Filter Ammo/HP.
   - `S_SOUND`: `15m` ohne LOS; kontert `BUSH`; hört `A_BURROW`/`Ghost-Ping`/`DECOY_BEACON`.
-  - `S_DANGER_ZONE`: Minen, Granaten, `AIRSTRIKE`-Streifen, `THERMAL_VENT`, `SINKHOLE_MUD`.
+  - `S_DANGER_ZONE`: Minen, Granaten, `AIRSTRIKE`-Streifen, `THERMAL_VENT`, `SINKHOLE_MUD`, `[PLANNED P5b]` Panzer-Überrollgefahr `<4m`, `[PLANNED P5d]` `pyro`-Brandlache.
   - `S_ROLE`: `front`/`mid`/`back`/`flank` aus Cluster.
   - `S_CHOKEPOINT`: `<3m` Durchgang.
   - `S_OPTIMAL_RANGE`: Waffen-`optimalRange` (**NICHT** `maxRange`! `R2`).
@@ -62,6 +62,9 @@
   - Geteiltes reines Modul **`src/gameplay/chipEvaluatorCore.js`** (schlanke Imports: nur `chipsConfig.js`, `unitsConfig.js`, `weaponsRegistry.js` — kein `balanceConfig.js`, kein UI/Audio/Three.js).
   - `botManager.js` & `aiWorker.js` nutzen identisches `evaluateUnitFullIntent()` (`resolveActionGoal`, `computeEnvironmentalReflexState`, `computeLeadTargetPos`, `overclockBonus`, `weaponMaxRange`/`holdFire`, `aimDelay`, `activeChipLabel`) & `applyEvaluatedIntent()`.
   - `notifyTileChanged` / `notifyLowWallFlattened` inkrementiert `mapRevision++`, leert `lastIntents`, rebuildet den Sektor-Graph und verwirft verspätete Worker-Batches (`staleBatchesDiscarded++`).
+- **`[PLANNED v1.9-dbg]` `DEBUG-CAPTURE` Detail-Variante & `STUCK`-Hook (`05B` §10):**
+  - `evaluateCondition` (`chipEvaluatorCore.js:124`) liefert im IST nur einen Bool. Für den Flugschreiber entsteht eine Detail-Variante **`{ result, value, threshold }`** mit **voller Parität zwischen Hauptprogramm und `aiWorker.js`** (`MASS_WARFARE`). Mitgeschrieben wird **ausschließlich** für Einheiten im Debug-Kreis (außerhalb Zero-Cost). **Paritätstest in `tests/debugCapture.test.js` Pflicht.**
+  - Der vorhandene Stuck-Detector (`botManager.js ~1447`) wird an das `STUCK`-Event von `debugCapture.js` angebunden (nur für Einheiten im Kreis).
 
 ## 5. HIERARCHISCHE `2D-BFS`, ARCHETYP-TILE-NUTZUNG, STAU & MÖRSER-DISTANZ
 - **Zwei-Stufen-BFS (`[IMPLEMENTED v1.6]`)**:
@@ -91,7 +94,14 @@
   - **Schwerer Sturm (`juggernaut`):** Stopp `9–12m` (`MINIGUN`; `7–8m` `FLAMETHROWER`) · Nachrücken `> 14m` (`> 9.5m` Flamer) oder `!hasLos`
   - **Panzer (`siege_tank`, `light_apc`):** Stopp `14–20m` (`maxRange * 0.65`, min `12m`) · Nachrücken `> maxRange * 0.85` oder `!hasLos`
   - **Drohnen (`spotter_drone`, `interceptor_drone`):** Stopp `14–20m` auf Flughöhe · Nachrücken `> maxRange * 0.92` oder `!hasLos`
-  - **Nahkampf-Spezialisten (`leech`, `mine_dog`, `mole_sapper`):** `3.5–5.5m` (respektiert `rA + rB + 1.0m` Separation)
+  - **Nahkampf-Spezialisten (`leech`, `mine_dog`, `mole_sapper`):** `3.5–5.5m` (respektiert `rA + rB + 1.0m` Separation) — **`[PLANNED P5b]` ersetzt (`[SUPERSEDED by v1.9-plan6]`):**
+    - **`leech`**: neues Profil **`support_emp`** mit **`14–18 m`** (nutzt EMP-Reichweite `26 m`, statt bis auf `5 m` vorzulaufen).
+    - **`mine_dog`**: **`10–12 m`**, nur zum Minenlegen nah ran.
+    - **`mole_sapper`**: an der Oberfläche **`8–10 m`**.
+    - **`aegis`** bleibt gewollt bei **`6.5–10 m`**.
+  - **`[PLANNED P5b]` Friendly-Fire-Blockade (`Seitschritt`):** Steht ein Verbündeter **`> 0.6 s`** in der Schusslinie → **`Seitschritt 2–3 m`**, statt stehen zu bleiben.
+  - **`[PLANNED P5b / P5d]` Pflicht-Abstandstest:** Automatisierter Laufzeit-Test gegen eine Abstandstabelle über alle Chassis (**`17` in `P5b`**, datengetrieben **`19` inkl. `pyro` & `grenadier` in `P5d`**), damit keine Abstandsregressionen mehr auftreten.
+  - **`[PLANNED P5d]` Neue Profile `pyro` & `grenadier`:** `pyro` übernimmt **`6.5–8.0 m`** (`heavy_assault_flamer` von `juggernaut` `[SUPERSEDED by v1.9-plan6]` bzw. auf `pyro` übertragen); `grenadier` hält **`18–24 m`** (`min 5 m`).
 - **`[IMPLEMENTED v1.9-p2b]` `#5` Engstellen-Ausweichmanöver, `blockedCells` & globale Stuck-/Umweg-Erkennung:** `getUnitYieldPriority()` (`siege_tank 10 > light_apc 9 > heavy_mortar_walker 8 > juggernaut 7 > awacs_rover 6 > aegis 5 (+2 mit aktivem Schild) > standard 3 > light 2`) + `findCorridorYieldSpot()` lösen Gegenverkehr in engen Gängen (`isCorridorTight`); `directBFS` unterstützt `blockedCells` (`collectNearbyBlockedCells`, Fallback ohne Blockierung); `navigateToGoal()` routet **alle** Bot-Aktionen (inkl. `RETREAT`, `FOLLOW`, `FLANK_*`, `COVER_ME`, Mörser-Band, Patrouille & `siege_tank` aus/in Home-Zone); 3-stufiger Fenster-Stuck-Detektor (`0.55s`, `<0.22m`: Tier 1 Replan + Wall-Nudge, Tier 2 Umweg `±60°/±90°/±120°/180°`, Tier 3 weiter Umweg + `_relaxedVehicleNav`).
 - **`[IMPLEMENTED v1.9-p2b]` `#7` KI-Dauerfeuer (Option A) & `#19` `A_SHIELD`-Skip:** `AI_AUTOFIRE_CONFIG` lässt KI-`SMG`/`MG`/`MINIGUN`/`COAX_MG`/`FLAMETHROWER`/`AUTO_CANNON` bei freier `LOS` kontinuierlich mit moderater Streuung (`spreadByWeapon` + `movingSpreadBonus` + `suppressSpreadBonus`) bis Magazinende/Auto-Reload feuern (`einzelschuss` ausgenommen). Ist der Ägis-Schild gebrochen (`aegisShieldBroken` / `aegisShieldHp <= 0`), überspringt `evaluateUnitChips()` `A_SHIELD` sofort (auch innerhalb der `0.6s`-Hysterese!) und `botManager.js` verhindert Reaktivierung bis zur Regeneration (`updateAegisShieldRecharge`).
 - **`[IMPLEMENTED v1.9-p2b]` `#28` Crowd-Separation & Geschwindigkeits-Cap:** `enforceUnitSpacing(allBots, dt)` und `stepAutonomousMove` nutzen `dt`-skalierten, massengewichteten Push (`pushTotal = Math.min(pushLimit, overlap) * wA/wB`, `A_WAIT` `+2.5` Masse, aktiver Ägis-Schild `+1.5` Masse), `corridorMinGapM: 0.45` nur bei engen Gängen + min. 1 Nicht-Fahrzeug, rechten Tangentialfluss (`0.45`), harten Schritt-Deckel (`<= 1.15×` Chassis-Speed) & signierte `forwardSpeed`-Projektion (`playerController.js:applySoftBotSeparation` ebenfalls `dt`-skaliert).
@@ -119,10 +129,11 @@
   - `EISENFAUST`: Belagerung (`siege_tank`, `juggernaut`, `heavy_mortar_walker`, `SPERRFEUER`).
   - `PHANTOM_ZELLE`: Hinterhalt (`ghost`, `BUSH`, `MINE_GLUE`+`MINE_ACID`, `FEUER_ERWIDERN`, späte `Go-Codes`).
   - `BLITZ_SCHWARM`: Tempo (`scout`, `mine_dog`, `spotter_drone`, schnelle Flanken).
+  - **`[PLANNED P5d]` Zusammenspiel „Brandtrupp“ (`2× grenadier + 1× pyro + 1× aegis`):** Der `grenadier` (`18–24 m`) räumt Scouts, Spotter und Geschütze hinter Deckung weg, scheucht Busch-Camper auf (`3 s` Reveal) und legt Rauch (`A_SMOKE_COVER`); der `pyro` stößt darunter mit Nachbrenner (`2 s +60%`) auf `8 m` vor; ein `aegis` deckt davor. Konter: `ghost`/Sniper + Drohnen. Beide neuen Bots sind vollwertig in `AI_DOCTRINES` & `generateTrainingArena` eingebunden.
   - **Trainings-Synthese**: Wählt passende Doktrin & synthetisiert Gegner-Squad exakt in **`[0.92..1.08] * playerPowerScore`** (skaliert mit `difficultyFactor`); verleiht fehlende Schlüssel-Konter als **`[LEIH-BOT]`**.
 - **`DOME_SHIELD`-Konter-KI**: Nahkämpfer rushen Generator-Kern (`50 HP`), `leech`/`EMP` zielen auf Überladung, `ghost` nutzt `RAILGUN`-Durchschlag.
 - **`[IMPLEMENTED P5a]` `A_SMOKE_COVER` `LOS`-Block, `allowBreakableSightline` & opportunistisches Item-/`MED_PAD`-Aufsammeln (`P5A-BATTLEFIELD-FLOW`):** Aktive Rauchwolken unterbrechen für `7.0s` (`6–8s`, Nahbereich `<=1.5m` frei) die KI-`LOS`; `botManager.js` nutzt für die Schussfreigabe **`allowBreakableSightline: true`** (schießt durch `TILE.WINDOW`, **ohne** `TILE.CRATE` absichtlich als Ziel zu wählen und **ohne** `checkLineOfSight` für `tests/voxelDdaWeapons.test.js:100` zu ändern!). Sieht ein KI-Bot (`findOpportunisticPickupTarget`) einen offenen Drop (`MEDKIT`/`AMMO_BOX`/`AMMO_CRATE`) oder nahes `TILE.MED_PAD` in direkter `LOS` (`<=14m`, Rauch blockiert), läuft er kurz hin, wenn **(a)** HP `<75%` bzw. Munition `<65%` **oder (b)** er frei läuft (`!isFiring`) und Nutzen besteht (`hp < maxHp` / `ammo < 100%`) — *blockiert bei Prio-5-Notfallrückzug unter Beschuss oder manuellem `HALTEN`/`WAIT`.*
-- **`[PLANNED P5b]` Commander-Fokus-Ziel-KI, Spotter-Mörser-Synergie & Squad-Funk:** Durch Spieler per `MMB`/`Y` kurz markierte Hauptfeinde (`commanderFocusTarget` / `markedTimer`) überschreiben bei eigenen KI-Bots in `<=30m` (außer Prio-5-Notfall `RETREAT`/`AMMO_EMPTY`) die Zielpriorität bis Ziel-Tod oder Timeout (`12–15s`), danach automatische Rückkehr zum normalen Chip-Stack. **Artillerie-Leitstrahl (`F_MARK` + eigene Mörser):** Durch Spieler oder `spotter_drone`/`awacs_rover` markierte Ziele gewähren eigenen Mörsern (`mortar`/`heavy_mortar_walker`) **`-35%` Streuung** + blinkendes Ziel-Ring-Signal. Wichtige Chip-/Kampfereignisse triggern gedrosselte **Squad-Funk-Einzeiler** (`1.8s` Mini-Ticker + `squad_callout_*`).
+- **`[PLANNED P5b]` Commander-Fokus-Ziel-KI, Spotter-Mörser-Synergie & Squad-Funk:** Durch Spieler per `MMB`/`Y` kurz markierte Hauptfeinde (`commanderFocusTarget` / `markedTimer`) überschreiben bei eigenen KI-Bots in `<=30m` (außer Prio-5-Notfall `RETREAT`/`AMMO_EMPTY`) die Zielpriorität bis Ziel-Tod oder Timeout (`12–15s`), danach automatische Rückkehr zum normalen Chip-Stack. **Artillerie-Leitstrahl (`F_MARK` + eigene Mörser):** Durch Spieler oder `spotter_drone`/`awacs_rover` markierte Ziele gewähren eigenen Mörsern (`mortar`/`heavy_mortar_walker`) **`-35%` Streuung** + blinkendes Ziel-Ring-Signal. Wichtige Chip-/Kampfereignisse triggern gedrosselte **Squad-Funk-Einzeiler** (`1.8s` Mini-Ticker + `squad_callout_*`). **Gefahren-Ausweichen (`S_DANGER_ZONE`):** Bots weichen rollenden Panzern (`siege_tank`/`light_apc`, Tempo `>= 0.6 m/s`) bei **`< 4 m`** aus (`P5b`) und meiden `pyro`-Brandlachen (`P5d`).
 - **`[IMPLEMENTED P5a]` `DOME_SHIELD`-Schutz-KI (`findProtectiveDomeTarget`):** Beschädigte eigene Bots (`<50% HP`) suchen aktive eigene Energieglocke im Radius `<=15m` bei freiem Platz (`<=4` Bots/Glocke; `_retreatDomeId` sauber zurückgesetzt!) und feuern geschützt von innen nach außen.
 - **`[PLANNED P5c]` KI-Zielhöhe (`aimHeightRatio`) & Sniper-Headshot-KI**: Ersetzt starres `targetY = (target.y ?? 0) + 0.9` in `botManager.js`: Standard-KI (`MG`/`SMG`/`scout`/`hunter`/`aegis`) zielt auf Center-of-Mass (`relY ≈ 0.52`, natürliche Streuung aus `AI_AUTOFIRE_CONFIG` liefert Torso-/Kopf-/Bein-Trefferverteilung); **`ghost` (Sniper / `SNIPER_RIFLE` / `RAILGUN`)** zielt auf stehende/markierte (`F_MARK`) Ziele hoch auf Kopfhöhe (`relY ≈ 0.86`, mit `sniperAimPrep` + 3D-Laser-Telegraphing), senkt aber bei schnell bewegten/strafenden Zielen (`speed > 2.5 m/s`) auf oberen Torso (`relY ≈ 0.65`) bzw. addiert leichten vertikalen Jitter (Anti-Aimbot-Frust).
 - **3. Fraktion (`team: 'NEUTRAL_HOSTILE'`)**: Greift alle Teams an (`AUTO_TURRET`, `ROGUE_TANK`, `EMP_PYLON`, `NEUTRAL_SPAWN` mit getesteten Chip-Archetypen statt Zufalls-Chips). Vollständige Allianz-/Leaderboard-/Minimap-Integration (`K6`) -> `[DEFERRED P8]`.

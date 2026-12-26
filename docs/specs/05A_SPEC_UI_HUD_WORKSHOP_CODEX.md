@@ -159,3 +159,18 @@ Erreichbar via Zahnrad (Ebene 1) & `ESC`-Pause; Änderungen triggern `ui_setting
 - **Gag- & Stadion-Deko-Einstellungen (`[IMPLEMENTED v1.9-ui]`, `v1.9-plan5`, `settingsModal.js`):** **`1` Hauptschalter** `Gags & Stadion-Deko` (`gameplay.stadiumGagsEnabled`, Default `AN`, **entkoppelt vom Grafik-Preset** — bleibt auch auf `PERFORMANCE`/`LOW` nutzbar!) + **`3` Einzel-Audio-Toggles** (`audio.gagReverseBeep`, `audio.gagElevatorMusic`, `audio.gagHomeQuietZone`, alle Default `AN`).
 - **Portal-Stil Stadion-Durchsagen-Ticker (`[PLANNED v1.9-audio]`, `v1.9-plan5`):** Kompakter, trockener Einzeiler-Ticker (nur Highlights: Headshot, Tank-Kill, Mauer-Crash, Team-Lead, Squad-Wipe; **`18–25 s` Anti-Spam-Cooldown**, `stadium_pa_chime`, 100 % offline & abschaltbar über `gameplay.stadiumGagsEnabled`).
 - **„Upgrade bereit!“-HUD-Blink (`[PLANNED P7]`, `v1.9-plan5`):** Dezentes kurzes Aufleuchten am Waffen-/Upgrade-Hinweis (`<=1 Hz`), sobald genug Scrap für ein verfügbares Upgrade vorliegt.
+- **`[PLANNED v1.9-ui-hf]` Testbefunde & Hotfixes nach `v1.9-ui` (`v1.9-plan6`):**
+  - **Zielfernrohr-HUD (`combatHud.js ~330–350`):** Scope-Vignette (`z-index: 22`, `box-shadow: 9999px` 94 % Schwarz) verdeckt derzeit alles → **Munition (unten rechts) und Radar (oben) liegen im Scope über der Vignette** und sind voll lesbar.
+  - **Wetter-Modifikator-Panel-Überlappung (`#tw-env-right`):** Überlagert rechts den Munitionsblock → verschieben, **keine HUD-Überlappungen mehr** (Kollisionsprüfung der HUD-Ecken).
+  - **Reine Wabenform (`.tw-hud-br`, `theme.css`):** Rechteckigen Rahmen (Border + `--chamfer-md`-Clip) um den 3er-Hex-Cluster entfernen → **nur noch reine Waben**.
+  - **`F2`-Beschriftung (`ui.js:108,660`):** Spickzettel & Start-Footer auf **`DevMode`** korrigieren (statt „Audio-Mixer“).
+- **`[PLANNED v1.9-feel1]` 3D-Menü-Plate & 3D-Waben-HUD (`v1.9-plan6`, Details `08` §10):** Startmenü + alle Titel-Menüs als CSS-3D-Plates (nur `transform`/`opacity`, kein `backdrop-filter`, `prefers-reduced-motion` ohne Neigung); 3D-Waben-HUD (DOM/SVG `0` DC, Helm-Trägheit `1–2 px` abschaltbar, statisches Riss-Overlay bei wenig HP).
+- **`[PLANNED v1.9-p3]` Editierbare Bot-Rufzeichen & Squad-/Config-Benennung (`v1.9-plan6`):**
+  - Editierbare Bot-Rufzeichen (Vorschläge: **`ROSTNAGEL`**, **`BOLZEN`**, **`KIESEL`**, **`SCHRAUBE`**, **`ZANGE`**; erscheinen in **Killfeed**, **Bonus-MVP** und **Memory-Core**).
+  - Benennung von **Squads** und **Einheiten-/Chip-Konfigurationen** (im KI-Steckbrief bei Export/Import). IST: nur das Commander-Rufzeichen ist editierbar (`ui.js ~493`), der Import liest `squadName` (`ui.js ~2422`).
+- **`[PLANNED P5d]` Vollwertige Einbindung `pyro` & `grenadier` in allen UIs (`v1.9-plan6`):**
+  - **3D-Live-Galerie (`unitGalleryModal.js`):** wächst von `18` (`2×9`) auf **`20` Modelle (`2×10`)** inkl. Waffen-Sound-Test & voller Detail-Karte.
+  - **Werkstatt / Scrap-Shop (`workshopView.js`):** `19` Einheiten (`pyro` T2 `350 Scrap`, `grenadier` T1 `200 Scrap`, `testerMode` schaltet beide frei).
+  - **Chip-Editor (`chipEditor.js`):** beide im Dropdown, `DEFAULT_CHIP_CONFIGS` (`19`), 3D-Inspector, `analyzeChipStack` `0` Fehler.
+  - **Codex / Feldhandbuch (`fieldManualModal.js` Tab 2):** `19` Einheiten inkl. Konter/Rolle.
+  - **Settings (`settingsModal.js`):** neue Toggles für Helm-Trägheit (`v1.9-feel1`) & Solo-Micro-Hitstop (`P5c`).

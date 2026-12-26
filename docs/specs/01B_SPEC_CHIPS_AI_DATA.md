@@ -1,9 +1,9 @@
 # 01B_SPEC_CHIPS_AI_DATA.md — 62 CHIPS, DEFAULT-STACKS (LIVE b4391ac), OVERCLOCK & KI-DATEN
-# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/b4391ac] · [PLANNED P5] · [DEFERRED P6]
+# TACTICAL WARFARE v1.9-ui IST / v1.9-plan6 Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/b4391ac/P5a] · [PLANNED v1.9-p3/P5b/P5d] · [DEFERRED P6]
 # OWNS_FILES: src/config/chipsConfig.js, src/config/balanceConfig.js, src/gameplay/chipEvaluatorCore.js, src/gameplay/aiWorker.js, src/gameplay/botManager.js
 # EXPORTS_SOT: CHIP_CATALOG, CHIP_COSTS, CHIP_IDS, CHIP_CATEGORY_COLORS, OVERCLOCK_SYNERGIES, ENV_REFLEX_MODES, DEFAULT_CHIP_CONFIGS, getDefaultChipStack, TRAINING_POWER_MATCH_BAND, AI_DOCTRINES, CLUSTER_TEMPLATES
-# INVARIANTS: Exakt 62 eindeutige Chips (15 SENSOR / 26 AKTION / 15 BEDINGUNG / 6 FUNK; +F1 A_DUCK/C_DUCKING [DEFERRED P6] -> 64) | Alle 17 Chassis mit 5-Prio-DEFAULT_CHIP_CONFIGS (Live-Sync b4391ac) | S_OPTIMAL_RANGE bleibt strikt auf optimalRange
+# INVARIANTS: Exakt 62 eindeutige Chips (15 SENSOR / 26 AKTION / 15 BEDINGUNG / 6 FUNK; +F1 A_DUCK/C_DUCKING [DEFERRED P6] -> 64) | 17 Chassis IST mit 5-Prio-DEFAULT_CHIP_CONFIGS (Live-Sync b4391ac; Ziel 19 in P5d: +pyro, +grenadier) | S_OPTIMAL_RANGE bleibt strikt auf optimalRange
 # TESTS: tests/configIntegrity.test.js, tests/chipsAiWorker.test.js, tests/chipEditorBattleplan.test.js, tests/phase1DeterminismAndParity.test.js, tests/phase4RegressionFixes.test.js
 
 ## 1. MASTER CHIP CATALOG (`CHIP_COSTS` — ALLE 62 EINDEUTIGEN CHIPS, `[IMPLEMENTED v1.6]`)
@@ -22,7 +22,7 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 | `S_OBJECTIVE` | 1 | `[P1]` | Extraktion/Pedestal/Schott/Relais/Resupply | Liefert Richtung & Distanz zum Missionsziel. | Verhindert Stehenbleiben nach gewonnener Schießerei. |
 | `S_ALLY` | 1 | Scrap `100` | Radius; Filter braucht Ammo/Reparatur | Findet Verbündete mit Nachschubbedarf. | Pflicht-Sensor für `Mule-Bot` & `Techniker`. |
 | `S_SOUND` | 2 | Scrap `120` | `15m` ohne LOS; erkennt `A_BURROW` | Hört Schritte, Schüsse & Tunnelbohrer ohne Sicht. | Kontert `BUSH`-Verstecke und `MOLE_SAPPER`. |
-| `S_DANGER_ZONE` | 1 | Scrap `100` | Hazards/Minen/Granaten/Geysire | Warnt vor Boden-Gefahren im Umfeld. | Erhöht Überlebensrate bei `AIRSTRIKE`/`THERMAL_VENT`. |
+| `S_DANGER_ZONE` | 1 | Scrap `100` | Hazards/Minen/Granaten/Geysire + `[PLANNED P5b]` Panzer-Überrollgefahr `<4m` + `[PLANNED P5d]` `pyro`-Brandlache | Warnt vor Boden-Gefahren im Umfeld. | Erhöht Überlebensrate bei `AIRSTRIKE`/`THERMAL_VENT`, Panzern & Brandlachen. |
 | `S_ROLE` | 1 | Scrap `100` | `front/mid/back/flank` | Liest abgeleitete Cluster-Rolle aus. | Erlaubt universelle Chip-Builds für alle Formationen. |
 | `S_CHOKEPOINT` | 2 | Scrap `120` | Engstelle `<3m` | Erkennt schmale Durchgänge für Hinterhalte. | Ideal mit `A_MINE` oder `A_OVERLOAD` kombinierbar. |
 | `S_OPTIMAL_RANGE` | 1 | `[P1]` | Waffen-`optimalRange` *(NICHT `maxRange`! `R2`)* | Prüft ideale Kampfdistanz (spart Ammo). | Teil des `Ghost`-Overclock-Synergie-Sets. |
@@ -121,9 +121,16 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 
 *(Stufe-3-Fix: `[SUPERSEDED]` v1.7-P4/b4391ac hatte Prio 5 `C_HP_BELOW(20%) -> A_OVERLOAD` vor Prio 2 `C_HP_BELOW(18%) -> A_RETREAT`, was `A_FIRE`/`A_RETREAT` dauerhaft verdeckte. Jetzt widerspruchsfrei: `A_OVERLOAD` erst bei `<15%` & Feind `<=6m` mit echter `1.5s`-Laufzeit-Ausführung in `botManager.js`, danach Prio 4 `A_RETREAT (<30%)`, Prio 3 `A_GROUND_SLAM`, Prio 2 `A_FIRE`, Prio 1 `A_MOVE`.)*
 
+### 3.1 `[PLANNED P5d]` Geplante `DEFAULT_CHIP_CONFIGS` für `pyro` & `grenadier` (`17 -> 19` Chassis)
+*Beide neuen Bots werden **vollwertig** in den Chip-Editor (Dropdown, `getDefaultChipStack`, 3D-Inspector, `analyzeChipStack` 0 Fehler), in `AI_DOCTRINES`, in die `3D-Live-Galerie`, Werkstatt & sämtliche Kampfarenen eingebunden:*
+| Chassis | Prio 5 | Prio 4 | Prio 3 | Prio 2 | Prio 1 |
+|---|---|---|---|---|---|
+| `pyro` *(`[PLANNED P5d]`)* | `C_HP_BELOW(30%) -> A_RETREAT` | `S_DANGER_ZONE -> A_MOVE` | `C_ENEMY_NEAR(12m) + C_HAS_LOS -> A_FIRE` | `S_THREAT + C_NO_LOS -> A_FLANK` | `S_OBJECTIVE -> A_MOVE` |
+| `grenadier` *(`[PLANNED P5d]`)* | `C_HP_BELOW(30%) -> A_RETREAT` | `S_CROWD_COUNT(2) + C_ENEMY_NEAR(20m) -> A_GRENADE` | `S_SUPPRESSED + C_UNDER_FIRE -> A_SMOKE_COVER` | `S_OPTIMAL_RANGE + C_HAS_LOS -> A_FIRE` | `S_OBJECTIVE -> A_MOVE` |
+
 ## 4. `AI_DOCTRINES`, `CLUSTER_TEMPLATES` & `TRAINING_POWER_MATCH_BAND` (`[IMPLEMENTED v1.6]`)
 - `TRAINING_POWER_MATCH_BAND=[0.92, 1.08]`.
-- `AI_DOCTRINES` (`botManager.js`): `EISENFAUST` (`SPERRFEUER`: `siege_tank`, `juggernaut`, `heavy_mortar_walker`, `aegis`) | `PHANTOM_ZELLE` (`FEUER_ERWIDERN`: `ghost`, `mole_sapper`, `leech`, `hunter`) | `BLITZ_SCHWARM` (`FEUER_FREI`: `scout`, `mine_dog`, `spotter_drone`, `light_apc`).
+- `AI_DOCTRINES` (`botManager.js`): `EISENFAUST` (`SPERRFEUER`: `siege_tank`, `juggernaut`, `heavy_mortar_walker`, `aegis`) | `PHANTOM_ZELLE` (`FEUER_ERWIDERN`: `ghost`, `mole_sapper`, `leech`, `hunter`) | `BLITZ_SCHWARM` (`FEUER_FREI`: `scout`, `mine_dog`, `spotter_drone`, `light_apc`). **`[PLANNED P5d]`:** `pyro` & `grenadier` („Brandtrupp“ mit `aegis`) in `AI_DOCTRINES` (`EISENFAUST`/Sturm-Pool) & `generateTrainingArena` voll aufnehmen.
 - `CLUSTER_TEMPLATES`: `Speerspitze` (`rot=0,hdg=0,FEUER_FREI,front`) | `Geist-Flanke` (`rot=90,hdg=45,FEUER_ERWIDERN,flank`) | `Feuerschutz` (`rot=0,hdg=0,SPERRFEUER,back`) | `Pendel-Logistik` (`rot=180,hdg=0,FEUER_ERWIDERN,pendulumMode=true,back`).
 
 ## 5. UMUGESETZTE & GEPLANTE KI-PARAMETER (`[IMPLEMENTED v1.7-P3]`, `[PLANNED P5]`, `[DEFERRED P6]`)
@@ -131,6 +138,7 @@ Farben (`CHIP_CATEGORY_COLORS`): `SENSOR=#00D8FF` (`15`) | `AKTION=#00E676` (`26
 - **`[IMPLEMENTED v1.7-P3]` `STUCK_DEADLOCK` (#7)**: `stuckNetProgressMin=0.15m / 0.5s` (gemessen *nach* Separation!).
 - **`[PLANNED P5]` `RANGE_KEEPING_BASE` (`G1/G2`, `Kritik #18`)**: Ring `[minRange + margin, maxRange - margin]` mit **`±1.5m` Hysterese-Totband**; Chips überschreiben Basis-Reichweite **nur mit `rangeOverride: true`**; Nahkampf (`CLUB`, `FLAMETHROWER`) ausgenommen; **`S_OPTIMAL_RANGE` bleibt strikt auf `optimalRange` (`R2`)**.
 - **`[PLANNED P5]` `K4` Search & Secure (`Kritik #18`)**: Automatische Wrack-/Loot-/Minensicherung nur wenn `C_NO_ENEMY` wahr.
+- **`[PLANNED v1.9-p3]` `#27` Granaten-Erweiterung (Bot-Zuordnung `[SUPERSEDED by v1.9-plan6]`):** In `v1.9-p3` bleibt nur die Erweiterung der Granaten-Items (**Splitter / Rauch / Leucht**); die Bot-Zuordnung übernimmt in **`P5d`** der neue **`grenadier`** (Werfer + Handgranate).
 - **`[DEFERRED P6]` `F1` Geplante Zusatz-Chips (`A_DUCK` / `C_DUCKING`)**:
   - `A_DUCK` (Aktion): Sniper/Infanterie duckt sich hinter Deckung (kleinere Trefferfläche, schwerer treffbar).
   - `C_DUCKING` (Bedingung): Wahr, wenn die Einheit aktuell geduckt ist.
