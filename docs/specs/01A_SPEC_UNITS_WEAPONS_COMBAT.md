@@ -206,3 +206,25 @@
   - **Stagger-Immunität**: `staggerImmuneSec ~ 2.0–2.5 s` pro Einheit.
   - **Wirkung**: Schusskadenz (`fireCd`/`aiFireCd`) **`+0.35–0.55 s`**; laufendes Magazin-Nachladen (`reloadTimer`) **nicht** auf `0` zurücksetzen, nur kurz **`+0.30–0.45 s`** pausieren/verzögern; bei MG-Dauerfeuer optional nur leichtes **Suppression-`+spread` (`~0.8 s`)**.
   - **Ego-Kamera-Kick**: Schwerer Treffer (`>= 20 DMG`) stößt Ego-Kamera kurz **`~1–2°`** von der Trefferrichtung weg an.
+
+### 7.5 Ego-Augenhöhen, `DOME_SHIELD`-Ausbau & Richtungsabhängige 18-Bot-Todesanimationen (`[PLANNED v1.9-feel1 / P5]`)
+- **Bot-spezifische Ego-Augenhöhen (`[PLANNED v1.9-feel1]`, `CHASSIS_STATS[id].eyeHeight`):**
+  - `mine_dog` / `leech` / `mole_sapper`: `~1.00–1.10m` | `scout` / `ghost`: `~1.35–1.40m` | `hunter` / `aegis` / `mortar` / `engi` / `mule`: `~1.50–1.60m` | `siege_tank` / `light_apc` / `awacs_rover` (Turmluke): `~1.75–1.90m` | `juggernaut` / `heavy_mortar_walker`: `~2.15–2.30m` | Drohnen (`spotter_drone`, `interceptor_drone`, `CARGO_DRONE`): `flightAltitude`.
+- **`DOME_SHIELD`-Ausbau (`[PLANNED P5]`, `DOME_SHIELD_CONFIG`):**
+  - **Einweg-Ballistik:** Eigene Schüsse aus dem Inneren nach außen gehen frei durch (`dist(shooter, dome) < r && shooter.team === dome.team`); Feindfeuer von außen wird geblockt (schwere Piercing-Waffen `RAILGUN`/`TANK_CANNON` durchdringen gedämpft).
+  - **Status-Anzeige:** Laufzeit + HP-Verbrauch sichtbar durch Farbstufen (`Blau/Smaragd → Amber → Rot`) sowie schrumpfenden Energie-Ring am Boden/Scheitel (`1` Instanz).
+  - **Regen- / `ION_STORM`-Synergie (epilepsie-sicher & planbar):** Bei Starkregen / `ION_STORM` unruhiges Pulsieren (`<=1 Hz`) + Regen-Funken + **planbar `+50%` Energieverlust oder `25%` Streuschaden** statt unfairem Zufallsdurchlass.
+  - **KI-Schutz-Rückzug:** Beschädigte Verbündete (`<50% HP`) in `<15m` ziehen sich in eine eigene aktive Glocke zurück bis Cap `<=4` Bots/Glocke.
+- **Richtungsabhängige Kopftreffer & Gewichtsklassen-Todesanimationen (`[PLANNED P5]`, `lastHitDir` / `lastHitZone`, alle 18 Einheiten):**
+  - `applyDamageToBot()` speichert normierten Schussrichtungsvektor `lastHitDir` + `lastHitZone` (aus `HITZONE_CONFIG`).
+  - **Nicht-tödlicher Kopftreffer (`HITZONE_CONFIG.head`):** `headPivot` knickt in `lastHitDir` weg (`±0.55 rad`) und richtet sich nach dem `0.5s`-Stun wieder auf.
+  - **Prozedurale Todesanimationen (`dyingBots`-Pool-Cap `10–12`, kollisionsfrei -> erst am Boden Explosion + Verschwinden; Pool-Überlauf -> Sofort-Explosion):**
+    - *Leichte Humanoide (`scout`, `ghost`, `0.55–0.65s`):* Kopf knickt in `lastHitDir`, Visor erlischt sofort, schnelles Kippen in `lastHitDir` -> Explosion.
+    - *Mittlere Humanoide (`hunter`, `aegis`, `mortar`, `0.70–0.85s`):* Visor aus, kurzes Einknicken (`0.20s`), Schild/Mörserrohr kippt mit in `lastHitDir` -> Explosion.
+    - *Schwere Mechs (`juggernaut`, `1.20–1.45s`):* Kopf sinkt in `lastHitDir`, Miniguns stoppen mit Funken, sackt langsam in die Knie, **verharrt `~0.25s`** kniend unter Rauch, kippt erst dann träge & wuchtig in `lastHitDir` -> 2-Stufen-Explosion.
+    - *Kleiner Spinnenbot & Hund (`leech`, `mine_dog`, `0.55–0.70s`):* Einschlagseite hebt leicht ab, Kippen/Überschlag in `lastHitDir`, `6`/`4` Beine zucken/klappen ein -> Explosion.
+    - *Schwerer Spinnen-Walker (`heavy_mortar_walker`, `1.25–1.50s`):* Sensor/Mörser neigt in `lastHitDir`, hintere Beine geben ungleichmäßig nach, Rumpf sackt durch, **verharrt `~0.25s`** qualmend, kippt schwer in `lastHitDir` -> schwere Explosion.
+    - *Kompakte Ketten-/Rad-Bots (`engi`, `mole_sapper`, `mule`, `awacs_rover`, `0.70–0.90s`):* `engi` Oberkörper knickt über Hüftkragen in `lastHitDir` + verharrt `0.25s`; `mole_sapper` Bohrer stoppt ruckartig + Wanne neigt in `lastHitDir`; `mule`/`awacs_rover` nicken in `lastHitDir` (`awacs_rover` Radar-Dom knickt ab).
+    - *Schwere Panzerfahrzeuge (`light_apc`, `siege_tank`, `0.65–0.95s`):* Wanne zuckt in `lastHitDir`, Turm verkantet schief, Rauch-/Funkenstoß aus Luke (`0.45–0.65s`), danach 2-Stufen-Explosion (opt. Turmdach-Debris bei `siege_tank`) + sauberer Zerfall ohne blockierende Dauer-Wracks.
+    - *Flugdrohnen (`spotter_drone`, `interceptor_drone`, `CARGO_DRONE`):* `DRONE_CRASH_CONFIG`-Absturz erweitert um **Absturz-Drall in `lastHitDir`**.
+

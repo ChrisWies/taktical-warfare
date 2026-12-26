@@ -109,6 +109,8 @@
   - `BLITZ_SCHWARM`: Tempo (`scout`, `mine_dog`, `spotter_drone`, schnelle Flanken).
   - **Trainings-Synthese**: Wählt passende Doktrin & synthetisiert Gegner-Squad exakt in **`[0.92..1.08] * playerPowerScore`** (skaliert mit `difficultyFactor`); verleiht fehlende Schlüssel-Konter als **`[LEIH-BOT]`**.
 - **`DOME_SHIELD`-Konter-KI**: Nahkämpfer rushen Generator-Kern (`50 HP`), `leech`/`EMP` zielen auf Überladung, `ghost` nutzt `RAILGUN`-Durchschlag.
+- **`[PLANNED P5]` Commander-Fokus-Ziel-KI**: Durch Spieler markierte Hauptfeinde (`commanderFocusTarget` / `markedTimer`) überschreiben bei eigenen KI-Bots in `<=30m` (außer Prio-5-Notfall `RETREAT`/`AMMO_EMPTY`) die Zielpriorität bis Ziel-Tod oder Timeout (`12–15s`), danach automatische Rückkehr zum normalen Chip-Stack.
+- **`[PLANNED P5]` `DOME_SHIELD`-Schutz-KI**: Beschädigte eigene Bots (`<50% HP`) suchen aktive eigene Energieglocke im Radius `<=15m` bei freiem Platz (`<=4` Bots/Glocke) und feuern geschützt von innen nach außen.
 - **3. Fraktion (`team: 'NEUTRAL_HOSTILE'`)**: Greift alle Teams an (`AUTO_TURRET`, `ROGUE_TANK`, `EMP_PYLON`, `NEUTRAL_SPAWN` mit getesteten Chip-Archetypen statt Zufalls-Chips). Vollständige Allianz-/Leaderboard-/Minimap-Integration (`K6`) -> `[DEFERRED P8]`.
 - **Missions-Sonder-KIs**: `VIP_UNIT` (Folge/Deckung, `Q`/`E`) | `CONVOY_AI` (Wegpunkt-Eskorte Nord->Süd) | `STEALTH_ALARM_STATE` (`ALARM=false` schwache Patrouillen; `ALARM=true` alle `GATE` zu + `juggernaut`-Verstärkung).
 

@@ -175,3 +175,31 @@
   - **5 `ULTRA`-Geheimzutaten (`v1.9-gfx2`)**: (1) **`PMREMGenerator` / `RoomEnvironment` (IBL)** für echte Metall-Reflexionen, (2) **additive God-Rays / volumetrische Lichtkegel** + leichter Hallennebel, (3) **`RoughnessMap`-Kontrast** (matte Panzerung/Beton vs. glänzender Ölfleck/Gitterrost), (4) **kühl/warme Farb-Dramaturgie** (Stahlblau + Gelb/Orange-Akzente/Schweißfunken + Cyan-Visiere), (5) optionaler **3D-Hangar-Hintergrund** (wählbar gegen Arena-Überflug).
 - **Keine Hardware-Sperre (`ULTRA` auf Notebook testbar)**: `ULTRA` bleibt frei im Settings-Dropdown wählbar (optionaler UI-Hinweis `„starke GPU empfohlen“`), rendert identisch auch auf Intel iGPUs (langsamer, ideal für Galerie / `[KAMERA / SHOWCASE]` / Drohnen-Pause).
 - **Epilepsie-Guardrail**: Bloom (`ULTRA`), Wandlampen-Flackern (`D2`) & `ION_STORM`-Blitze unterliegen strikt `<=0.10s` / `<=1 Hz`.
+- **Wetter- & Oberflächen-Details (`[PLANNED v1.9-gfx1 / v1.9-gfx2]`):** `v1.9-gfx1` backt Waben-/Technikplan-Wandtexturen in `textureAtlas.js` (`0` Extra-DC) + optionale 2D-Visier-Randtropfen (keine Tropfen auf 3D-Bot-Rüstungen); `v1.9-gfx2` (`HIGH`/`ULTRA`) ergänzt nassen PBR-Glanz & leichten Frost-Tint auf Bot-Rüstungen bei Regen/Schnee.
+
+## 12. 18-BOT SCHUSS-DYNAMIK, HUMPELN, HEILUNGS-RESET & VIEWMODELS (`[PLANNED v1.9-gfx1 / v1.9-feel1 / v1.9-feel2 / P5]`)
+- **3rd-Person-Schuss-Dynamik für alle 18 Einheiten (`[PLANNED v1.9-feel2]`, `0` Extra-Draw-Calls, reine Pivot-Transforms in `unitBuilders.js`):**
+
+| Einheit | Dynamik beim Schuss / Einsatz (reine Pivot-Animation) |
+|---|---|
+| `scout` | Leichter Schulter-Rückschlag + kurzer Oberkörper-Twist (`±0.06 rad`) |
+| `hunter` | 3er-Salven-Kick (`0.05 rad` steigend) + kurzes Stabilisieren nach Salve |
+| `aegis` | Schild-Hand stützt vor, linker Fuß/Torso stemmt leicht gegen Rückstoß |
+| `mule` | Kurzes Nicken nach hinten über die Federung beim Pistolen-/Abwehrschuss |
+| `mortar` | Beide Beine federn `~0.18m` in die Knie + federndes Zurückstellen (`0.35s`) |
+| `mine_dog` | Kurzer Sprung-Rückstoß / Hinterbeine pressen sich ab |
+| `engi` | Oberkörper-Ruck über dem Hüftkragen + Gegenpendel der Werkzeug-Arme |
+| `leech` | Spinnenkörper zieht beim EMP-Impuls kurz zusammen & federt aus |
+| `spotter_drone` | Kurzer Pitch-Ruck rückwärts + sofortige Fluglagen-Stabilisierung |
+| `interceptor_drone` | Alternierender Seitendruck (`roll ±0.08 rad`) beim Laser-Wechselfeuer |
+| `ghost` | Nach dem Schulter-Anschlag wuchtiges Zurückrucken von Oberkörper & Kopf (`~0.14 rad`) |
+| `awacs_rover` | Kurzes Wannen-Nicken + feines Nachschwingen des Radar-Doms |
+| `juggernaut` | Kontinuierliches Schulter-Rütteln + schweres Vorstemmen bei Zwillings-Minigun |
+| `heavy_mortar_walker` | Alle 4 Spinnenbeine federn tief ein (`~0.20m`) + Nachschwingen des Rumpfs |
+| `light_apc` | Turm-Rückstoß + sanftes Wannen-Schaukeln pro Auto-Cannon-Schuss |
+| `siege_tank` | Langer Rohr-Rücklauf + massiver Wannen-Nick (`~0.04 rad`) nach hinten |
+| `mole_sapper` | Kurzes Hochrucken der Bohrer-Nase + Seiten-Zittern bei Pistole/C4-Ausstoß |
+| `CARGO_DRONE` | Entlastungs-Sprung (`+0.15m` hoch) beim Abwurf der Luftpost-Kiste |
+
+- **Bot-Humpeln (`<30% HP`) & sofortiger Heilungs-Reset (`>=30% HP`, `[PLANNED v1.9-gfx1]`):** Asymmetrische `walkPhase` + leichte `bodyPivot`-Seitenneigung (`roll ~0.14 rad`) bei Lauf-/Spinnen-Bots; bei Heilung über `>=30% HP` (Healing Point/Home-Zone/`A_HEAL`) weicher `0.25s`-Übergang zurück in Normalgang + **sofortiger Stopp** von Funken, Blitzen, Rauch & neuen Öltropfen.
+- **Modulare 3D-Viewmodels (`[PLANNED v1.9-feel1]`):** 5–6 Rigs an Ego-Kamera + gedämpfte Servo-Trägheit (`3–5°`) & Gang-Bobbing; `v1.9-feel2` ergänzt den 3D-Sniper-Laser-Volumenstrahl (`InstancedMesh`, `~0.022–0.035m`) & `P5` die richtungsabhängigen Kopftreffer-/Todesanimationen (`01A` §7.5).

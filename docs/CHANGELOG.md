@@ -2,6 +2,17 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-plan2 — Spezifikations-Erweiterung: Ego-Immersion (`v1.9-feel1`/`feel2`), Waben-HUD, Kontrast-Fadenkreuz, 18-Bot-Dynamik, Fokus-Markierung & `DOME_SHIELD`] — 2026-12-26 *(docs/ only)*
+### Added
+- **Neue Pakete `v1.9-feel1` & `v1.9-feel2` (`SPEC_INDEX.md`, `ROADMAP_PROGRESS.md`, `BACKLOG_TRACEABILITY.md`, `01A` §7.5, `02` §11, `03` §1.3/§3, `07` §12)**:
+  - **`v1.9-feel1` (`PRE-P5-FEEL1`)**: Bot-spezifische Ego-Augenhöhen (`CHASSIS_STATS[id].eyeHeight`), 5–6 modulare 3D-Viewmodels (inkl. Panzer-Turmluke/Kettenecken, Mörser, Zwillings-Minigun) + Servo-Trägheit (`3–5°`) & Gang-Bobbing, Panzer-Steuerung (`W/S` Gas, `A/D` Wanne, Maus Turm + Amber `#FFB300`/Smaragd `#00E676` Doppel-Fadenkreuz), Zerstörbares-Fadenkreuz (`TILE.WINDOW`/`LOW_WALL`/`BREACH_WALL`/Kisten).
+  - **`v1.9-feel2` (`PRE-P5-FEEL2`)**: Tod-Visier-Riss (`0.45s`) + Aufsteigen (`+2.5m`) + Uplink-Bezier-Flug (`<=0.75s`), **3rd-Person-Schuss-Dynamik aller 18 Einheiten** (`0` Extra-DC, Pivot-Transforms inkl. `CARGO_DRONE`), sichtbares 3D-Panzer-/Raketen-Projektil + Ego-only Patronenhülsen (`<=20`, `0.8s`), tageszeitabhängiger **3D-Sniper-Volumen-Laser** (`InstancedMesh`, `~0.022–0.035m`, kein 1px-Line), optionale Geschoss-Kamera (`V`, Sofort-Abbruch bei `player:hit`).
+- **`v1.9-ui`-Erweiterung (`05A` §10, `08` §10)**: Kontrast-Guardrail (kein blasses Weiß/Cyan auf hellen Flächen; satte Signalfarben + `2px` `#05080d`-Kontur), 3er-Waben-Munitions-HUD rechts unten, `2.5–3×` größeres/dickeres Bot-/Waffen-Fadenkreuz (`36–44px`, `3px` Balken, 6 SVG-Presets) + Hitmarker-Farben, Waben-Formations-HUD (`64–72px`, Sechseck-Bot-Marker statt Punkten).
+- **`v1.9-gfx1`/`gfx2`-Erweiterung (`02` §11, `05A` §10, `07` §11/§12)**: Mörser-Warnring außen → innen (`0.96 -> 0.08 * baseR`, löst `0.34 -> 0.62` ab `[SUPERSEDED by v1.9-gfx1]`), Waben-/Technikplan-Wandtexturen (`textureAtlas.js`, `0` Extra-DC), Low-HP-Funken/Rauch/Ölspur statt Klötzen + Bot-Humpeln (`<30% HP`) + **sofortiger Heilungs-Reset (`>=30% HP`)**, optionale 2D-Visier-Randtropfen; `v1.9-gfx2` ergänzt nassen PBR-Glanz & Frost-Tint auf Bot-Rüstungen.
+- **`Phase 5`-Erweiterung `P5-TACTICAL-FEEL` (`01A` §7.5, `02` §11, `03` §4, `04` §7, `05A` §10, `08` §10)**: Commander-Fokus-Markierung (`MMB kurz <=0.25s`/`Q`, Waffenrad `MMB lang`/`B`, nahe KI `<=30m`), 3D-Waben-Boden-Formationsvorschau (`#FF9100`, inkl. belegter Slots, Wand-Snap, sofort weg beim Loslassen), **richtungsabhängige Kopftreffer- & gewichtsklassierte Todesanimationen aller 18 Bots** (`lastHitDir`, `juggernaut`/`heavy_mortar_walker` langsam kniend + `0.25s` verharrend), Ego-Defekt-Glitch (`<25% HP`, Heilungs-Reset), `DOME_SHIELD`-Ausbau (Einweg, Regen `<=1 Hz` + planbare Energie/Streu-Kosten, KI-Schutz-Rückzug `<50% HP`/`<=15m`/`<=4` Bots, Farbstufen-/Ring-Status).
+
+---
+
 ## [v1.9-p2a — PRE-P5-Welle Paket 2A: Gameplay-Kernfixes (`#3`, `#6`, `#23`, `#24`)] — 2026-12-26
 ### Added
 - **`pickDroneAimedOwnBot()`** in `src/gameplay/playerController.js` (distanzadaptiver Trefferkegel `coneTan=0.042`, `maxDist=160m`, Bodenbots + fliegende eigene Drohnen, bevorzugt direkte Treffer & Fadenkreuz-Mitte).
