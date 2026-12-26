@@ -7,7 +7,7 @@
 1. Lies zuerst **`docs/ROADMAP_PROGRESS.md`** (aktuelle `NEXT`-Phase, offene Schulden & Copy-Paste-Startprompt).
 2. Schlage in der **Routing-Matrix (§3)** die 1–2 relevanten Specs + Code-/Test-Dateien nach.
 3. Bei Fragen nach Herkunft/Disposition eines Backlog-, Delta-, Kritik- oder Bug-Punktes lies **`docs/specs/BACKLOG_TRACEABILITY.md`**.
-4. Nach Abschluss jeder Phase: **Pflicht-Update** gemäß **Zero-Loss-Vertrag (§2.1)** (`SPEC`-Tags `[PLANNED]` -> `[IMPLEMENTED]`, `BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`, `BUILD_STATUS.md`, automatischer Zero-Loss-Audit, dann nach Freigabe `npm test && npm run build`).
+4. Nach Abschluss jeder Phase: **Pflicht-Update** gemäß **Zero-Loss-Vertrag (§2.1)** (`SPEC`-Tags `[PLANNED]` -> `[IMPLEMENTED]`, `BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `CHANGELOG.md`, `BUILD_STATUS.md`, automatischer Zero-Loss-Audit, dann nach Freigabe `npm test && npm run build`). **Am Ende jedes Loops automatisch** einen kopierfertigen Startprompt für die nächste `NEXT`-Phase im strukturierten Phasen-Template ausgeben (inkl. Einfügeblock für weitere User-Bugfixes/Änderungen sowie Vorab-Prüfung auf Phasen-Zuordnung/Aufteilung & verlustfreie Spec-Eintragung; Details in `docs/ROADMAP_PROGRESS.md`).
 
 ## 2. GLOBALE INVARIANTEN (HART — NICHT BRECHEN)
 - `FLOORS=1`: Keine 2-Ebenen-/Etagen-Umbauten (`K1`/`F8` = `[NON-GOAL]`). Ausnahmen nur Drohnen (`y=3.0..50.0m` Player / `4.0m` AI, `CARGO_DRONE=6.0m/2.5m`) & `mole_sapper` (`A_BURROW y=-1.2m`). Gebäude `<= 3.5m` (`F6` `[DEFERRED P6]`).
