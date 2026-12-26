@@ -1747,7 +1747,13 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
             ghostReadyToFire = false;
           }
         }
-        if (aimAligned && bot.aiFireCd <= 0 && ghostReadyToFire) {
+        const activeState = bot.weaponStates?.[bot.activeWeaponId];
+        if (!bot.infAmmo && activeState && activeState.mag <= 0 && activeState.reserve > 0 && !(activeState.reloadTimer > 0)) {
+          weapons.startReload?.(bot);
+        }
+        if ((activeState?.reloadTimer ?? 0) > 0) {
+          bot.aiFireCd = Math.max(0, bot.aiFireCd ?? 0);
+        } else if (aimAligned && bot.aiFireCd <= 0 && ghostReadyToFire) {
           if (isGhostSniper) {
             bot.sniperAimPrep = 0;
             bot.sniperHoldTimer = 0.35;

@@ -14,6 +14,7 @@ import { simRng } from '../core/rng.js';
 import { state } from '../core/state.js';
 import { TILE, TILE_PROPERTIES } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
+import { getHexMetrics, hexNormDist } from '../world/mazeGenerator.js';
 import { computeBotMuzzleOrigin } from '../world/models/unitBuilders.js';
 
 export const P1_BASIS_WEAPONS = Object.freeze([
@@ -34,6 +35,85 @@ export const P1_AVAILABLE_WEAPONS = Object.freeze([
 const AEGIS_CONE_COS = Math.cos((AEGIS_SHIELD_CONFIG.arcDeg * 0.5 * Math.PI) / 180);
 const BOT_HEIGHT = 1.75;
 const CEILING_Y = 3.0;
+
+export function isPointInsidePlayableArena(targetArena, x, z, inset = 0.45) {
+  if (!targetArena?.grid?.length) return true;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const w = targetArena.width ?? targetArena.grid[0]?.length ?? 0;
+  const h = targetArena.height ?? targetArena.grid.length ?? 0;
+  if (w <= 2 || h <= 2) return false;
+  const safeInset = Math.max(0.05, Math.min(inset, Math.min(w, h) * 0.25));
+  if (x < 1 + safeInset || x > w - 1 - safeInset || z < 1 + safeInset || z > h - 1 - safeInset) {
+    return false;
+  }
+  const isHex = targetArena.shape === 'hex' || targetArena.mode === 'hex' || Boolean(targetArena.hexVoidMask);
+  if (isHex) {
+    const { cx, cz, rxInner, rzInner } = getHexMetrics(w, h);
+    const rx = Math.max(1.2, rxInner - safeInset);
+    const rz = Math.max(1.2, rzInner - safeInset);
+    if (hexNormDist(x, z, cx, cz, rx, rz) > 1.0) return false;
+    const gx = Math.floor(x);
+    const gz = Math.floor(z);
+    if (targetArena.hexVoidMask?.[gz]?.[gx] === 1) return false;
+  }
+  return true;
+}
+
+export function getMortarSurfaceY(targetArena, x, z) {
+  if (!targetArena?.grid?.length) return 0;
+  const w = targetArena.width ?? targetArena.grid[0]?.length ?? 0;
+  const h = targetArena.height ?? targetArena.grid.length ?? 0;
+  if (w <= 0 || h <= 0) return 0;
+  const gx = Math.max(0, Math.min(w - 1, Math.floor(x)));
+  const gz = Math.max(0, Math.min(h - 1, Math.floor(z)));
+  const tile = targetArena.grid[gz]?.[gx];
+  const hasCeil = targetArena.ceilingMask?.[gz]?.[gx] === 1 || tile === TILE.CEILING;
+  if (hasCeil) return CEILING_Y;
+  if (tile === TILE.WALL || tile === TILE.HIGH_WALL || tile === TILE.CORE_WALL || tile === TILE.BREACH_WALL) {
+    return TILE_PROPERTIES[tile]?.height ?? CEILING_Y;
+  }
+  return 0;
+}
+
+export function clampMortarTargetToArena(origin, targetPos, targetArena, { inset = 0.45, snapSurfaceY = true } = {}) {
+  if (!targetPos) return targetPos;
+  if (!targetArena?.grid?.length) {
+    return {
+      x: targetPos.x,
+      y: snapSurfaceY ? 0 : Math.max(0, targetPos.y ?? 0),
+      z: targetPos.z,
+      clamped: false,
+    };
+  }
+  const w = targetArena.width ?? targetArena.grid[0]?.length ?? 40;
+  const h = targetArena.height ?? targetArena.grid.length ?? 40;
+  let ox = Number.isFinite(origin?.x) ? origin.x : w * 0.5;
+  let oz = Number.isFinite(origin?.z) ? origin.z : h * 0.5;
+  if (!isPointInsidePlayableArena(targetArena, ox, oz, inset)) {
+    ox = w * 0.5;
+    oz = h * 0.5;
+  }
+  if (isPointInsidePlayableArena(targetArena, targetPos.x, targetPos.z, inset)) {
+    const sy = snapSurfaceY ? getMortarSurfaceY(targetArena, targetPos.x, targetPos.z) : Math.max(0, targetPos.y ?? 0);
+    return { x: targetPos.x, y: sy, z: targetPos.z, clamped: false };
+  }
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 22; i += 1) {
+    const mid = (lo + hi) * 0.5;
+    const px = ox + (targetPos.x - ox) * mid;
+    const pz = oz + (targetPos.z - oz) * mid;
+    if (isPointInsidePlayableArena(targetArena, px, pz, inset)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const bestX = ox + (targetPos.x - ox) * lo;
+  const bestZ = oz + (targetPos.z - oz) * lo;
+  const sy = snapSurfaceY ? getMortarSurfaceY(targetArena, bestX, bestZ) : Math.max(0, targetPos.y ?? 0);
+  return { x: bestX, y: sy, z: bestZ, clamped: true };
+}
 
 export function computeFalloffFactor(weaponDef, dist) {
   if (!weaponDef) return 1.0;
@@ -760,8 +840,22 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     if (isFallback || !state || def?.infiniteAmmo || !Number.isFinite(def.magSize) || reloadSec <= 0) return false;
     if (state.reloadTimer > 0 || state.mag >= def.magSize || state.reserve <= 0) return false;
     state.reloadTimer = reloadSec;
-    activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_reload_start' });
+    if (bot.isPlayerControlled) {
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'weapon_reload_start' });
+    }
     return true;
+  }
+
+  function maybeAutoReload(bot) {
+    if (!bot || bot.hp <= 0 || bot.infAmmo || !bot.activeWeaponId) return false;
+    const { def, state, isFallback } = resolveActiveWeaponDef(bot);
+    if (isFallback || !state || !def || def.infiniteAmmo || !Number.isFinite(def.magSize) || (def.reloadSec ?? 0) <= 0) {
+      return false;
+    }
+    if (state.mag <= 0 && state.reserve > 0 && state.reloadTimer <= 0 && (state.burstRemaining ?? 0) <= 0) {
+      return startReload(bot);
+    }
+    return false;
   }
 
   function fireRayShot(shooter, origin, baseDir, weaponDef, {
@@ -1026,11 +1120,14 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
   function computeMortarArc(origin, dir, weaponDef = getWeapon('MORTAR'), opts = {}) {
     const g = weaponDef?.projectile?.gravity ?? MORTAR_BALLISTICS_CONFIG.gravity;
-    const grid = opts.grid ?? arena?.grid;
+    const activeArena = opts.arena ?? arena;
+    const grid = opts.grid ?? activeArena?.grid;
     const splashRadius = weaponDef?.explosion?.radius ?? (weaponDef?.id === 'HEAVY_MORTAR' ? 4.0 : 3.0);
     const minRange = weaponDef?.minRange ?? 6.0;
     const minFlightSec = weaponDef?.minFlightSec ?? MORTAR_BALLISTICS_CONFIG.minFlightSecDefault;
     const { maxRange, speed } = resolveMortarDeploy(opts.shooter, weaponDef, opts);
+    const clampToArena = opts.clampToArena !== false && Boolean(activeArena?.grid?.length);
+    const snapSurfaceY = opts.snapSurfaceY !== false;
 
     let vx = 0;
     let vy = 0;
@@ -1038,52 +1135,68 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     let estTime = minFlightSec;
     let horizDist = maxRange * 0.5;
 
-    let targetPos = opts.targetPos ?? null;
-    if (!targetPos && Number.isFinite(opts.rangeMeters)) {
-      const lenH = Math.hypot(dir.x, dir.z) || 1;
-      const clampedDist = Math.max(minRange, Math.min(maxRange, opts.rangeMeters));
-      targetPos = {
-        x: origin.x + (dir.x / lenH) * clampedDist,
-        y: 0,
-        z: origin.z + (dir.z / lenH) * clampedDist,
-      };
+    let hdx = dir?.x ?? 0;
+    let hdz = dir?.z ?? 0;
+    const rawHorizDir = Math.hypot(hdx, hdz);
+    if (rawHorizDir < 0.02) {
+      const fbYaw = opts.shooter?.yaw ?? 0;
+      hdx = -Math.sin(fbYaw);
+      hdz = -Math.cos(fbYaw);
+    } else {
+      hdx /= rawHorizDir;
+      hdz /= rawHorizDir;
     }
 
+    let targetPos = opts.targetPos ? { ...opts.targetPos } : null;
+    let rawTargetDist = horizDist;
     if (targetPos) {
-      const dx = targetPos.x - origin.x;
-      const dy = (targetPos.y ?? 0) - origin.y;
-      const dz = targetPos.z - origin.z;
-      const rawHoriz = Math.hypot(dx, dz);
-      horizDist = Math.min(maxRange, rawHoriz);
-      const scale = rawHoriz > 0.001 ? horizDist / rawHoriz : 0;
-      const desiredApexH = Math.min(MORTAR_BALLISTICS_CONFIG.arcPeakClamp - 0.5, Math.max(6.5, horizDist * 0.32));
-      const minApexTime = 2 * Math.sqrt((2 * desiredApexH) / Math.max(1, g));
-      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed), minApexTime);
-      vx = (dx * scale) / estTime;
-      vz = (dz * scale) / estTime;
-      vy = (dy + 0.5 * g * estTime * estTime) / estTime;
+      rawTargetDist = Math.hypot(targetPos.x - origin.x, targetPos.z - origin.z);
+      if (activeArena?.grid?.length && (opts.clampToArena === true || !isPointInsidePlayableArena(activeArena, targetPos.x, targetPos.z, 0.35))) {
+        if (!isPointInsidePlayableArena(activeArena, targetPos.x, targetPos.z, 0.35)) {
+          targetPos = clampMortarTargetToArena(origin, targetPos, activeArena, { inset: 0.45, snapSurfaceY });
+        } else if (opts.clampToArena === true && snapSurfaceY) {
+          targetPos = { ...targetPos, y: getMortarSurfaceY(activeArena, targetPos.x, targetPos.z) };
+        }
+      }
     } else {
-      const len = Math.hypot(dir.x, dir.y, dir.z) || 1;
-      const ndx = dir.x / len;
-      const ndy = dir.y / len;
-      const ndz = dir.z / len;
-      // Map pitch ndy smoothly to minRange .. maxRange
-      const pitchT = Math.max(0, Math.min(1, (ndy + 0.55) / 1.1));
-      horizDist = minRange + pitchT * Math.max(minRange, maxRange - minRange);
-      const desiredApexH = Math.min(MORTAR_BALLISTICS_CONFIG.arcPeakClamp - 0.5, Math.max(6.5, horizDist * 0.32));
-      const minApexTime = 2 * Math.sqrt((2 * desiredApexH) / Math.max(1, g));
-      estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed), minApexTime);
-      const horiz = Math.hypot(ndx, ndz) || 0.001;
-      vx = (ndx / horiz) * (horizDist / estTime);
-      vz = (ndz / horiz) * (horizDist / estTime);
-      vy = Math.max(5.5, (-origin.y + 0.5 * g * estTime * estTime) / estTime);
+      let desiredDist;
+      if (Number.isFinite(opts.rangeMeters)) {
+        desiredDist = Math.max(minRange, Math.min(maxRange, opts.rangeMeters));
+      } else {
+        const len = Math.hypot(dir?.x ?? 0, dir?.y ?? 0, dir?.z ?? 0) || 1;
+        const ndy = (dir?.y ?? 0) / len;
+        const pitchT = Math.max(0, Math.min(1, (ndy + 0.55) / 1.1));
+        desiredDist = minRange + pitchT * Math.max(minRange, maxRange - minRange);
+      }
+      rawTargetDist = desiredDist;
+      const rawTarget = {
+        x: origin.x + hdx * desiredDist,
+        y: 0,
+        z: origin.z + hdz * desiredDist,
+      };
+      targetPos = clampToArena
+        ? clampMortarTargetToArena(origin, rawTarget, activeArena, { inset: 0.45, snapSurfaceY: true })
+        : rawTarget;
     }
+
+    const dx = targetPos.x - origin.x;
+    const dy = (targetPos.y ?? 0) - origin.y;
+    const dz = targetPos.z - origin.z;
+    const rawHoriz = Math.hypot(dx, dz);
+    horizDist = Math.min(maxRange, rawHoriz);
+    const scale = rawHoriz > 0.001 ? horizDist / rawHoriz : 0;
+    const desiredApexH = Math.min(MORTAR_BALLISTICS_CONFIG.arcPeakClamp - 0.5, Math.max(6.5, horizDist * 0.32));
+    const minApexTime = 2 * Math.sqrt((2 * desiredApexH) / Math.max(1, g));
+    estTime = Math.max(minFlightSec, horizDist / Math.max(0.1, speed), minApexTime);
+    vx = (dx * scale) / estTime;
+    vz = (dz * scale) / estTime;
+    vy = (dy + 0.5 * g * estTime * estTime) / estTime;
 
     const distFrac = Math.max(0, Math.min(1, horizDist / Math.max(1, maxRange)));
     const scatterRadius = Math.max(1.2, splashRadius * (0.55 + distFrac * 0.85));
 
-    const steps = 28;
-    const dtStep = Math.max(0.04, (estTime * 1.15) / steps);
+    const steps = 32;
+    const dtStep = Math.max(0.035, (estTime * 1.12) / steps);
     const points = [{ x: origin.x, y: origin.y, z: origin.z }];
     let impactPos = { x: origin.x, y: 0, z: origin.z };
     let flightTime = 0;
@@ -1091,6 +1204,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
     for (let i = 1; i <= steps; i += 1) {
       const t = i * dtStep;
+      const prev = points[points.length - 1];
       const px = origin.x + vx * t;
       const rawPy = origin.y + vy * t - 0.5 * g * t * t;
       const py = Math.min(origin.y + MORTAR_BALLISTICS_CONFIG.arcPeakClamp, rawPy);
@@ -1101,43 +1215,80 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
         const gz = Math.floor(pz);
         const h = grid.length;
         const w = grid[0]?.length ?? 0;
-        if (gz < 0 || gz >= h || gx < 0 || gx >= w) {
-          impactPos = { x: Math.max(1, Math.min(w - 1, px)), y: Math.max(0, py), z: Math.max(1, Math.min(h - 1, pz)) };
+        const outOfBounds = gz < 0 || gz >= h || gx < 0 || gx >= w
+          || activeArena?.hexVoidMask?.[gz]?.[gx] === 1
+          || (activeArena && !isPointInsidePlayableArena(activeArena, px, pz, 0.12));
+        if (outOfBounds) {
+          const clampedEdge = clampMortarTargetToArena(origin, { x: px, y: 0, z: pz }, activeArena, { inset: 0.45, snapSurfaceY: true });
+          impactPos = { x: clampedEdge.x, y: clampedEdge.y, z: clampedEdge.z };
           points.push(impactPos);
           flightTime = t;
           hitObstacle = true;
           break;
         }
         const tile = grid[gz][gx];
-        const hasCeil = arena?.ceilingMask?.[gz]?.[gx] === 1 || tile === TILE.CEILING;
-        if (hasCeil && py >= CEILING_Y && vy > 0) {
-          impactPos = { x: px, y: CEILING_Y, z: pz };
+        const hasCeil = activeArena?.ceilingMask?.[gz]?.[gx] === 1 || tile === TILE.CEILING;
+        if (hasCeil && prev.y < CEILING_Y && py >= CEILING_Y) {
+          const frac = (CEILING_Y - prev.y) / Math.max(1e-4, py - prev.y);
+          impactPos = {
+            x: prev.x + (px - prev.x) * frac,
+            y: CEILING_Y,
+            z: prev.z + (pz - prev.z) * frac,
+          };
           points.push(impactPos);
-          flightTime = t;
+          flightTime = (i - 1 + frac) * dtStep;
           hitObstacle = true;
+          break;
+        }
+        if (hasCeil && prev.y >= CEILING_Y && py <= CEILING_Y) {
+          const frac = (prev.y - CEILING_Y) / Math.max(1e-4, prev.y - py);
+          impactPos = {
+            x: prev.x + (px - prev.x) * frac,
+            y: CEILING_Y,
+            z: prev.z + (pz - prev.z) * frac,
+          };
+          points.push(impactPos);
+          flightTime = (i - 1 + frac) * dtStep;
+          if (!targetPos || Math.hypot(impactPos.x - targetPos.x, impactPos.z - targetPos.z) > splashRadius * 0.85) {
+            hitObstacle = true;
+          }
           break;
         }
         const props = TILE_PROPERTIES[tile];
         const tileH = props?.height ?? 3.0;
         if (props?.blocksProjectile && tile !== TILE.LOW_WALL && tile !== TILE.HIGH_WALL && py <= tileH) {
-          impactPos = { x: px, y: Math.max(0, py), z: pz };
+          if (prev.y >= tileH && py < prev.y) {
+            const frac = (prev.y - tileH) / Math.max(1e-4, prev.y - py);
+            impactPos = {
+              x: prev.x + (px - prev.x) * frac,
+              y: tileH,
+              z: prev.z + (pz - prev.z) * frac,
+            };
+            flightTime = (i - 1 + frac) * dtStep;
+          } else {
+            impactPos = { x: px, y: Math.max(0, Math.min(tileH, py)), z: pz };
+            flightTime = t;
+          }
           points.push(impactPos);
-          flightTime = t;
           hitObstacle = true;
           break;
         }
       }
 
       if (py <= 0) {
-        const prev = points[points.length - 1];
         const frac = prev.y > 0 ? prev.y / Math.max(0.001, prev.y - py) : 1;
-        impactPos = {
-          x: prev.x + (px - prev.x) * frac,
-          y: 0,
-          z: prev.z + (pz - prev.z) * frac,
-        };
+        let ix = prev.x + (px - prev.x) * frac;
+        let iz = prev.z + (pz - prev.z) * frac;
+        let iy = 0;
+        if (activeArena?.grid?.length && !isPointInsidePlayableArena(activeArena, ix, iz, 0.2)) {
+          const clampedG = clampMortarTargetToArena(origin, { x: ix, y: 0, z: iz }, activeArena, { inset: 0.45, snapSurfaceY: true });
+          ix = clampedG.x;
+          iz = clampedG.z;
+          iy = clampedG.y;
+        }
+        impactPos = { x: ix, y: iy, z: iz };
         points.push(impactPos);
-        flightTime = t;
+        flightTime = (i - 1 + frac) * dtStep;
         break;
       }
 
@@ -1146,12 +1297,20 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       flightTime = t;
     }
 
+    if (activeArena?.grid?.length && !hitObstacle) {
+      const clampedEnd = clampMortarTargetToArena(origin, impactPos, activeArena, { inset: 0.45, snapSurfaceY: true });
+      if (clampedEnd.clamped || impactPos.y > clampedEnd.y + 0.05) {
+        impactPos = { x: clampedEnd.x, y: clampedEnd.y, z: clampedEnd.z };
+        if (points.length > 0) points[points.length - 1] = { ...impactPos };
+      }
+    } else if (!activeArena?.grid?.length && !hitObstacle && impactPos.y > 0.05) {
+      impactPos = { x: impactPos.x, y: 0, z: impactPos.z };
+      if (points.length > 0) points[points.length - 1] = { ...impactPos };
+    }
+
     const targetDistFromImpact = targetPos
       ? Math.hypot(impactPos.x - targetPos.x, impactPos.z - targetPos.z)
       : 0;
-    const rawTargetDist = targetPos
-      ? Math.hypot(targetPos.x - origin.x, targetPos.z - origin.z)
-      : horizDist;
     const blockedByObstacle = Boolean(hitObstacle && (!targetPos || targetDistFromImpact > splashRadius * 0.85));
     const outOfRange = Boolean(targetPos && rawTargetDist > maxRange + 0.5);
 
@@ -1283,6 +1442,8 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
   function fireMortarShot(shooter, origin, dir, weaponDef, ctx = {}) {
     const { isDeployed, speed } = resolveMortarDeploy(shooter, weaponDef, ctx);
+    const activeArena = ctx.arena ?? arena;
+    const clampToArena = Boolean(ctx.clampToArena ?? shooter?.isPlayerControlled);
     const aiLeadPos = (!shooter?.isPlayerControlled && weaponDef.leadTarget && shooter?.leadTargetPos)
       ? shooter.leadTargetPos
       : null;
@@ -1290,18 +1451,23 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
     const preArc = computeMortarArc(origin, dir, weaponDef, {
       shooter,
+      arena: activeArena,
       deployed: isDeployed,
       targetPos: chosenTarget,
       rangeMeters: ctx.rangeMeters,
+      clampToArena,
     });
     const scatterR = preArc.scatterRadius ?? 2.2;
     const angle = activeRng.next() * Math.PI * 2;
     const rOff = activeRng.next() * scatterR * 0.55;
-    const targetPos = {
+    let targetPos = {
       x: preArc.impactPos.x + Math.cos(angle) * rOff,
       y: preArc.impactPos.y,
       z: preArc.impactPos.z + Math.sin(angle) * rOff,
     };
+    if (activeArena?.grid?.length) {
+      targetPos = clampMortarTargetToArena(origin, targetPos, activeArena, { inset: 0.45, snapSurfaceY: true });
+    }
 
     const g = weaponDef?.projectile?.gravity ?? MORTAR_BALLISTICS_CONFIG.gravity;
     const minFlightSec = weaponDef?.minFlightSec ?? MORTAR_BALLISTICS_CONFIG.minFlightSecDefault;
@@ -1315,18 +1481,28 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     const vx = dx / flightTime;
     const vz = dz / flightTime;
     const dy = (targetPos.y ?? 0) - origin.y;
-    const vy = (dy + 0.5 * g * flightTime * flightTime) / flightTime;
+    let vy = (dy + 0.5 * g * flightTime * flightTime) / flightTime;
 
     const windVec = ctx.windVec ?? environmentSystem.getWindVector?.() ?? { x: 0, z: 0 };
     const windDriftFactor = weaponDef?.windDriftFactor ?? MORTAR_BALLISTICS_CONFIG.windDriftDefault;
-    const windVx = (windVec.x ?? 0) * windDriftFactor;
-    const windVz = (windVec.z ?? 0) * windDriftFactor;
+    let windVx = (windVec.x ?? 0) * windDriftFactor;
+    let windVz = (windVec.z ?? 0) * windDriftFactor;
 
-    const impactPos = {
+    let impactPos = {
       x: origin.x + (vx + windVx) * flightTime,
       y: Math.max(0, targetPos.y ?? 0),
       z: origin.z + (vz + windVz) * flightTime,
     };
+    if (activeArena?.grid?.length && !isPointInsidePlayableArena(activeArena, impactPos.x, impactPos.z, 0.45)) {
+      const clampedImpact = clampMortarTargetToArena(origin, impactPos, activeArena, { inset: 0.45, snapSurfaceY: true });
+      impactPos = { x: clampedImpact.x, y: clampedImpact.y, z: clampedImpact.z };
+      windVx = (impactPos.x - origin.x) / flightTime - vx;
+      windVz = (impactPos.z - origin.z) / flightTime - vz;
+      vy = ((impactPos.y - origin.y) + 0.5 * g * flightTime * flightTime) / flightTime;
+    } else if (activeArena?.grid?.length) {
+      impactPos.y = getMortarSurfaceY(activeArena, impactPos.x, impactPos.z);
+      vy = ((impactPos.y - origin.y) + 0.5 * g * flightTime * flightTime) / flightTime;
+    }
 
     const proj = {
       id: `mortar_${++projectileSeq}`,
@@ -1428,11 +1604,16 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
         ? def.burst.cooldownSec
         : (1 / Math.max(0.1, def.fireRate));
       if (burstCount > 1) {
-        state.burstRemaining = burstCount - 1;
-        state.burstTimer = burstInterval;
+        state.burstRemaining = (!def.infiniteAmmo && Number.isFinite(def.magSize) && !shooter.infAmmo)
+          ? Math.min(burstCount - 1, state.mag)
+          : burstCount - 1;
+        state.burstTimer = state.burstRemaining > 0 ? burstInterval : 0;
       }
       if ((def.rechargeSec ?? 0) > 0 && state.mag <= 0) {
         state.rechargeTimer = def.rechargeSec;
+      }
+      if (!def.infiniteAmmo && Number.isFinite(def.magSize) && !shooter.infAmmo && state.mag <= 0 && state.reserve > 0 && (state.burstRemaining ?? 0) <= 0 && (def.reloadSec ?? 0) > 0) {
+        startReload(shooter);
       }
     }
 
@@ -1524,7 +1705,10 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
           st.burstRemaining -= 1;
           st.burstTimer = def?.burst?.intervalSec ?? 0.075;
           if (def && (bot.infAmmo || st.mag > 0)) {
-            if (!bot.infAmmo) st.mag = Math.max(0, st.mag - 1);
+            if (!bot.infAmmo) {
+              st.mag = Math.max(0, st.mag - 1);
+              if (st.mag <= 0) st.burstRemaining = 0;
+            }
             const origin = ctx.getOrigin
               ? ctx.getOrigin(bot)
               : (worldRenderer?.getBotMuzzleOrigin?.(bot) ?? computeBotMuzzleOrigin(bot));
@@ -1538,6 +1722,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
         }
       }
     }
+    maybeAutoReload(bot);
   }
 
   function init(ctx = {}) {
@@ -1625,6 +1810,9 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     computeRicochetPath,
     resolveMortarDeploy,
     computeMortarArc,
+    isPointInsidePlayableArena,
+    getMortarSurfaceY,
+    clampMortarTargetToArena,
     checkAegisDeflection,
     intersectRaySphere,
     intersectRayCylinder,

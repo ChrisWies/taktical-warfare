@@ -285,6 +285,8 @@ export function createUiManager() {
   let postMatchSummary = null;
   let postMatchModalOpen = false;
   let postMatchCloseFn = null;
+  let extractModalOpen = false;
+  let extractModalEl = null;
   let quickChatOpen = false;
   let spickOpen = false;
   let tabVisorOpen = false;
@@ -2508,6 +2510,10 @@ export function createUiManager() {
           closeSkirmishPreviewModal();
           return;
         }
+        if (extractModalOpen) {
+          evt.preventDefault();
+          return;
+        }
         if (postMatchModalOpen && postMatchCloseFn) {
           evt.preventDefault();
           postMatchCloseFn();
@@ -2576,7 +2582,8 @@ export function createUiManager() {
 
   function hasBlockingModalOpen() {
     return Boolean(
-      postMatchModalOpen
+      extractModalOpen
+      || postMatchModalOpen
       || settingsModal.isOpen()
       || fieldManualModal.isOpen()
       || tabVisorOpen
@@ -2826,6 +2833,87 @@ export function createUiManager() {
       });
     },
 
+    showExtractOrPushModal(payload = {}, onDecision = null) {
+      if (extractModalEl && extractModalEl.parentNode) {
+        extractModalEl.parentNode.removeChild(extractModalEl);
+      }
+      extractModalEl = null;
+      extractModalOpen = false;
+      if (typeof document === 'undefined') return;
+      const existing = document.getElementById('tw-extract-push-modal');
+      if (existing) existing.remove();
+
+      const wave = Number(payload.wave ?? payload.session?.wave ?? 5);
+      const scrapMult = Number(payload.scrapMultiplier ?? payload.session?.scrapMultiplier ?? 1).toFixed(2);
+      const nextWave = Number(payload.nextWave ?? (wave + 1));
+      const nextScrapMult = Number(payload.nextScrapMultiplier ?? (1 + wave * 0.25)).toFixed(2);
+      const nextMutator = payload.nextMutator ?? 'Nachtschicht';
+
+      const overlay = document.createElement('div');
+      overlay.id = 'tw-extract-push-modal';
+      overlay.className = 'tw-modal-backdrop';
+      overlay.innerHTML = `
+        <div class="tw-panel tw-modal" style="max-width:560px;">
+          <div class="tw-panel-header">
+            <div class="tw-panel-title">ENDLOS-ÜBERLEBEN // WELLE ${wave} GESCHAFFT!</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <span class="tw-badge is-ok">SCRAP-MULTIPLIKATOR: ${scrapMult}x</span>
+            <span class="tw-badge is-info">NÄCHSTE WELLE: W${nextWave} (${nextScrapMult}x)</span>
+            <span class="tw-badge is-mark">MUTATOR: ${String(nextMutator).toUpperCase()}</span>
+          </div>
+          <p class="tw-card-desc" style="margin:0 0 12px;">
+            EXTRACT: Aktuellen Scrap sicher auszahlen und den Einsatz als Sieg beenden.<br />
+            PUSH: Weiterkämpfen für höheren Scrap-Multiplikator, neuen Taktik-Mutator &amp; Schwarzmarkt-Refresh.
+          </p>
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="tw-btn tw-btn-gold" id="tw-extract-btn">[EXTRACT — SCRAP SICHERN]</button>
+            <button type="button" class="tw-btn tw-btn-primary" id="tw-push-btn">[PUSH — WELLE ${nextWave} STARTEN]</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      extractModalEl = overlay;
+      extractModalOpen = true;
+      ctxRef.onOverlayStateChange?.();
+
+      const closeModal = () => {
+        if (extractModalEl && extractModalEl.parentNode) {
+          extractModalEl.parentNode.removeChild(extractModalEl);
+        }
+        extractModalEl = null;
+        extractModalOpen = false;
+        ctxRef.onOverlayStateChange?.();
+      };
+
+      overlay.querySelector('#tw-extract-btn')?.addEventListener('click', () => {
+        closeModal();
+        onDecision?.('EXTRACT');
+      });
+      overlay.querySelector('#tw-push-btn')?.addEventListener('click', () => {
+        closeModal();
+        onDecision?.('PUSH');
+      });
+    },
+
+    closeExtractOrPushModal() {
+      const had = Boolean(extractModalOpen || extractModalEl);
+      if (extractModalEl && extractModalEl.parentNode) {
+        extractModalEl.parentNode.removeChild(extractModalEl);
+      }
+      if (typeof document !== 'undefined') {
+        const existing = document.getElementById('tw-extract-push-modal');
+        if (existing) existing.remove();
+      }
+      extractModalEl = null;
+      extractModalOpen = false;
+      if (had) ctxRef.onOverlayStateChange?.();
+    },
+
+    isExtractModalOpen() {
+      return Boolean(extractModalOpen);
+    },
+
     isUnitGalleryOpen() {
       return Boolean(unitGalleryModal?.isOpen?.());
     },
@@ -2866,6 +2954,9 @@ export function createUiManager() {
       fieldManualModal.dispose();
       tooltipManager.dispose();
       minimap.dispose();
+      if (extractModalEl && extractModalEl.parentNode) extractModalEl.parentNode.removeChild(extractModalEl);
+      extractModalEl = null;
+      extractModalOpen = false;
       if (shellEl && shellEl.parentNode) shellEl.parentNode.removeChild(shellEl);
       if (fpsEl && fpsEl.parentNode) fpsEl.parentNode.removeChild(fpsEl);
       if (visorEl && visorEl.parentNode) visorEl.parentNode.removeChild(visorEl);

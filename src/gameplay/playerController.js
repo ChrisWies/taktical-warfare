@@ -110,6 +110,101 @@ export function computeMenuFlyoverCameraPose({ arenaW = 40, arenaH = 40, timeSec
   return { x: camX, y: camY, z: camZ, yaw, pitch };
 }
 
+const DRONE_PICK_FLYING_CHASSIS = new Set(['spotter_drone', 'interceptor_drone', 'cargo_drone', 'CARGO_DRONE']);
+
+export function pickDroneAimedOwnBot({
+  camPos,
+  camDir,
+  bots = [],
+  localSlot = 0,
+  maxDist = 160,
+  coneTan = 0.042,
+} = {}) {
+  if (!camPos || !camDir || !Array.isArray(bots) || bots.length === 0) return null;
+  const fLen = Math.hypot(camDir.x ?? 0, camDir.y ?? 0, camDir.z ?? 0);
+  if (fLen < 1e-6) return null;
+  const dx = (camDir.x ?? 0) / fLen;
+  const dy = (camDir.y ?? 0) / fLen;
+  const dz = (camDir.z ?? 0) / fLen;
+  const ox = camPos.x ?? 0;
+  const oy = camPos.y ?? 0;
+  const oz = camPos.z ?? 0;
+  const horizDen = dx * dx + dz * dz;
+
+  let best = null;
+  let bestDirect = false;
+  let bestAngErr = Infinity;
+  let bestDist = Infinity;
+
+  for (let i = 0; i < bots.length; i += 1) {
+    const b = bots[i];
+    if (!b || b.hp <= 0) continue;
+    const isOwn = b.ownerSlot === localSlot || (b.ownerSlot === undefined && localSlot === 0 && b.team === 'TEAM_BLUE');
+    if (!isOwn) continue;
+
+    const stats = CHASSIS_STATS[b.chassisId];
+    const isFlying = DRONE_PICK_FLYING_CHASSIS.has(b.chassisId) || Number(stats?.flightElevation) > 0;
+    const baseR = b.radius ?? stats?.radius ?? 0.5;
+    const yMin = isFlying ? (b.y ?? 4.0) - 0.55 : (b.y ?? 0);
+    const yMax = isFlying ? (b.y ?? 4.0) + 0.55 : yMin + Math.max(1.75, baseR * 2.1);
+
+    let t;
+    if (horizDen > 1e-6) {
+      const tH = ((b.x - ox) * dx + (b.z - oz) * dz) / horizDen;
+      const yClamped = Math.max(yMin, Math.min(yMax, oy + dy * tH));
+      t = (b.x - ox) * dx + (yClamped - oy) * dy + (b.z - oz) * dz;
+    } else {
+      t = ((yMin + yMax) * 0.5 - oy) * dy;
+    }
+    if (t < 0.5 || t > maxDist) continue;
+
+    const rx = ox + dx * t;
+    const ry = oy + dy * t;
+    const rz = oz + dz * t;
+    const cy = Math.max(yMin, Math.min(yMax, ry));
+    const perp = Math.hypot(rx - b.x, ry - cy, rz - b.z);
+
+    const bodyR = Math.max(0.95, baseR * 1.65);
+    const coneR = Math.min(4.2, t * coneTan);
+    const hitR = Math.max(bodyR, coneR);
+    if (perp > hitR) continue;
+
+    const directHit = perp <= bodyR;
+    const angErr = perp / Math.max(1.0, t);
+    let better = false;
+    if (!best) {
+      better = true;
+    } else if (directHit && !bestDirect) {
+      better = true;
+    } else if (directHit === bestDirect) {
+      if (directHit) {
+        better = t < bestDist;
+      } else {
+        better = angErr < bestAngErr - 1e-5 || (Math.abs(angErr - bestAngErr) <= 1e-5 && t < bestDist);
+      }
+    }
+    if (better) {
+      best = b;
+      bestDirect = directHit;
+      bestAngErr = angErr;
+      bestDist = t;
+    }
+  }
+
+  if (!best) return null;
+  return {
+    id: best.id,
+    name: best.name,
+    chassisId: best.chassisId,
+    hp: best.hp,
+    maxHp: best.maxHp,
+    ammoRatio: best.ammoRatio ?? 1,
+    activeChipLabel: best.activeChipLabel || '',
+    distanceM: Number(bestDist.toFixed(1)),
+    directHit: bestDirect,
+  };
+}
+
 export function createPlayerController({
   bus = defaultEventBus,
   router = defaultInputRouter,
@@ -181,6 +276,7 @@ export function createPlayerController({
   let arrowDownHeld = false;
   let mortarCharging = false;
   let mortarRangeOffset = 0;
+  let lastMortarPreviewImpact = null;
   let latestBots = [];
   let latestTestMode = false;
   let currentFov = 72;
@@ -528,7 +624,7 @@ export function createPlayerController({
     return droneFrozen;
   }
 
-  function setDroneMode(flag) {
+  function setDroneMode(flag, opts = {}) {
     const next = Boolean(flag);
     if (next) {
       if (!droneMode) {
@@ -559,16 +655,24 @@ export function createPlayerController({
       return { ok: true, droneMode: true };
     }
 
-    const res = possession?.setSpectatorMode?.(false, localSlot);
+    const res = opts?.targetBotId
+      ? possession?.switchTo?.(opts.targetBotId, localSlot, { instant: true })
+      : possession?.setSpectatorMode?.(false, localSlot);
     if (!res || res.ok) {
       droneMode = false;
       droneFrozen = false;
       droneLmbHeld = false;
       droneRmbHeld = false;
+      mortarCharging = false;
+      lastMortarPreviewImpact = null;
+      activeRouter?.setControlInput?.({ fire: false });
+      if (latestFrame) latestFrame = { ...latestFrame, fire: false };
       const bot = getActiveBot();
       if (bot) {
         yaw = bot.yaw ?? yaw;
         pitch = 0;
+        bot.yaw = yaw;
+        bot.pitch = 0;
       }
       onDroneStateChange?.({ droneMode, droneFrozen });
       return { ok: true, droneMode: false, botId: res?.botId ?? bot?.id ?? '' };
@@ -871,6 +975,9 @@ export function createPlayerController({
     damageDirTimer = 0;
     damageDirAngleRad = 0;
     crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
+    mortarCharging = false;
+    mortarRangeOffset = 0;
+    lastMortarPreviewImpact = null;
     interactTimer = 0;
     pedestalCompleted = false;
     if (ctx.bindDomListeners !== false) bindListeners();
@@ -1207,28 +1314,41 @@ export function createPlayerController({
 
     // Mortar: hold LMB to preview 3D parabola + distance-dependent scatter ring; release LMB to fire
     if (isMortarWpn && canFire) {
+      const minR = activeWpn.minRange ?? 6.0;
       const maxR = weapons?.resolveMortarDeploy?.(bot, activeWpn)?.maxRange ?? activeWpn.maxRange ?? activeWpn.optimalRange ?? 35;
       const pitchT = Math.max(0, Math.min(1, (pitch + 0.55) / 1.1));
-      const rangeMeters = Math.max(6.0, Math.min(maxR, 6.0 + pitchT * Math.max(6.0, maxR - 6.0) + mortarRangeOffset));
+      const rangeMeters = Math.max(minR, Math.min(maxR, minR + pitchT * Math.max(minR, maxR - minR) + mortarRangeOffset));
       if (frame?.fire) {
         mortarCharging = true;
         const previewOrigin = topDownActive ? getMuzzleOrigin(false) : eyeOrigin;
-        const arc = weapons?.computeMortarArc?.(previewOrigin, aimDir, activeWpn, { rangeMeters });
+        const arc = weapons?.computeMortarArc?.(previewOrigin, aimDir, activeWpn, {
+          rangeMeters,
+          shooter: bot,
+          arena,
+          clampToArena: true,
+        });
         if (arc) {
+          lastMortarPreviewImpact = arc.impactPos ? { ...arc.impactPos } : null;
           const previewColor = worldRenderer?.getTeamColor?.(bot.team)
             ?? (bot.team === 'TEAM_RED' ? '#ff1744' : bot.team === 'TEAM_GOLD' ? '#ffd600' : '#2979ff');
           worldRenderer?.setMortarPreview?.(arc.points, arc.impactPos, arc.scatterRadius ?? arc.splashRadius, previewColor);
+        } else {
+          lastMortarPreviewImpact = null;
         }
       } else if (mortarCharging) {
         mortarCharging = false;
         worldRenderer?.clearMortarPreview?.();
         const fireOrigin = topDownActive ? getMuzzleOrigin(true) : eyeOrigin;
+        const releaseTarget = lastMortarPreviewImpact ? { ...lastMortarPreviewImpact } : null;
+        lastMortarPreviewImpact = null;
         const res = weapons.fireWeapon(bot, fireOrigin, aimDir, {
           bots: allBots,
           domes,
           isAds,
           isCrouching,
           rangeMeters,
+          targetPos: releaseTarget,
+          clampToArena: true,
           onDeath: (dead, killer) => (onBotDeathCb ? onBotDeathCb(dead, killer) : possession?.onBotDeath?.(dead, killer)),
           onBotDamaged: (hitBot, dmg, srcPos) => {
             if (hitBot.id === bot.id) notifyDamaged(dmg, srcPos ?? fireOrigin);
@@ -1260,6 +1380,7 @@ export function createPlayerController({
       if (mortarCharging) {
         mortarCharging = false;
         mortarRangeOffset = 0;
+        lastMortarPreviewImpact = null;
         worldRenderer?.clearMortarPreview?.();
       }
       // Standard Firing via CommandFrame
@@ -1406,6 +1527,7 @@ export function createPlayerController({
       arrowUpHeld = false;
       arrowDownHeld = false;
       mortarCharging = false;
+      lastMortarPreviewImpact = null;
       worldRenderer?.clearMortarPreview?.();
       interactTimer = 0;
       activeRouter?.resetTransientInput?.();

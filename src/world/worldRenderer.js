@@ -83,6 +83,7 @@ const _color = new THREE.Color();
 const _up = new THREE.Vector3(0, 1, 0);
 const _frustum = new THREE.Frustum();
 const _projScreen = new THREE.Matrix4();
+const _ptrVec = new THREE.Vector3();
 
 function createAtlasBoxGeometry(w, h, d, atlas, slot) {
   const geo = new THREE.BoxGeometry(w, h, d);
@@ -3243,6 +3244,32 @@ export function createWorldRenderer({
     getArena: () => arena,
     getTeamColor,
     getCamera: () => camera,
+    getCameraRay: () => {
+      if (!camera) return null;
+      camera.updateMatrixWorld(true);
+      const me = camera.matrixWorld.elements;
+      const fx = -me[8];
+      const fy = -me[9];
+      const fz = -me[10];
+      const len = Math.hypot(fx, fy, fz) || 1;
+      return {
+        origin: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        dir: { x: fx / len, y: fy / len, z: fz / len },
+      };
+    },
+    getPointerRay: (clientX, clientY) => {
+      if (!camera || !renderer?.domElement) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+      camera.updateMatrixWorld(true);
+      _ptrVec.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
+      return {
+        origin: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        dir: { x: _ptrVec.x, y: _ptrVec.y, z: _ptrVec.z },
+      };
+    },
     getScene: () => scene,
     getRenderStats: () => ({ ...renderStats }),
     getChunkCount: () => chunks.size,

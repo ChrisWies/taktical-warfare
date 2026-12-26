@@ -2,6 +2,26 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-p2a — PRE-P5-Welle Paket 2A: Gameplay-Kernfixes (`#3`, `#6`, `#23`, `#24`)] — 2026-12-26
+### Added
+- **`pickDroneAimedOwnBot()`** in `src/gameplay/playerController.js` (distanzadaptiver Trefferkegel `coneTan=0.042`, `maxDist=160m`, Bodenbots + fliegende eigene Drohnen, bevorzugt direkte Treffer & Fadenkreuz-Mitte).
+- **`getCameraRay()` & `getPointerRay(clientX, clientY)`** in `src/world/worldRenderer.js` (mit wiederverwendbarem `_ptrVec`).
+- **`isPointInsidePlayableArena()`, `getMortarSurfaceY()`, `clampMortarTargetToArena()`** in `src/gameplay/weapons.js` (+ API-Export auf `weaponsSystem`).
+- **`maybeAutoReload()`** in `src/gameplay/weapons.js`.
+- **`showExtractOrPushModal()`, `closeExtractOrPushModal()`, `isExtractModalOpen()`** in `src/ui/ui.js` (`#tw-extract-push-modal`, `#tw-extract-btn`, `#tw-push-btn`, Escape-Sperre & `simFrozen`-Anbindung) + Events **`MODE_WAVE_CLEARED`** & **`MODE_EXTRACT_PROMPT`** in `src/gameplay/modeManager.js` / `src/main.js`.
+- **`tests/preP5Paket2a.test.js`** als 30. Test-Suite (`149/149 PASS, 0 fail`).
+
+### Changed
+- **Drohnen-LMB-Direktsprung (`#6`)** (`src/main.js`, `src/gameplay/playerController.js`, `src/ui/combatHud.js`): Funktioniert nun in **allen** Spielmodi (laufend **und** pausiert); `setDroneMode(false, { targetBotId })` leert `fire`-Input gegen Fehlschuss; HUD zeigt `LMB: BOT ÜBERNEHMEN · SPACE: PAUSE` und `[LMB] ÜBERNEHMEN`.
+- **Zero-Loss-Spec-Sync** (`SPEC_INDEX`, `01A`, `03`, `06`, `BACKLOG_TRACEABILITY`, `ROADMAP_PROGRESS`, `BUILD_STATUS`, `CHANGELOG`).
+
+### Fixed
+- **Endloswelle (`#3`) & `horde_bastion`-Kaskade** (`src/gameplay/modeManager.js`, `src/main.js`, `src/ui/ui.js`, `src/ui/combatHud.js`): `waveIntermissionSec: 0` explizit initialisiert; `endless_survival` / `endless_siege` in eigenem Zweig isoliert (kein `VICTORY` nach Welle 1); `resolveExtractOrPush('EXTRACT')` emittiert `MODE_MATCH_ENDED` (`VICTORY`); `horde_bastion` bricht während `INTERMISSION` ab (`return;`), sodass keine W2..W5-`VICTORY`-Kaskade auftritt; Countdown-Banner in `combatHud.js`.
+- **Spieler-Mörser-Zielbegrenzung (`#23`)** (`src/gameplay/weapons.js`, `src/gameplay/playerController.js`): Zielkreis (`lastMortarPreviewImpact`), Streuung & Wind-Drift bleiben strikt in Rechteck-/Hex-Arenen (`hexVoidMask` ausgeschlossen, kein Schweben in der Luft); Hausdächer (`TILE.CEILING`/`ceilingMask`, `y=3.0`) von außen treffbar, Unter-Decke bleibt `blockedByObstacle: true`.
+- **Auto-Reload (`#24`)** (`src/gameplay/weapons.js`, `src/gameplay/botManager.js`): Sofortiges Nachladen bei `mag <= 0 && reserve > 0` für Spieler **und alle KI-Bots (inkl. `scout`)**; Burst bricht bei leerem Magazin sofort ab; `botManager.js` startet proaktiv und hält `aiFireCd` während Reload bereit; Reload-SFX nur für Spieler; manuelles `[R]` & `EMERGENCY_PISTOL` erhalten.
+
+---
+
 ## [v1.9-plan — Spezifikations-Ergänzung: `#28` Ketten-Separation, Grafikstufen (`ENHANCED`/`HIGH`/`ULTRA`), `D1–D4` vorgezogen & Wetter-/Licht-Plan] — 2026-12-26 *(docs/ only)*
 ### Added
 - **`#28` in `v1.9-p2b` (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`)**: Ketten-/Rad-Animation auf eigene Vorwärtsachse projizieren (`dot(deltaPos, forward)` — rückwärts beim Wegdrücken = Ketten rückwärts, seitlich = still), Deckelung (`<=1.15×` Speed), `dt`-skalierte Separation (statt fix `0.28 m/Tick`), massengewichtetes Ausweichen + tangentialer Rechts-Fluss & Vorfahrtsregel.

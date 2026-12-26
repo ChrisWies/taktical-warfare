@@ -463,6 +463,7 @@ export function createModeManager() {
         scrapMultiplier: 1.0,
         activeMutator: null,
         awaitingExtractDecision: false,
+        waveIntermissionSec: 0,
         extracted: false,
         ghostPacemaker: {
           rivalName: options.rivalName ?? 'Eisenfuchs#4819',
@@ -618,6 +619,21 @@ export function createModeManager() {
       ) {
         activeSession.awaitingExtractDecision = true;
         activeSession.prompt = `Welle ${activeSession.wave} geschafft! EXTRACT (sicherer Scrap) oder PUSH (+Mutator & Schwarzmarkt)?`;
+        const nextScrapMultiplier = Number((1 + activeSession.wave * 0.25).toFixed(2));
+        const nextMutatorIdx = Math.floor(
+          (nextWave / ENDLESS_SURVIVAL_CONFIG.mutatorWaveInterval) % ENDLESS_SURVIVAL_CONFIG.mutators.length,
+        );
+        const nextMutator = ENDLESS_SURVIVAL_CONFIG.mutators[nextMutatorIdx];
+        ctxRef.eventBus?.emit?.('MODE_EXTRACT_PROMPT', {
+          mode: 'endless_survival',
+          session: activeSession,
+          wave: activeSession.wave,
+          scrapMultiplier: activeSession.scrapMultiplier,
+          nextWave,
+          nextScrapMultiplier,
+          nextMutator,
+          prompt: activeSession.prompt,
+        });
         return activeSession;
       }
       activeSession.awaitingExtractDecision = false;
@@ -641,16 +657,19 @@ export function createModeManager() {
   }
 
   function resolveExtractOrPush(decision) {
-    if (!activeSession || activeSession.mode !== 'endless_survival') return null;
+    if (!activeSession || activeSession.mode !== 'endless_survival' || activeSession.completed) return null;
     if (decision === 'EXTRACT') {
       activeSession.extracted = true;
       activeSession.completed = true;
       activeSession.outcome = 'VICTORY';
       activeSession.awaitingExtractDecision = false;
+      activeSession.waveIntermissionSec = 0;
+      ctxRef.eventBus?.emit?.('MODE_MATCH_ENDED', { session: activeSession, outcome: 'VICTORY' });
       return activeSession;
     }
     // PUSH
     activeSession.awaitingExtractDecision = false;
+    activeSession.waveIntermissionSec = 0;
     const nextSession = advanceWave({ bypassExtractGate: true });
     if (nextSession && !nextSession.completed) {
       ctxRef.eventBus?.emit?.('MODE_WAVE_SPAWN', {
@@ -679,6 +698,8 @@ export function createModeManager() {
         activeSession.prompt = `${waveDef.label} greift an!`;
         ctxRef.eventBus?.emit?.('MODE_WAVE_STARTED', { mode: 'horde_bastion', wave: activeSession.wave });
         ctxRef.eventBus?.emit?.('MODE_WAVE_SPAWN', { mode: 'horde_bastion', wave: activeSession.wave, enemies: [...(waveDef.units ?? [])] });
+      } else if (activeSession.phase === 'INTERMISSION') {
+        return;
       }
     }
 
@@ -709,14 +730,44 @@ export function createModeManager() {
         activeSession.outcome = 'DEFEAT';
         ctxRef.eventBus?.emit?.('MODE_MATCH_ENDED', { session: activeSession, outcome: 'DEFEAT' });
       } else if (aliveRed === 0) {
-        if (activeSession.mode === 'horde_bastion' && activeSession.wave < activeSession.maxWaves) {
-          advanceWave();
-        } else if (activeSession.mode === 'endless_survival' && !activeSession.awaitingExtractDecision) {
-          if (!activeSession.waveIntermissionSec || activeSession.waveIntermissionSec <= 0) {
+        if (activeSession.mode === 'endless_survival' || activeSession.mode === 'endless_siege') {
+          if (!activeSession.awaitingExtractDecision && !(activeSession.waveIntermissionSec > 0)) {
+            const isExtractGate = activeSession.wave % ENDLESS_SURVIVAL_CONFIG.extractOrPushWaveInterval === 0;
             activeSession.waveIntermissionSec = 4.0;
-            activeSession.prompt = `Welle ${activeSession.wave} abgewehrt! Nächste Welle in 4s…`;
+            activeSession.prompt = isExtractGate
+              ? `Welle ${activeSession.wave} abgewehrt! Extract-or-Push in 4s…`
+              : `Welle ${activeSession.wave} abgewehrt! Nächste Welle in 4s…`;
+            ctxRef.eventBus?.emit?.('MODE_WAVE_CLEARED', {
+              mode: 'endless_survival',
+              wave: activeSession.wave,
+              nextWave: activeSession.wave + 1,
+              countdownSec: 4.0,
+              isExtractGate,
+              prompt: activeSession.prompt,
+            });
           }
-        } else if (!activeSession.awaitingExtractDecision) {
+          return;
+        }
+        if (activeSession.mode === 'horde_bastion') {
+          if (activeSession.phase === 'INTERMISSION') return;
+          if (activeSession.wave < activeSession.maxWaves) {
+            const clearedWave = activeSession.wave;
+            advanceWave();
+            ctxRef.eventBus?.emit?.('MODE_WAVE_CLEARED', {
+              mode: 'horde_bastion',
+              wave: clearedWave,
+              nextWave: activeSession.wave,
+              countdownSec: activeSession.phaseTimerSec,
+              prompt: activeSession.prompt,
+            });
+            return;
+          }
+          activeSession.completed = true;
+          activeSession.outcome = 'VICTORY';
+          ctxRef.eventBus?.emit?.('MODE_MATCH_ENDED', { session: activeSession, outcome: 'VICTORY' });
+          return;
+        }
+        if (!activeSession.awaitingExtractDecision) {
           activeSession.completed = true;
           activeSession.outcome = 'VICTORY';
           ctxRef.eventBus?.emit?.('MODE_MATCH_ENDED', { session: activeSession, outcome: 'VICTORY' });

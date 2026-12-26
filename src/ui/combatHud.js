@@ -900,7 +900,7 @@ export function createCombatHud() {
     }
     if (isDrone) {
       if (els.weaponName) els.weaponName.textContent = 'DROHNEN-STEUERUNG';
-      if (els.weaponAmmo) els.weaponAmmo.textContent = 'LMB: FLUG · SPACE: FREEZE';
+      if (els.weaponAmmo) els.weaponAmmo.textContent = 'LMB: BOT ÜBERNEHMEN · SPACE: PAUSE';
       if (els.ammoBar) els.ammoBar.hidden = true;
       if (els.cooldownBar) els.cooldownBar.hidden = true;
       if (els.weaponFallback) els.weaponFallback.hidden = true;
@@ -967,7 +967,7 @@ export function createCombatHud() {
         if (els.droneInspectStats) {
           const hpPct = insp.maxHp > 0 ? Math.round((insp.hp / insp.maxHp) * 100) : 100;
           const ammoPct = Math.round((insp.ammoRatio ?? 1) * 100);
-          els.droneInspectStats.textContent = `HP ${hpPct}% · MUN ${ammoPct}%`;
+          els.droneInspectStats.textContent = `HP ${hpPct}% · MUN ${ammoPct}% · [LMB] ÜBERNEHMEN`;
         }
       } else {
         els.droneInspectBox.hidden = true;
@@ -1091,6 +1091,14 @@ export function createCombatHud() {
       } else if (slotState?.phase === 'DEFEATED') {
         els.centerBanner.hidden = false;
         els.centerBanner.textContent = 'NIEDERLAGE — Keine eigene Einheit übrig';
+      } else if (ctx.activeSession?.mode === 'endless_survival' && (ctx.activeSession?.waveIntermissionSec ?? 0) > 0) {
+        els.centerBanner.hidden = false;
+        const w = ctx.activeSession.wave;
+        const nextLabel = w % 5 === 0 ? 'EXTRACT / PUSH' : `WELLE ${w + 1}`;
+        els.centerBanner.textContent = `WELLE ${w} ABGEWEHRT · ${nextLabel} IN ${ctx.activeSession.waveIntermissionSec.toFixed(1)}s`;
+      } else if (ctx.activeSession?.mode === 'horde_bastion' && ctx.activeSession?.phase === 'INTERMISSION' && (ctx.activeSession?.phaseTimerSec ?? 0) > 0) {
+        els.centerBanner.hidden = false;
+        els.centerBanner.textContent = `HORDE-PAUSE · WELLE ${ctx.activeSession.wave} IN ${Math.ceil(ctx.activeSession.phaseTimerSec)}s`;
       } else {
         els.centerBanner.hidden = true;
       }

@@ -27,7 +27,7 @@ import { commandPost } from './gameplay/commandPost.js';
 import { inputRouter } from './gameplay/inputRouter.js';
 import { itemsSystem } from './gameplay/items.js';
 import { modeManager } from './gameplay/modeManager.js';
-import { computeMenuFlyoverCameraPose, playerController } from './gameplay/playerController.js';
+import { computeMenuFlyoverCameraPose, pickDroneAimedOwnBot, playerController } from './gameplay/playerController.js';
 import { possessionController } from './gameplay/possession.js';
 import { replayRecorder } from './gameplay/replayRecorder.js';
 import { sapperSystem } from './gameplay/sapperSystem.js';
@@ -39,7 +39,7 @@ import {
   isSpawnSpotClear,
   spawnWaveBots,
 } from './gameplay/spawnUtils.js';
-import { weaponsSystem } from './gameplay/weapons.js';
+import { aimDirFromYawPitch, weaponsSystem } from './gameplay/weapons.js';
 import { wreckSystem } from './gameplay/wreckSystem.js';
 import { backupVault } from './storage/backupVault.js';
 import { saveManager } from './storage/saveManager.js';
@@ -455,6 +455,7 @@ async function bootstrap() {
     possessionController.setBots(botMap);
     playerController.setArena(currentArena);
     playerController.setDroneFrozen(false);
+    uiManager.closeExtractOrPushModal?.();
     soloPaused = false;
     if (session?.startAsSpectator) {
       playerController.setDroneMode(true);
@@ -574,6 +575,7 @@ async function bootstrap() {
     wasPointerLockedBeforeEnv = false;
     playerController.setDroneFrozen(false);
     playerController.setDroneMode(false);
+    uiManager.closeExtractOrPushModal?.();
     arenaTestPanel.setOpen(false);
     combatHud.toggleWeaponWheel?.(false);
     if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
@@ -1048,6 +1050,44 @@ async function bootstrap() {
     }
   });
 
+  eventBus.on('MODE_WAVE_CLEARED', ({ prompt }) => {
+    if (prompt) uiManager.showRadioLine(prompt);
+  });
+
+  eventBus.on('MODE_EXTRACT_PROMPT', (payload) => {
+    playerController.releasePointerLockProgrammatically();
+    uiManager.showExtractOrPushModal?.(payload, (decision) => {
+      const nextSession = modeManager.resolveExtractOrPush(decision);
+      if (decision === 'PUSH') {
+        if (nextSession?.prompt) uiManager.showRadioLine(nextSession.prompt);
+        syncCombatInputState();
+        if (uiManager.getCurrentLevel?.() === 3 && !soloPaused && canvas?.requestPointerLock) {
+          try {
+            const res = canvas.requestPointerLock();
+            if (res && typeof res.catch === 'function') res.catch(() => {});
+          } catch {
+            // Ignore rejected pointer lock requests without user gesture.
+          }
+        }
+      } else {
+        syncCombatInputState();
+      }
+    });
+    syncCombatInputState();
+  });
+
+  const resolveDroneCenterRay = () => {
+    const camRay = worldRenderer.getCameraRay?.();
+    if (camRay) return camRay;
+    const st = playerController.exportState?.();
+    const pos = playerController.getDronePos?.();
+    if (!pos || !st) return null;
+    return {
+      origin: { x: pos.x, y: pos.y, z: pos.z },
+      dir: aimDirFromYawPitch(st.yaw ?? 0, st.pitch ?? 0),
+    };
+  };
+
   // Expose lightweight debug hook for automated smoke inspection
   if (typeof window !== 'undefined') {
     window.__TW_DEBUG__ = {
@@ -1132,25 +1172,49 @@ async function bootstrap() {
     let lastInspectedBot = null;
     window.addEventListener('mousedown', (evt) => {
       if (evt.button !== 0 || uiManager.getCurrentLevel?.() !== 3) return;
-      const targetTag = (evt.target?.tagName || '').toUpperCase();
-      if (targetTag === 'BUTTON' || targetTag === 'INPUT' || targetTag === 'SELECT' || targetTag === 'TEXTAREA') return;
-      if (uiManager.hasBlockingModalOpen?.() || arenaTestPanel.isOpen?.() || envEditOpen || combatHud.isWeaponWheelOpen?.()) return;
-      const isTest = modeManager.getActiveSession()?.mode === 'test_mode';
-      const isPaused = playerController.isDroneFrozen() || commandPost.isSimulationFrozen();
-      if (!isTest || !playerController.isDroneMode() || !isPaused || !lastInspectedBot?.id) return;
-      const botId = lastInspectedBot.id;
+      if (!playerController.isDroneMode()) return;
+      if (evt.target?.closest?.('button, input, select, textarea, a, label, .tw-toolbar, .tw-modal-backdrop, .tw-stats-console, .tw-dev-panel, #tw-env-left, #tw-env-right, #tw-arena-test-panel, #tw-weapon-wheel')) return;
+      if (uiManager.hasBlockingModalOpen?.() || commandPost.isTabVisorOpen?.() || arenaTestPanel.isOpen?.() || envEditOpen || combatHud.isWeaponWheelOpen?.()) return;
+
+      let picked = null;
+      if (!playerController.isPointerLocked() && Number.isFinite(evt.clientX) && Number.isFinite(evt.clientY)) {
+        const ptrRay = worldRenderer.getPointerRay?.(evt.clientX, evt.clientY);
+        if (ptrRay) {
+          picked = pickDroneAimedOwnBot({ camPos: ptrRay.origin, camDir: ptrRay.dir, bots, localSlot: 0 });
+        }
+      }
+      if (!picked) {
+        const centerRay = resolveDroneCenterRay();
+        if (centerRay) {
+          picked = pickDroneAimedOwnBot({ camPos: centerRay.origin, camDir: centerRay.dir, bots, localSlot: 0 });
+        }
+      }
+      if (!picked) picked = lastInspectedBot;
+      if (!picked?.id) return;
+
+      const botId = picked.id;
       evt.preventDefault();
+      inputRouter.setControlInput?.({ fire: false });
       playerController.setDroneFrozen(false);
       if (commandPost.isSimulationFrozen()) commandPost.readyToResumeCeasefire();
       soloPaused = false;
-      playerController.setDroneMode(false);
-      const res = possessionController.switchTo(botId, 0, { instant: true });
+      const res = playerController.setDroneMode(false, { targetBotId: botId });
       if (res?.ok !== false) {
         const targetBot = bots.find((b) => b.id === botId);
         if (targetBot) playerController.setLookAngles(targetBot.yaw ?? 0, 0);
         uiManager.showRadioLine(`UPLINK: Direkt-Sprung in ${targetBot?.name ?? botId}`);
+        syncCombatInputState();
+        if (!playerController.isPointerLocked() && canvas?.requestPointerLock) {
+          try {
+            const pl = canvas.requestPointerLock();
+            if (pl && typeof pl.catch === 'function') pl.catch(() => {});
+          } catch {
+            // Ignore rejected pointer lock requests without user gesture.
+          }
+        }
+      } else {
+        syncCombatInputState();
       }
-      syncCombatInputState();
     });
 
     window.addEventListener('blur', () => {
@@ -1199,7 +1263,7 @@ async function bootstrap() {
 
       commandPost.update(dt, { environmentSystem });
       const inCombatLevel = uiManager.getCurrentLevel?.() === 3;
-      const simFrozen = !inCombatLevel || commandPost.isSimulationFrozen() || soloPaused || envEditOpen || playerController.isDroneFrozen();
+      const simFrozen = !inCombatLevel || commandPost.isSimulationFrozen() || soloPaused || envEditOpen || playerController.isDroneFrozen() || Boolean(uiManager.isExtractModalOpen?.());
 
       const stepSimulation = (stepDt) => {
         matchTimeSec += stepDt;
@@ -1390,45 +1454,11 @@ async function bootstrap() {
         : null;
 
       let inspectedBot = null;
-      if (playerController.isDroneMode() && (playerController.isDroneFrozen() || commandPost.isSimulationFrozen())) {
-        const cam = worldRenderer.getCamera?.();
-        if (cam) {
-          cam.updateMatrixWorld();
-          const me = cam.matrixWorld.elements;
-          const fx = -me[8];
-          const fy = -me[9];
-          const fz = -me[10];
-          const fLen = Math.hypot(fx, fy, fz) || 1;
-          const dirX = fx / fLen;
-          const dirY = fy / fLen;
-          const dirZ = fz / fLen;
-          let bestDist = Infinity;
-          for (const b of bots) {
-            if (!b || b.hp <= 0 || (b.team !== 'TEAM_BLUE' && b.ownerSlot !== 0)) continue;
-            const bx = b.x - cam.position.x;
-            const by = (b.y ?? 0) + 0.9 - cam.position.y;
-            const bz = b.z - cam.position.z;
-            const proj = bx * dirX + by * dirY + bz * dirZ;
-            if (proj < 0.5 || proj > 110) continue;
-            const px = bx - dirX * proj;
-            const py = by - dirY * proj;
-            const pz = bz - dirZ * proj;
-            const perp = Math.hypot(px, py, pz);
-            const hitR = Math.max(0.85, (b.radius ?? 0.5) * 1.55);
-            if (perp <= hitR && proj < bestDist) {
-              bestDist = proj;
-              inspectedBot = {
-                id: b.id,
-                name: b.name,
-                chassisId: b.chassisId,
-                hp: b.hp,
-                maxHp: b.maxHp,
-                ammoRatio: b.ammoRatio ?? 1,
-                activeChipLabel: b.activeChipLabel || '',
-              };
-            }
-          }
-        }
+      if (playerController.isDroneMode()) {
+        const ray = resolveDroneCenterRay();
+        inspectedBot = ray
+          ? pickDroneAimedOwnBot({ camPos: ray.origin, camDir: ray.dir, bots, localSlot: 0 })
+          : null;
       }
       lastInspectedBot = inspectedBot;
 

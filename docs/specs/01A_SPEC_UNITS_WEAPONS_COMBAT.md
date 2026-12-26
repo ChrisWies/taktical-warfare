@@ -93,6 +93,7 @@
 - `SOLAR_HARVESTER_CONFIG`: `dayStart='07:00'`; `dayEnd='18:00'`; `dayRegenHp=2`; `dayEnergyBonus=0.15`; `nightRegenHp=1`.
 - `OVERCHARGED_CAPACITOR_CONFIG`: `fireRateBonus=0.20`; `overheatAfterSec=4.0`; `lockoutSec=1.5`.
 - `MORTAR_BALLISTICS_CONFIG`: `gravity=9.8`; `windDriftDefault=0.25`; `impactWarnSec=1.2` *(früher `0.5` `[SUPERSEDED by v1.9-p1c]`)*; `minFlightSecDefault=0.8`; `arcPeakClamp=20.0`.
+- **`[IMPLEMENTED v1.9-p2a]` `#23` Mörser-Arenabegrenzung & `#24` Auto-Reload:** `computeMortarArc()` / `fireMortarShot()` begrenzen Spieler-Zielkreise strikt ins spielbare Arena-Innere (`isPointInsidePlayableArena`, `clampMortarTargetToArena`, `getMortarSurfaceY`: Boden `y=0`, Hausdächer `TILE.CEILING`/`ceilingMask` `y=3.0`; kein Zielen über Außenwand/in die Luft; Wind-Drift ebenfalls geklammert). Leeres Magazin mit `reserve > 0` startet **sofort** Auto-Reload für **Spieler und alle KI-Bots (inkl. `scout`)** (`maybeAutoReload` + sofortiger Trigger in `fireWeapon`/`botManager.js`, `weapon_reload_start`/`weapon_reload_done` nur für Spieler); manuelles `[R]` und `EMERGENCY_PISTOL`-Fallback (`0/0`) bleiben unverändert erhalten.
 
 ### 4.2 `[IMPLEMENTED v1.7-P4]` Phase-4 Safety & Combat-Feedback Configs (`src/config/uiAudioConfig.js`, re-exportiert via `balanceConfig.js`)
 - **`EPILEPSY_SAFETY_CONFIG`**: `maxFlashSec=0.1`; `maxPulseHz=1`; `maxLampFlickerRadPerSec=4`; `maxLedBlinkHz=1`.
