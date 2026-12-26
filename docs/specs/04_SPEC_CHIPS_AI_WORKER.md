@@ -83,6 +83,15 @@
 - **`[IMPLEMENTED b4391ac]` Pfadglättung (`src/gameplay/aiWorker.js`)**: `isSegmentClearForCorridor()` (`:117`) und `smoothGridPath()` (`:144`, `:276`) glätten BFS-Pfade korridor- und innenraumfrei (`avoidIndoor`, `indoorMask`).
 - **`[IMPLEMENTED Stufe 3]` Einheitlicher KI-Owner (`DEBT-POSS`)**: `updateAutonomousBots(dt)` wurde vollständig aus `src/gameplay/possession.js` entfernt. **`src/gameplay/botManager.js`** ist alleiniger Owner von KI, Zielscan, Mörser-Distanzband, Home-Recharge (Bug-#13-Fix), `A_OVERLOAD`, direkten Befehlen, Formationen, Fahrzeug-Drehwinkel (`22°`/`45°`/`0.35x`) und Locomotion.
 - **`[PLANNED P5]` `RANGE_KEEPING_BASE` (`G1/G2`, `Kritik #18`) & `K4` Search & Secure**: Ring `[minRange+margin, maxRange-margin]` mit **`±1.5m` Hysterese-Totband** (`rangeOverride:true` überschreibt; Melee `CLUB`/`FLAMETHROWER` ausgenommen; **`S_OPTIMAL_RANGE` bleibt strikt auf `optimalRange`**). `K4`: Bots sichern nach Gefecht Wracks/Minen/Loot **nur** bei `C_NO_ENEMY`.
+- **`[PLANNED v1.9-p2b]` `#29` Kampf-Abstands-Haltung / `ENGAGEMENT_RANGE_CONFIG` (`G1/G2`-Kern vorgezogen aus P5 -> `v1.9-p2b`):** Ersetzt das hartcodierte `nearestEnemyDist > 3.5` in `chipEvaluatorCore.js:417,424` (`A_MOVE`/`A_SHIELD`/Default). Fernkampf-Bots stoppen (`hold: true`), sobald ein Ziel mit `hasLos && hasClearFireLine` innerhalb `engageStopDist` liegt, und rücken erst wieder nach bei `> engageResumeDist` (**`+2.5m` Hysterese** bzw. Ziel-Prozentsatz) oder verlorenem `LOS`. Explizite Overrides (`A_FLANK`, `A_RETREAT`, `A_COVER`, `S_OBJECTIVE` ohne Feind in Schusslinie, `S_OPTIMAL_RANGE`, Spieler-Direktbefehle) bleiben vorrangig:
+  - **`ghost` (Sniper):** Stopp `min(maxRange * 0.90, 34m)` (min `18m`) · Nachrücken `> maxRange * 0.96` oder `!hasLos`
+  - **`mortar` / `heavy_mortar_walker`:** hält Band `[minRange + 2m, maxRange - 3m]`
+  - **Standard-Fernkämpfer (`scout`, `hunter`, `engi`, `awacs_rover`, `mule`):** Stopp `maxRange * 0.82` · Nachrücken `> maxRange * 0.94` oder `!hasLos`
+  - **Schild-Front (`aegis`):** Stopp `7–10m` (`min(maxRange * 0.55, 10m)`, min `6.5m`) · Nachrücken `> 12m` oder `!hasLos`
+  - **Schwerer Sturm (`juggernaut`):** Stopp `9–12m` (`MINIGUN`; `7–8m` `FLAMETHROWER`) · Nachrücken `> 14m` (`> 9.5m` Flamer) oder `!hasLos`
+  - **Panzer (`siege_tank`, `light_apc`):** Stopp `14–20m` (`maxRange * 0.65`, min `12m`) · Nachrücken `> maxRange * 0.85` oder `!hasLos`
+  - **Drohnen (`spotter_drone`, `interceptor_drone`):** Stopp `14–20m` auf Flughöhe · Nachrücken `> maxRange * 0.92` oder `!hasLos`
+  - **Nahkampf-Spezialisten (`leech`, `mine_dog`, `mole_sapper`):** `3.5–5.5m` (respektiert `rA + rB + 1.0m` Separation)
 - **`[DEFERRED P6]` Skalierung (`Kritik #8`)**: `4x4m` Spatial Hash Grid (`>300` Einheiten ersetzt $O(N^2)$) + A*-Heuristik im Sektor-/Feingrid (`>350x350`).
 
 ## 6. MULTI-CLUSTER-CHOREOGRAFIE (`1x/s` EVAL, `<0.05ms`, Zero-Loss)
