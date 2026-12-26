@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { CHASSIS_STATS, getDefaultChipStack } from '../src/config/balanceConfig.js';
+import { CHASSIS_STATS, getDefaultChipStack, UPLINK_COOLDOWN_SEC } from '../src/config/balanceConfig.js';
 import { getWeapon } from '../src/config/weaponsRegistry.js';
 import { CORE_EVENTS, createEventBus } from '../src/core/eventBus.js';
 import { createRng } from '../src/core/rng.js';
@@ -265,6 +265,9 @@ test('v1.9-p2a #6: drone LMB direct jump works in normal & test modes (running &
   assert.equal(switches.length, 1, 'Direct jump should emit exactly one POSSESSION_SWITCH');
   router.update(1 / 60);
   assert.equal(router.getLatestFrame().fire, false, 'LMB jump click must clear fire input');
+
+  // Advance past post-switch UPLINK_COOLDOWN_SEC before second manual jump
+  poss.update(UPLINK_COOLDOWN_SEC + 0.1);
 
   // Paused/frozen drone mode -> direct jump into groundAlly resumes immediately
   pc.setDroneMode(true);

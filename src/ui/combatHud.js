@@ -7,13 +7,14 @@
  * and toggleable Stats-Console (F3 / Backquote).
  */
 
-import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS } from '../config/balanceConfig.js';
+import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, UI_THROTTLE_CONFIG } from '../config/balanceConfig.js';
 import { getWeapon, WEAPONS_REGISTRY } from '../config/weaponsRegistry.js';
 import { state } from '../core/state.js';
 import { P1_AVAILABLE_WEAPONS } from '../gameplay/weapons.js';
 import { TILE } from '../world/arenaRegistry.js';
 import { environmentSystem } from '../world/environmentSystem.js';
 import { createMinimap } from './minimap.js';
+import { createUiDirtyThrottle } from './uiDirtyThrottle.js';
 
 function renderSegmentedBar(pct, total = 12) {
   const filled = Math.max(0, Math.min(total, Math.round((pct / 100) * total)));
@@ -100,6 +101,8 @@ export function createCombatHud() {
   let windSliderDragging = false;
   let lastCtx = {};
   let refreshAccum = 0;
+  const hudThrottle = createUiDirtyThrottle({ targetHz: UI_THROTTLE_CONFIG.targetHz });
+  let lastAliveKey = '';
   let fpsSamples = 0;
   let fpsTime = 0;
   let fps = 0;
@@ -717,26 +720,34 @@ export function createCombatHud() {
       }
     }
 
-    // Scenario alive bot counter (all combat modes, multi-team ready)
+    // Scenario alive bot counter (all combat modes, multi-team ready, throttled via hudThrottle)
     if (els.testAliveCounter) {
       const showAlive = Boolean(ctx.isTestMode || ctx.activeSession || allBots.length > 0);
       els.testAliveCounter.hidden = !showAlive;
       els.testAliveCounter.style.display = showAlive ? 'flex' : 'none';
       if (showAlive) {
         const counts = computeAliveTeamCounts(allBots);
-        if (els.aliveModeTitle) {
-          els.aliveModeTitle.textContent = formatScenarioModeTitle(ctx.activeSession, isTestMode);
+        const modeTitle = formatScenarioModeTitle(ctx.activeSession, isTestMode);
+        const aliveKey = `${modeTitle}|${counts.blue.alive}/${counts.blue.total}|${counts.red.alive}/${counts.red.total}|${counts.gold.alive}/${counts.gold.total}|${counts.neutral.alive}/${counts.neutral.total}`;
+        if (aliveKey !== lastAliveKey) {
+          hudThrottle.markDirty('alive', { counts, modeTitle, aliveKey });
         }
-        if (els.testAliveOwn) els.testAliveOwn.textContent = `BLAU: ${counts.blue.alive}/${counts.blue.total}`;
-        if (els.testAliveEnemy) els.testAliveEnemy.textContent = `ROT: ${counts.red.alive}/${counts.red.total}`;
-        if (els.testAliveGold) {
-          els.testAliveGold.hidden = counts.gold.total === 0;
-          els.testAliveGold.textContent = `| GOLD: ${counts.gold.alive}/${counts.gold.total}`;
-        }
-        if (els.testAliveNeutral) {
-          els.testAliveNeutral.hidden = counts.neutral.total === 0;
-          els.testAliveNeutral.textContent = `| NEUTRAL: ${counts.neutral.alive}/${counts.neutral.total}`;
-        }
+        hudThrottle.flush(dt, {
+          alive: ({ counts: c, modeTitle: mt, aliveKey: ak }) => {
+            lastAliveKey = ak;
+            if (els.aliveModeTitle) els.aliveModeTitle.textContent = mt;
+            if (els.testAliveOwn) els.testAliveOwn.textContent = `BLAU: ${c.blue.alive}/${c.blue.total}`;
+            if (els.testAliveEnemy) els.testAliveEnemy.textContent = `ROT: ${c.red.alive}/${c.red.total}`;
+            if (els.testAliveGold) {
+              els.testAliveGold.hidden = c.gold.total === 0;
+              els.testAliveGold.textContent = `| GOLD: ${c.gold.alive}/${c.gold.total}`;
+            }
+            if (els.testAliveNeutral) {
+              els.testAliveNeutral.hidden = c.neutral.total === 0;
+              els.testAliveNeutral.textContent = `| NEUTRAL: ${c.neutral.alive}/${c.neutral.total}`;
+            }
+          },
+        });
       }
     }
 
@@ -1082,6 +1093,14 @@ export function createCombatHud() {
             ? `UPLINK (${slotState.uplinkTimer.toFixed(1)}s) — UNTER FEUER!`
             : `UPLINK (${slotState.uplinkTimer.toFixed(1)}s)...`;
         }
+      } else if ((slotState?.uplinkCooldownTimer ?? 0) > 0) {
+        els.uplinkWrap.hidden = false;
+        const maxCd = Math.max(0.1, slotState.uplinkCooldownMax ?? 7.0);
+        const p = Math.max(0, Math.min(1, slotState.uplinkCooldownTimer / maxCd));
+        if (els.uplinkFill) els.uplinkFill.style.width = `${Math.round(p * 100)}%`;
+        if (els.uplinkLabel) {
+          els.uplinkLabel.textContent = `UPLINK CD: ${slotState.uplinkCooldownTimer.toFixed(1)}s`;
+        }
       } else {
         els.uplinkWrap.hidden = true;
       }
@@ -1259,6 +1278,8 @@ export function createCombatHud() {
     els.ammoBar?.remove?.();
     els.btnWeaponWheel?.remove?.();
     weaponWheelOpen = false;
+    hudThrottle.reset();
+    lastAliveKey = '';
     rootEl = null;
     onAction = null;
   }

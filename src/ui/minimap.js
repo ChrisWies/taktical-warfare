@@ -29,7 +29,8 @@ const TILE_COLOR_MAP = {
   [TILE.START_ZONE]: '#1d5685',
   [TILE.EXTRACTION]: '#9e6a03',
   [TILE.PEDESTAL]: '#d2a8ff',
-  [TILE.RESUPPLY]: '#2ea043',
+  [TILE.RESUPPLY]: '#ffb300',
+  [TILE.MED_PAD]: '#00e676',
   [TILE.BREACH_WALL]: '#da3633',
   [TILE.JAMMER]: '#a371f7',
 };

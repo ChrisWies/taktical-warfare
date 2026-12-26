@@ -111,7 +111,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.45,
-    hp: 60,
+    hp: 90,
     speed: 1.3,
     sightRange: 25,
     defaultWeapons: Object.freeze(['PISTOL', 'SMG']),
@@ -130,7 +130,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.5,
-    hp: 100,
+    hp: 150,
     speed: 1.0,
     sightRange: 20,
     defaultWeapons: Object.freeze(['BURST_RIFLE']),
@@ -149,7 +149,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.6,
-    hp: 150,
+    hp: 225,
     speed: 0.7,
     sightRange: 15,
     defaultWeapons: Object.freeze(['SMG']),
@@ -173,7 +173,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.55,
-    hp: 80,
+    hp: 120,
     speed: 1.1,
     sightRange: 16,
     defaultWeapons: Object.freeze(['PISTOL']),
@@ -192,7 +192,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.55,
-    hp: 80,
+    hp: 120,
     speed: 0.8,
     sightRange: 18,
     defaultWeapons: Object.freeze(['MORTAR']),
@@ -211,7 +211,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.4,
-    hp: 40,
+    hp: 60,
     speed: 1.4,
     hunterPackSpeed: 1.7,
     sightRange: 15,
@@ -232,7 +232,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.5,
-    hp: 85,
+    hp: 128,
     speed: 1.0,
     sightRange: 18,
     defaultWeapons: Object.freeze(['PISTOL', 'SMG']),
@@ -251,7 +251,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.48,
-    hp: 70,
+    hp: 105,
     speed: 1.1,
     sightRange: 18,
     defaultWeapons: Object.freeze(['EMP']),
@@ -270,7 +270,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.35,
-    hp: 25,
+    hp: 38,
     speed: 1.6,
     sightRange: 35,
     flightElevation: 4.0,
@@ -291,7 +291,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.35,
-    hp: 35,
+    hp: 53,
     speed: 1.8,
     sightRange: 30,
     flightElevation: 4.0,
@@ -312,7 +312,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.45,
-    hp: 50,
+    hp: 75,
     speed: 1.15,
     sightRange: 35,
     maxSightRange: 48,
@@ -333,7 +333,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 2,
     grid: Object.freeze([2, 1]),
     radius: 0.9,
-    hp: 220,
+    hp: 330,
     speed: 1.15,
     sightRange: 25,
     radarRange: 45,
@@ -355,7 +355,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.75,
-    hp: 260,
+    hp: 390,
     speed: 0.55,
     sightRange: 15,
     frontArmorReduction: 0.25,
@@ -376,7 +376,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 2,
     grid: Object.freeze([2, 1]),
     radius: 0.9,
-    hp: 220,
+    hp: 330,
     speed: 0.6,
     sightRange: 20,
     defaultWeapons: Object.freeze(['HEAVY_MORTAR', 'PISTOL']),
@@ -395,7 +395,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 2,
     grid: Object.freeze([2, 1]),
     radius: 1.05,
-    hp: 450,
+    hp: 675,
     speed: 0.85,
     sightRange: 22,
     defaultWeapons: Object.freeze(['AUTO_CANNON']),
@@ -414,7 +414,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 3,
     grid: Object.freeze([2, 2]),
     radius: 1.35,
-    hp: 800,
+    hp: 1200,
     speed: 0.65,
     sightRange: 24,
     defaultWeapons: Object.freeze(['TANK_CANNON', 'COAX_MG']),
@@ -433,7 +433,7 @@ export const CHASSIS_STATS = Object.freeze({
     slots: 1,
     grid: Object.freeze([1, 1]),
     radius: 0.5,
-    hp: 75,
+    hp: 113,
     speed: 1.1,
     sightRange: 16,
     defaultWeapons: Object.freeze(['PISTOL']),
@@ -544,10 +544,10 @@ export const MINES_CATALOG = Object.freeze({
 export const GADGETS_CATALOG = Object.freeze({
   DOME_SHIELD: Object.freeze({
     id: 'DOME_SHIELD', category: 'Gadget', scrapCost: 250, energyCost: 0,
-    params: Object.freeze({ radius: 4.0, durationSec: 5.0, heavyRainDurationSec: 4.0, hp: 300, coreHp: 50 }),
+    params: Object.freeze({ radius: 4.0, durationSec: 8.0, heavyRainDurationSec: 6.0, hp: 300, coreHp: 50, oneWayAlliedOut: true, rainEnergyDrainMult: 1.5 }),
     suitableClasses: Object.freeze(['aegis', 'engi', 'mule']),
-    shortDesc: 'Wirft eine beidseitig blockende Schild-Kuppel.',
-    proTip: 'Schütze den inneren Generator-Kern vor Nahkämpfern und EMP.',
+    shortDesc: 'Wirft eine Einweg-Schild-Kuppel (von innen nach außen schießen erlaubt).',
+    proTip: 'Schütze den inneren Generator-Kern vor Nahkämpfern und EMP; Starkregen/ION_STORM erhöht den Energieverlust (+50%).',
   }),
   SENSOR_PYLON: Object.freeze({
     id: 'SENSOR_PYLON', category: 'Gadget', scrapCost: 150, energyCost: 0,
@@ -774,6 +774,24 @@ export const DOME_SHIELD_CONFIG = Object.freeze({
   hp: 300,
   coreHp: 50,
   coreRadius: 0.5,
+  radius: 4.0,
+  durationSec: 8.0,
+  rainDurationSec: 6.0,
+  oneWayAlliedOut: true,
+  rainEnergyDrainMult: 1.5,
+  empDamageMult: 2.0,
+  rainPulseMaxHz: 0.85,
+  aiRetreatHpRatio: 0.50,
+  aiRetreatMaxDistM: 15.0,
+  aiMaxBotsPerDome: 4,
+  colorTiers: Object.freeze({
+    healthyAlly: '#00E5FF',
+    healthyEnemy: '#FF5252',
+    amber: '#FFB300',
+    critical: '#FF1744',
+    amberRatio: 0.50,
+    criticalRatio: 0.25,
+  }),
 });
 
 export const TIME_ZONE_CONFIG = Object.freeze({
@@ -785,6 +803,9 @@ export const SMOKE_CONFIG = Object.freeze({
   radius: 6,
   durationSec: 5,
   windDriftFactor: 0.3,
+  losBlockDurationSec: 7.0,
+  blocksAiLos: true,
+  pointBlankSightM: 1.5,
 });
 
 export const ACID_CONFIG = Object.freeze({
@@ -818,7 +839,7 @@ export const TERRAIN_MOD_CONFIG = Object.freeze({
 export const WEAPON_RANGE_CONFIG = Object.freeze({
   defaultFalloffMin: 0.3,
   meleeHardCap: 2.5,
-  applyToBots: false,
+  applyToBots: true,
   applyToHitscan: true,
   applyToProjectile: true,
   applyToExplosive: true,
@@ -944,6 +965,9 @@ export const CROWD_SEPARATION_CONFIG = Object.freeze({
 
 export const ENGAGEMENT_RANGE_CONFIG = Object.freeze({
   hysteresisM: 2.5,
+  deadbandHalfM: 1.5,
+  ringMinMarginM: 1.5,
+  ringMaxMarginM: 1.5,
   profiles: Object.freeze({
     sniper: Object.freeze({ stopFrac: 0.90, maxStopM: 34.0, minStopM: 18.0, resumeFrac: 0.96 }),
     mortar: Object.freeze({ minOffsetM: 2.0, maxOffsetM: 3.0 }),
@@ -974,4 +998,49 @@ export const ENGAGEMENT_RANGE_CONFIG = Object.freeze({
     mine_dog: 'melee_specialist',
     mole_sapper: 'melee_specialist',
   }),
+});
+
+// =============================================================================
+// 14. P5a CORE PACING, UPLINK COOLDOWN, MED_PAD, PICKUP, UI THROTTLE & BALANCE
+// =============================================================================
+
+export const UPLINK_COOLDOWN_SEC = 7.0;
+
+export const TAB_VISOR_CONFIG = Object.freeze({
+  soloTimeScale: 0.20,
+  multiplayerTimeScale: 1.0,
+});
+
+export const COVER_PROTECTION_CONFIG = Object.freeze({
+  lowWallDamageMult: 0.72,
+  coverCheckRadiusM: 1.45,
+});
+
+export const MED_PAD_CONFIG = Object.freeze({
+  healRatio: 0.20,
+  cooldownSec: 4.0,
+  hitPauseSec: 3.0,
+  padsPerArenaMin: 1,
+  padsPerArenaMax: 2,
+});
+
+export const AI_PICKUP_CONFIG = Object.freeze({
+  maxDistM: 14.0,
+  urgentHpRatio: 0.75,
+  urgentAmmoRatio: 0.65,
+  freeMoveHpRatio: 0.99,
+  freeMoveAmmoRatio: 0.99,
+  dropIds: Object.freeze(['MEDKIT', 'AMMO_BOX', 'AMMO_CRATE']),
+});
+
+export const UI_THROTTLE_CONFIG = Object.freeze({
+  targetHz: 18,
+  minIntervalSec: 1 / 18,
+});
+
+export const ANTI_AUTOBATTLER_CONFIG = Object.freeze({
+  playerDamageMult: 1.0,
+  allyAiDamageMult: 0.85,
+  enemyAiDamageMult: 0.55,
+  aiDoorwayYieldSec: 1.2,
 });

@@ -223,6 +223,8 @@ export function generateArena({
   const [width, height] = parseSize(size);
   const numericSeed = hashSeed(seed);
   const rng = createRng(numericSeed);
+  const winRng = createRng((hashSeed(numericSeed) ^ 0x517cc1b7) >>> 0);
+  const medRng = createRng((hashSeed(numericSeed) ^ 0x9e3779b9) >>> 0);
   const { grid, ceilingMask } = createGrid(width, height);
   const isHex = effectiveMode === 'hex';
   const hexMetrics = isHex ? getHexMetrics(width, height) : null;
@@ -393,12 +395,36 @@ export function generateArena({
         grid[z][bx + bw - 1] = TILE.CEILING;
         ceilingMask[z][bx + bw - 1] = 1;
       }
-      // Add windows only on corner-adjacent solid wall cells outside the wide doorways
-      if (bw >= 7 && grid[bz + bh - 1][bx + 1] === TILE.WALL) {
-        grid[bz + bh - 1][bx + 1] = TILE.WINDOW;
-      }
+      // Preserve legacy primary RNG stream across seeds (0x0 -> north window coin flip)
       if (bw >= 7 && grid[bz][bx + bw - 2] === TILE.WALL) {
-        grid[bz][bx + bw - 2] = rng() > 0.5 ? TILE.WINDOW : TILE.SILL;
+        rng();
+      }
+      // P5a: Place 2-3 intact TILE.WINDOW per building (3-4 for large bw>=9 || bh>=9) across different walls
+      const isLargeBldg = bw >= 9 || bh >= 9;
+      const targetWindows = isLargeBldg ? (winRng() > 0.5 ? 4 : 3) : (winRng() > 0.5 ? 3 : 2);
+      const wallCandidates = { N: [], S: [], W: [], E: [] };
+      for (let x = bx + 1; x <= bx + bw - 2; x += 1) {
+        if (grid[bz][x] === TILE.WALL) wallCandidates.N.push([x, bz]);
+        if (grid[bz + bh - 1][x] === TILE.WALL) wallCandidates.S.push([x, bz + bh - 1]);
+      }
+      for (let z = bz + 1; z <= bz + bh - 2; z += 1) {
+        if (grid[z][bx] === TILE.WALL) wallCandidates.W.push([bx, z]);
+        if (grid[z][bx + bw - 1] === TILE.WALL) wallCandidates.E.push([bx + bw - 1, z]);
+      }
+      const wallOrder = ['S', 'N', 'E', 'W'];
+      let placedWindows = 0;
+      for (let round = 0; round < 3 && placedWindows < targetWindows; round += 1) {
+        for (const side of wallOrder) {
+          if (placedWindows >= targetWindows) break;
+          const list = wallCandidates[side];
+          if (list.length === 0) continue;
+          const pickIdx = Math.floor(winRng() * list.length);
+          const [wx, wz] = list.splice(pickIdx, 1)[0];
+          if (grid[wz][wx] === TILE.WALL) {
+            grid[wz][wx] = TILE.WINDOW;
+            placedWindows += 1;
+          }
+        }
       }
     } else {
       for (let z = bz; z < bz + bh; z += 1) {
@@ -617,6 +643,52 @@ export function generateArena({
     visited = bfsReachable(grid, startZone.cx, startZone.cz);
   }
 
+  // P5a: Place 1-2 symmetric TILE.MED_PAD tiles on BFS-reachable floor outside home zones
+  const medPads = [];
+  const isInZoneBox = (tx, tz, zBox) => Boolean(
+    zBox && tx >= zBox.x0 - 1 && tx <= zBox.x1 + 1 && tz >= zBox.z0 - 1 && tz <= zBox.z1 + 1,
+  );
+  const canPlaceMedPad = (tx, tz) => (
+    tx >= 3 && tz >= 3 && tx <= width - 4 && tz <= height - 4
+    && grid[tz]?.[tx] === TILE.FLOOR
+    && Boolean(visited[tz]?.[tx])
+    && isInsideHexPlayable(tx, tz, 0.88)
+    && !isInZoneBox(tx, tz, startZone)
+    && !isInZoneBox(tx, tz, extractionPoint)
+  );
+  const targetMedPairs = Math.min(width, height) >= 40 ? 1 : 0;
+  if (targetMedPairs > 0) {
+    for (let attempt = 0; attempt < 90 && medPads.length < 2; attempt += 1) {
+      const mx = randInt(medRng, 4, Math.floor(width * 0.45));
+      const mz = randInt(medRng, Math.floor(height * 0.25), Math.floor(height * 0.75));
+      const rx = width - 1 - mx;
+      const rz = height - 1 - mz;
+      if (canPlaceMedPad(mx, mz) && canPlaceMedPad(rx, rz) && Math.hypot(rx - mx, rz - mz) >= 8) {
+        grid[mz][mx] = TILE.MED_PAD;
+        grid[rz][rx] = TILE.MED_PAD;
+        medPads.push({ x: mx, z: mz }, { x: rx, z: rz });
+        break;
+      }
+    }
+  }
+  if (medPads.length === 0) {
+    const midX = Math.floor(width * 0.5);
+    const midZ = Math.floor(height * 0.5);
+    outerMed: for (let rad = 0; rad <= 10; rad += 1) {
+      for (let dz = -rad; dz <= rad; dz += 1) {
+        for (let dx = -rad; dx <= rad; dx += 1) {
+          const mx = midX + dx;
+          const mz = midZ + dz;
+          if (canPlaceMedPad(mx, mz)) {
+            grid[mz][mx] = TILE.MED_PAD;
+            medPads.push({ x: mx, z: mz });
+            break outerMed;
+          }
+        }
+      }
+    }
+  }
+
   // Rebuild authoritative window list & spawn coordinates
   const windows = [];
   for (let z = 0; z < height; z += 1) {
@@ -690,6 +762,7 @@ export function generateArena({
     pedestals,
     crates,
     windows,
+    medPads,
     friendlySpawns,
     enemySpawns,
   };

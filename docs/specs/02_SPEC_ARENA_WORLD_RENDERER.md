@@ -1,10 +1,10 @@
 # 02_SPEC_ARENA_WORLD_RENDERER.md — 3D-WELT, RENDERER, ATLAS, UMWELT & VFX
-# TACTICAL WARFARE v1.7-phase4 (b4391ac) IST / v1.8 Zero-Loss Spec
-# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4] · [PLANNED P5/P7] · [DEFERRED P6/P8] · [NON-GOAL]
+# TACTICAL WARFARE P5a IST / Zero-Loss Spec
+# Status: AUTORITATIV | Tags: [IMPLEMENTED v1.6/v1.7-P1..P4/v1.9-p2a/p2b/P5a] · [PLANNED P5/P7] · [DEFERRED P6/P8] · [NON-GOAL]
 # OWNS_FILES: src/world/worldRenderer.js, src/world/arenaRegistry.js, src/world/mazeGenerator.js, src/world/textureAtlas.js, src/world/environmentSystem.js, src/gameplay/spawnUtils.js
 # EXPORTS_SOT: TILE, TILE_PROPERTIES, ARENA_THEMES, SEASON_PALETTES, ATLAS_SLOTS, getHexVerticesWorld, computeReachableMask, isSpawnSpotClear, findHomeSpawn
 # INVARIANTS: 16x16 Chunks | Zero Real-Time Shadows in standard | FLOORS=1 | Decals plan auf Oberfläche | Rauch endet mit Trümmern | TILE.WALL=Decal / TILE.CORE_WALL=Ricochet | Testmodus Cap=200x200
-# TESTS: tests/arenaGenerator.test.js, tests/propBuilders.test.js, tests/environmentSystem.test.js, tests/tacticalBatchFixes.test.js, tests/visualRadarAudioFixes.test.js, tests/phase4RegressionFixes.test.js
+# TESTS: tests/arenaGenerator.test.js, tests/propBuilders.test.js, tests/environmentSystem.test.js, tests/tacticalBatchFixes.test.js, tests/visualRadarAudioFixes.test.js, tests/phase4RegressionFixes.test.js, tests/phase5aCorePacingAndFlow.test.js
 
 *Numeric refs -> `01A` / `01C` | Bot-Blueprints, Comic-Outlines & `v1.5`-Referenztheme -> `07_SPEC_VISUAL_ART_DIRECTION.md`.*
 
@@ -75,8 +75,8 @@
 | `TILE.START_ZONE` | frei | frei | ja | Aufstellungszone (`25–30%` Hälfte) | P0 |
 | `TILE.EXTRACTION` | frei | frei | ja | Zielpunkt am Gegenrand | P0 |
 | `TILE.COLUMN_SPAWN` | frei | frei | nein | Zerstörbar -> wird zu `TILE.RESUPPLY`-Punkt | P0 |
-| `TILE.RESUPPLY` | frei | frei | ja | **Munitions-Pad** (`+50%` Ammo alle `4.0s`, **Guardrail `voxelDdaWeapons.test.js:121`**; ab `P5a` Gold-Amber-Patronen-/Projektil-Symbol statt grünem `+`-Kreuz `[SUPERSEDED by P5a]`) | P0 / P5a |
-| `TILE.MED_PAD` | frei | frei | ja | **`[PLANNED P5a]` Heil-Pad**: grünes `+`-Kreuz im smaragdgrünen Rahmen, heilt `+20%` HP alle `4.0s` (nur wenn `>3.0s` nicht beschossen!); `1–2` symmetrisch pro Arena | P5a |
+| `TILE.RESUPPLY` | frei | frei | ja | **Munitions-Pad** (`+50%` Ammo alle `4.0s`, **Guardrail `voxelDdaWeapons.test.js:121`**; `[IMPLEMENTED P5a]` Slot `11` = Gold-Amber-Patronen-/Projektil-Symbol statt grünem `+`-Kreuz `[SUPERSEDED by P5a]`, `#ffb300` Minimap/Editor) | P0 / P5a |
+| `TILE.MED_PAD` | frei | frei | ja | **`[IMPLEMENTED P5a]` Heil-Pad (`TILE.MED_PAD=24`)**: `getMedPadTexture()` (grünes `+`-Kreuz im smaragdgrünen Rahmen, alle 16 `ATLAS_SLOTS` bewahrt, `buckets.medPad`, `#00e676` Minimap/Editor), heilt `+20%` HP alle `4.0s` (nur wenn `>3.0s` nicht beschossen!); `1–2` symmetrisch pro Arena | P5a |
 | `TILE.PEDESTAL` | frei | frei | nein | Interaktion via `A_INTERACT` (`2s`) / `[E]` (`<2.5m`) | P0 |
 | `TILE.BREACH_WALL` | blockt | blockt | nein | Sollbruchstelle: unempfindlich gg. Handwaffen (`c4Only`); sprengbar durch `C4`/`ROCKET`/`TANK_CANNON`/`OVERLOAD`/`EARTHQUAKE` -> `3m` Bresche + `2s` Staub (`SMOKE`) | P2 |
 | `TILE.JAMMER` | frei | frei | nein | `120 HP`; blockt Drohnen-Sensorik in `10m` (max `2`/Sektor); Konter: `AWACS` Sweep / Zerstören | P2 |
@@ -127,8 +127,8 @@
     - `open`: Perimeter + Cover-Cluster (Fahrzeuge/Sniper).
     - `rooms`: Räume `10x10..15x15` mit breiten Durchgängen (keine Fahrzeuge).
     - `hex` (Bienenwabe): Unzerstörbare Außenmauer als regelmäßiges Sechseck **auf dem 2D-Quadrat-Grid** (`getHexVerticesWorld`, `hexVoidMask`; keine toten Ecken; `16x16` Chunks/`Voxel-DDA`/`2D-BFS` unverändert). **`[PLANNED v1.9-gfx1]` Glatte Außenmauer:** Visuell ersetzen 6 glatte, durchgehende 3D-Außenmauer-Paneele exakt entlang `getHexVerticesWorld()` die Treppenstufen (Grid-Kollision/BFS unverändert!).
-    - **Gebäude-Fenster (`[PLANNED P5a]`):** `mazeGenerator.js` setzt **`2–3` intakte `TILE.WINDOW` pro Gebäude** (`3–4` bei großen Gebäuden), verteilt auf verschiedene Hausseiten neben den breiten Türen.
-    - **Return-Signatur**: `{grid, startZone, extractionPoint, coverTiles, columnSpawns, tacticalGates, seed}`.
+    - **Gebäude-Fenster (`[IMPLEMENTED P5a]`):** `mazeGenerator.js` setzt via deterministischem Sub-RNG (`winRng`, Legacy-`rng` unberührt) **`2–3` intakte `TILE.WINDOW` pro Gebäude** (`3–4` bei großen Gebäuden `bw>=9 || bh>=9`), verteilt auf verschiedene Hausseiten neben den breiten Türen; plus `medRng` für `1–2` symmetrische BFS-erreichbare `TILE.MED_PAD` (`propBuilders.buildMine()` Default `showContours=true`; `updateDomeShieldVisual()` liest `DOME_SHIELD_CONFIG`).
+    - **Return-Signatur**: `{grid, startZone, extractionPoint, coverTiles, columnSpawns, tacticalGates, medPads, seed}`.
   - Groß-Arenen (`width >= 90`): bis `72` Blöcke, `260` `LOW_WALL`, `24` Säulen, `48` Kisten, `4` Pedestals (`width < 90` bleibt exakt `3..5` Blöcke / `10..15` Cover für `arenaGenerator.test.js`); automatischer **Sackgassen-Pass**; `3–4` Tiles breite Portale.
   - `generateTrainingArena({focus, seed, playerSquad, difficulty})` -> `6` Templates (`01C` §3).
 - **`[IMPLEMENTED v1.7-P2]` #1 Hex im Testmodus & `200x200`-Cap**: Default-Layout im Testmodus = **`'hex'`/`'hex_fortress'`** (`modeManager.js` & `ui.js`); Testmodus-Größe hart auf **`50..200`** (`200x200`) gedeckelt *(v1.5 erlaubte `400x400`)*.

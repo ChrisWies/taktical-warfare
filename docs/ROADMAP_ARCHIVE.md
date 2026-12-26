@@ -1,6 +1,6 @@
 # ROADMAP_ARCHIVE.md — ABGESCHLOSSENE PHASEN-CHECKLISTEN (ZERO-LOSS-ARCHIV)
 
-> 100 % verlustfrei ausgelagerte Detail-Checklisten (`Phase 0` bis `v1.9-p2b`).
+> 100 % verlustfrei ausgelagerte Detail-Checklisten (`Phase 0` bis `P5a`).
 > Aktive Übersicht, offene Phasen & Startprompt -> [`docs/ROADMAP_PROGRESS.md`](ROADMAP_PROGRESS.md).
 
 ---
@@ -92,3 +92,16 @@
 - [x] **`#29` Kampf-Abstands-Haltung / `ENGAGEMENT_RANGE_CONFIG` (`G1/G2`-Kern vorgezogen aus P5, `chipEvaluatorCore.js:resolveEngagementRange`):** ersetzt hartcodiertes `nearestEnemyDist > 3.5` durch rollenabhängige Stopp-/Nachrück-Abstände inkl. `hasLos && hasClearFireLine` & `+2.5m` Hysterese (`ghost` `min(0.90*max,34m)`, Standard `0.82*max`, `aegis` `7–10m`, `juggernaut` `9–12m`/`7–8m` Flamer, Panzer `14–20m`, Drohnen `14–20m`, Nahkämpfer `3.5–5.5m`; respektiert `A_FLANK`/`A_RETREAT`/`A_COVER`/`S_OPTIMAL_RANGE`/`S_OBJECTIVE`/Spielerbefehle, Worker-Sync-Parität via `holdingEngagementRange`)
 - [x] `tests/preP5Paket2b.test.js` (`31` Suiten / **`156/156 PASS, 0 fail`**) + `npm run build` OK + Zero-Loss-Audit
 
+### P5a — Kern-Pacing, Chip-Laufzeit-Executoren, `DOME_SHIELD` & Kampffeld-Fluss (`DONE` · `P5a` lokal)
+- [x] **`P5A-CHIP-EXEC` (`src/gameplay/botChipExecutors.js`):** Fokus-Modul außerhalb `botManager.js`, `main.js` übergibt `sapperSystem` & `wreckSystem` neben `itemsSystem` an `botManager.update()`. Verdrahtet deterministisch (`simRng`, `0` `Math.random`) `23` Chips (`EXECUTOR_CHIP_IDS`): `A_COVER`, `A_PEEK`, `A_INTERACT`, `A_FLANK`, `A_MINE`, `A_GRENADE`, `A_TAUNT`, `A_SMOKE_COVER`, `A_PLACE_MINE`, `A_TOW_OR_ESCORT`, `A_DOME_SHIELD`, `A_BURROW`, `A_PLANT_C4`, `A_BURROW_MINE`, `A_SAPPER_DETONATE`, `A_GROUND_SLAM` (ohne Doppel-DMG), `A_RECOVER_CORE`, `A_TOW_ALLY`, `F_REPORT`, `F_REQUEST`, `F_SYNC`, `F_DISTRESS_BEACON`, `F_REQUEST_SUPPLY` (`CORE_EVENTS.COMMAND_QUICK_CHAT`).
+- [x] **`DOME_SHIELD`-Ausbau & Schutz-KI (`01A` §7.5, `04` §7):** `durationSec=8.0` (`6.0` in `RAIN_HEAVY`/`ION_STORM`), `hp=300`, `coreHp=50`, `oneWayAlliedOut=true`, `+50%` Energie-/HP-Drain bei Regen, `<=0.85 Hz` Puls, Farbstufen-/Ring-Status (`updateDomeShieldVisual`); KI-Schutz-Rückzug (`findProtectiveDomeTarget`: `<50% HP`, `<=15m`, max `4` Bots/Glocke, sauberer `_retreatDomeId`-Reset).
+- [x] **TTK-Uplift (`01A` §7.1, `03` §3):** uniform `+50%` Basis-HP auf allen `17` Kampf-Chassis (`CARGO_DRONE_CONFIG.hp = 60` unverändert), `COVER_PROTECTION_CONFIG` (`lowWallDamageMult: 0.72`) inkl. `playerController.js` `bot.isCrouching = isCrouching`.
+- [x] **Post-Switch `UPLINK_COOLDOWN_SEC = 7.0` (`03` §3, `Kritik #9`):** Nach manuellem Wechsel inkl. Drohnen-LMB-Sprung (ausgenommen `EMERGENCY_EJECT`, `REBOOT`, initialer Spawn, `test_mode`), in `exportState`/`importState` & HUD (`UPLINK CD: Xs`).
+- [x] **`TAB`-Taktik-Visier Solo-Zeitlupe (`03` §5):** `commandPost.getSimulationTimeScale(netMode)` (`0.20x` Solo, `1.0x` Online/Multiplayer, `0.0x` Ceasefire).
+- [x] **`RANGE_KEEPING_BASE`-Rest, `WEAPON_RANGE_CONFIG.applyToBots=true`, `K4` & `G9` (`04` §5):** `deadbandHalfM: 1.5`, `ringMin/ringMax`, `rangeOverride: true` (`S_OPTIMAL_RANGE` unberührt), `K4` `C_NO_ENEMY` -> `nearestWreckPos ?? nearestLootPos ?? objectivePos`, `G9` `isDoorwayCell` + `aiDoorwayYieldSec: 1.2`.
+- [x] **`Kritik #7` `UI_DIRTY_FLAG_THROTTLE` (`src/ui/uiDirtyThrottle.js`, `00` §4):** `18 Hz` (`targetHz: 18`) `dirty`-Flag-Coalescing in `ui.js` & `combatHud.js`.
+- [x] **`Kritik #10` Anti-Autobattler-Balance (`ANTI_AUTOBATTLER_CONFIG`):** `playerDamageMult: 1.0`, `allyAiDamageMult: 0.85`, `enemyAiDamageMult: 0.55`, `aiDoorwayYieldSec: 1.2`.
+- [x] **`P5A-BATTLEFIELD-FLOW`:** Rauch-`LOS`-Block (`SMOKE_CONFIG.losBlockDurationSec=7.0`, Nahbereich `<=1.5m` frei); `2–3` (`3–4` groß) intakte `TILE.WINDOW`/Gebäude via Sub-RNG `winRng`; `allowBreakableSightline: true` (**Guardrail `voxelDdaWeapons.test.js:100` unberührt**); `window_break`/`crate_break` mit `(x, z)`; `buildMine()` Default `showContours = true`.
+- [x] **Pad-Split (`TILE.MED_PAD` vs. `TILE.RESUPPLY`):** `TILE.RESUPPLY` = reines Munitions-Pad (`+50%` Ammo, Slot `11` = Gold-Amber-Patrone, **Guardrail `voxelDdaWeapons.test.js:121` unberührt**); neues **`TILE.MED_PAD=24`** (`getMedPadTexture()`, alle `16` `ATLAS_SLOTS` bewahrt, `buckets.medPad`, `#00e676`, `+20%` HP alle `4.0s` nach `>3.0s` unbeschossen, `1–2` symmetrisch via `medRng` & `bunker_courtyard`).
+- [x] **Opportunistisches KI-Item-/`MED_PAD`-Aufsammeln (`findOpportunisticPickupTarget`):** `<=14m` direkte `LOS` (Rauch blockt), `<75% HP`/`<65% Ammo` oder `!isFiring` + Nutzen, blockiert bei Prio-5/`WAIT`/`HALTEN`.
+- [x] `tests/phase5aCorePacingAndFlow.test.js` (`32` Suiten / **`164/164 PASS, 0 fail`**) + `npm run build` OK + Zero-Loss-Audit + ZIP-Hygiene (`TACTICAL_WARFARE_p5a.zip` & `TACTICAL_WARFARE_SPECS_p5a.zip`).

@@ -313,6 +313,8 @@ const EDITOR_TILE_PALETTE = Object.freeze([
   { id: 'ICE', tile: TILE.ICE, label: 'ICE', color: '#58a6ff', icon: '❄' },
   { id: 'START_ZONE', tile: TILE.START_ZONE, label: 'SPAWN', color: '#1f6feb', icon: '⚑' },
   { id: 'EXTRACTION', tile: TILE.EXTRACTION, label: 'EXTRAKTION', color: '#00d8ff', icon: '◎' },
+  { id: 'RESUPPLY', tile: TILE.RESUPPLY, label: 'AMMO-PAD', color: '#ffb300', icon: '▮' },
+  { id: 'MED_PAD', tile: TILE.MED_PAD, label: 'MED-PAD', color: '#00e676', icon: '+' },
 ]);
 
 const EDITOR_OBJECT_PALETTE = Object.freeze([
@@ -426,6 +428,8 @@ export function createEditorSystem() {
     if (t === TILE.ICE) return '#58a6ff';
     if (t === TILE.START_ZONE) return '#1f6feb';
     if (t === TILE.EXTRACTION) return '#00d8ff';
+    if (t === TILE.RESUPPLY) return '#ffb300';
+    if (t === TILE.MED_PAD) return '#00e676';
     return '#2f81f7';
   }
 

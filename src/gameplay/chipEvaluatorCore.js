@@ -295,6 +295,7 @@ export function evaluateUnitChips(unit, sensorCtx, nowSec = 0) {
     params: chosen.params ?? {},
     conditions: chosen.conditions ?? [],
     rowSensors: sensorsByPrio.get(chosen.prio) ?? [],
+    rangeOverride: Boolean(chosen.params?.rangeOverride || chosen.rangeOverride),
     isFallback: chosen.idx === -2,
   };
 }
@@ -319,11 +320,20 @@ export function resolveEngagementRange(unit, wDef = null, rowSensors = []) {
   const def = wDef ?? (unit?.activeWeaponId ? getWeapon(unit.activeWeaponId) : null);
   const { optimalRange, maxRange } = resolveWeaponEffectiveRanges(unit, def);
   const hyst = ENGAGEMENT_RANGE_CONFIG.hysteresisM ?? 2.5;
+  const deadbandHalfM = ENGAGEMENT_RANGE_CONFIG.deadbandHalfM ?? 1.5;
   const profiles = ENGAGEMENT_RANGE_CONFIG.profiles;
   const cid = unit?.chassisId ?? 'hunter';
 
   if (def?.id === 'CLUB' || def?.slot === 'Melee') {
-    return { profile: 'melee', minDist: 0, stopDist: 2.0, resumeDist: 2.5 };
+    return {
+      profile: 'melee',
+      minDist: 0,
+      stopDist: 2.0,
+      resumeDist: 2.5,
+      deadbandHalfM: 0,
+      ringMin: 0,
+      ringMax: 2.5,
+    };
   }
 
   const profileKey = (cid === 'juggernaut' && def?.id === 'FLAMETHROWER')
@@ -379,7 +389,20 @@ export function resolveEngagementRange(unit, wDef = null, rowSensors = []) {
     }
   }
 
-  return { profile: profileKey, minDist, stopDist, resumeDist };
+  const isFlamer = def?.id === 'FLAMETHROWER';
+  const rawMin = def?.minRange ?? 0;
+  const ringMin = isFlamer ? 0 : Math.min(maxRange, rawMin + (ENGAGEMENT_RANGE_CONFIG.ringMinMarginM ?? 1.5));
+  const ringMax = isFlamer ? maxRange : Math.max(ringMin, maxRange - (ENGAGEMENT_RANGE_CONFIG.ringMaxMarginM ?? 1.5));
+
+  return {
+    profile: profileKey,
+    minDist,
+    stopDist,
+    resumeDist,
+    deadbandHalfM: isFlamer ? 0 : deadbandHalfM,
+    ringMin,
+    ringMax,
+  };
 }
 
 export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
@@ -387,6 +410,15 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   const params = intent.params ?? {};
   const hasEnemy = sensorCtx.nearestEnemyX !== undefined && sensorCtx.nearestEnemyZ !== undefined;
   const enemyPos = hasEnemy ? { x: sensorCtx.nearestEnemyX, z: sensorCtx.nearestEnemyZ } : null;
+  const rangeOverride = Boolean(intent.rangeOverride || params.rangeOverride);
+
+  // K4 Search & Secure (C_NO_ENEMY): route to wreck / loot / objective when no enemy is present
+  if (!enemyPos && Array.isArray(intent.conditions) && intent.conditions.includes('C_NO_ENEMY')) {
+    const securePos = sensorCtx.nearestWreckPos ?? sensorCtx.nearestLootPos ?? sensorCtx.objectivePos ?? null;
+    if (securePos && dist2D(unit.x, unit.z, securePos.x, securePos.z) > 1.8) {
+      return { hold: false, speedMult: 1.0, goal: clampGoal(securePos.x, securePos.z, arenaMeta) };
+    }
+  }
 
   if (cmd === 'A_WAIT') {
     return { hold: true, speedMult: 0, goal: null };
@@ -467,8 +499,9 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   }
 
   if (cmd === 'A_INTERACT' || cmd === 'A_RECOVER_CORE') {
-    if (sensorCtx.objectivePos && dist2D(unit.x, unit.z, sensorCtx.objectivePos.x, sensorCtx.objectivePos.z) > 1.8) {
-      return { hold: false, speedMult: 1.0, goal: sensorCtx.objectivePos };
+    const targetPos = cmd === 'A_RECOVER_CORE' ? (sensorCtx.nearestWreckPos ?? sensorCtx.objectivePos) : sensorCtx.objectivePos;
+    if (targetPos && dist2D(unit.x, unit.z, targetPos.x, targetPos.z) > 1.8) {
+      return { hold: false, speedMult: 1.0, goal: targetPos };
     }
     return { hold: true, speedMult: 1.0, goal: null };
   }
@@ -480,22 +513,25 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   if (cmd === 'A_FIRE' && enemyPos) {
     const wDef = unit.activeWeaponId ? getWeapon(unit.activeWeaponId) : null;
     const { maxRange } = resolveWeaponEffectiveRanges(unit, wDef);
-    const { stopDist, resumeDist } = resolveEngagementRange(unit, wDef, intent.rowSensors);
+    const { stopDist, resumeDist, deadbandHalfM } = resolveEngagementRange(unit, wDef, intent.rowSensors);
     if (sensorCtx.nearestEnemyDist > maxRange) {
       return { hold: false, speedMult: 1.0, goal: enemyPos, outOfMaxRange: true, holdingEngagementRange: false };
+    }
+    if (rangeOverride) {
+      return { hold: false, speedMult: 1.0, goal: enemyPos, holdingEngagementRange: false };
     }
     if (wDef?.indirectArc) {
       if (sensorCtx.mortarArcBlocked === true) {
         return { hold: false, speedMult: 1.0, goal: enemyPos, holdingEngagementRange: false };
       }
-      const holdDist = unit.holdingEngagementRange ? resumeDist : stopDist;
+      const holdDist = unit.holdingEngagementRange ? Math.max(resumeDist, stopDist + deadbandHalfM) : stopDist;
       if (sensorCtx.nearestEnemyDist <= holdDist) {
         return { hold: true, speedMult: 1.0, goal: null, holdingEngagementRange: true };
       }
       return { hold: false, speedMult: 1.0, goal: enemyPos, holdingEngagementRange: false };
     }
     if (sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false) {
-      const holdDist = unit.holdingEngagementRange ? resumeDist : stopDist;
+      const holdDist = unit.holdingEngagementRange ? Math.max(resumeDist, stopDist + deadbandHalfM) : stopDist;
       if (sensorCtx.nearestEnemyDist <= holdDist) {
         return { hold: true, speedMult: 1.0, goal: null, holdingEngagementRange: true };
       }
@@ -514,10 +550,10 @@ export function resolveActionGoal(unit, intent, sensorCtx, arenaMeta = null) {
   if (hasObjectiveSensor && sensorCtx.objectivePos && distToObj > 6.0 && (!enemyPos || sensorCtx.nearestEnemyDist >= 32)) {
     return { hold: false, speedMult, goal: sensorCtx.objectivePos, holdingEngagementRange: false };
   }
-  if (enemyPos && sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false) {
+  if (!rangeOverride && enemyPos && sensorCtx.hasLos && sensorCtx.hasClearFireLine !== false) {
     const wDef = unit.activeWeaponId ? getWeapon(unit.activeWeaponId) : null;
-    const { stopDist, resumeDist } = resolveEngagementRange(unit, wDef, intent.rowSensors);
-    const engageDist = unit.holdingEngagementRange ? resumeDist : stopDist;
+    const { stopDist, resumeDist, deadbandHalfM } = resolveEngagementRange(unit, wDef, intent.rowSensors);
+    const engageDist = unit.holdingEngagementRange ? Math.max(resumeDist, stopDist + deadbandHalfM) : stopDist;
     if (sensorCtx.nearestEnemyDist <= engageDist) {
       return { hold: true, speedMult, goal: null, holdingEngagementRange: true };
     }

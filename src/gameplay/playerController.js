@@ -505,7 +505,9 @@ export function createPlayerController({
     const activeBot = getActiveBot();
     if (!activeBot) return;
     const target = findAimedAlly(activeBot, bots);
-    if (target) possession?.switchTo?.(target.id, localSlot);
+    if (target) {
+      possession?.switchTo?.(target.id, localSlot, { testMode: isInTestArenaMode() });
+    }
   }
 
   function findNearbyPedestal(bot) {
@@ -658,7 +660,11 @@ export function createPlayerController({
     }
 
     const res = opts?.targetBotId
-      ? possession?.switchTo?.(opts.targetBotId, localSlot, { instant: true })
+      ? possession?.switchTo?.(opts.targetBotId, localSlot, {
+        instant: true,
+        manualSwitch: true,
+        testMode: isInTestArenaMode(),
+      })
       : possession?.setSpectatorMode?.(false, localSlot);
     if (!res || res.ok) {
       droneMode = false;
@@ -679,9 +685,14 @@ export function createPlayerController({
       onDroneStateChange?.({ droneMode, droneFrozen });
       return { ok: true, droneMode: false, botId: res?.botId ?? bot?.id ?? '' };
     }
-    // Keep drone observer active when no living own unit is available to enter
+    // Keep drone observer active when cooldown or no living own unit blocks jump
     droneMode = true;
-    return { ok: false, reason: res.reason ?? 'no_living_bots', droneMode: true };
+    return {
+      ok: false,
+      reason: res.reason ?? 'no_living_bots',
+      cooldownRemaining: res.cooldownRemaining,
+      droneMode: true,
+    };
   }
 
   function issueSquadOrTargetedCommand(cmdType, botsList = latestBots) {
@@ -1069,7 +1080,7 @@ export function createPlayerController({
     }
 
     const camDt = Number.isFinite(ctx.realDt) ? ctx.realDt : dt;
-    const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed);
+    const suppressed = inputSuppressed || Boolean(ctx.inputSuppressed) || Boolean(ctx.tabVisorOpen);
 
     if (droneMode) {
       crosshairTarget = { state: 'none', distanceM: 0, maxRangeM: 0, targetId: null };
@@ -1165,6 +1176,7 @@ export function createPlayerController({
     const moveY = frame?.moveVec?.[1] ?? 0; // +1 forward (-Z at yaw=0)
     const isSprinting = Boolean(frame?.sprint) && !bot.towCableActive && moveY > 0;
     const isCrouching = Boolean(frame?.crouch);
+    bot.isCrouching = isCrouching;
     const isAds = Boolean(frame?.ads);
 
     const fwdX = -Math.sin(yaw);

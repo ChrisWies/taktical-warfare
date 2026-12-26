@@ -7,7 +7,7 @@
  * Autonomous bot AI & locomotion are exclusively owned by src/gameplay/botManager.js.
  */
 
-import { CORE_ITEMS, HOME_ZONE_CONFIG } from '../config/balanceConfig.js';
+import { CORE_ITEMS, HOME_ZONE_CONFIG, UPLINK_COOLDOWN_SEC } from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 
@@ -63,6 +63,9 @@ function createSlotState(slotId) {
     uplinkTimer: 0,
     uplinkDuration: 1.5,
     uplinkUnderFire: false,
+    uplinkCooldownTimer: 0,
+    uplinkCooldownMax: UPLINK_COOLDOWN_SEC,
+    _uplinkBypassCooldown: false,
     ejectTimer: 0,
     ejectFromPos: null,
     ejectTargetId: '',
@@ -91,6 +94,7 @@ export function createPossessionController({
   let emergencyEject = true;
   let killcamEnabled = true;
   let autoPossessionAlert = true;
+  let testMode = false;
   let forwardRelayHeldByTeam = new Set();
   let maxDirectCommands = 5;
 
@@ -215,7 +219,13 @@ export function createPossessionController({
     return underFire ? 2.5 : 1.5;
   }
 
-  function switchTo(botId, slot = 0, { instant = false } = {}) {
+  function switchTo(botId, slot = 0, {
+    instant = false,
+    manualSwitch = false,
+    isInitialSpawn = false,
+    bypassCooldown = false,
+    testMode: callTestMode = false,
+  } = {}) {
     const st = slots[slot];
     if (!st) return { ok: false, reason: 'invalid_slot' };
     if (st.defeated && !st.spectating) return { ok: false, reason: 'invalid_slot' };
@@ -223,6 +233,14 @@ export function createPossessionController({
     if (!target || target.hp <= 0) return { ok: false, reason: 'target_dead_or_missing' };
     if (target.ownerSlot !== slot) return { ok: false, reason: 'not_owned_by_slot' };
     if (target.id === st.activeBotId && st.phase === 'ACTIVE' && !st.spectating) return { ok: false, reason: 'already_active' };
+
+    const isExempt = Boolean(isInitialSpawn || bypassCooldown || callTestMode || testMode);
+    const isRegularManual = !instant || Boolean(manualSwitch);
+    if (isRegularManual && !isExempt && (st.uplinkCooldownTimer ?? 0) > 0) {
+      const rem = Number(st.uplinkCooldownTimer.toFixed(2));
+      st.commandToast = { text: `UPLINK-COOLDOWN: ${rem.toFixed(1)}s`, ttl: 1.5 };
+      return { ok: false, reason: 'uplink_cooldown', cooldownRemaining: rem };
+    }
 
     if (st.spectating) {
       st.spectating = false;
@@ -242,6 +260,10 @@ export function createPossessionController({
       st.uplinkTimer = 0;
       st.uplinkDuration = 0;
       st.uplinkUnderFire = false;
+      st._uplinkBypassCooldown = false;
+      if (manualSwitch && !isExempt) {
+        st.uplinkCooldownTimer = UPLINK_COOLDOWN_SEC;
+      }
       activeBus?.emit(CORE_EVENTS.POSSESSION_SWITCH, { slot, botId: target.id, instant: true });
       activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'possession_switch' });
       return { ok: true, instant: true, botId: target.id, duration: 0 };
@@ -253,6 +275,7 @@ export function createPossessionController({
     st.uplinkTimer = duration;
     st.uplinkDuration = duration;
     st.uplinkUnderFire = duration === 2.5;
+    st._uplinkBypassCooldown = isExempt;
     activeBus?.emit(CORE_EVENTS.POSSESSION_START, { slot, targetId: target.id, duration, underFire: st.uplinkUnderFire });
     activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'possession_uplink' });
     return { ok: true, instant: false, botId: target.id, duration, underFire: st.uplinkUnderFire };
@@ -532,6 +555,7 @@ export function createPossessionController({
     if (ctx.arena) arena = ctx.arena;
     if (typeof ctx.emergencyEject === 'boolean') emergencyEject = ctx.emergencyEject;
     if (typeof ctx.killcamEnabled === 'boolean') killcamEnabled = ctx.killcamEnabled;
+    if (typeof ctx.testMode === 'boolean') testMode = ctx.testMode;
     slots = Array.from({ length: 6 }, (_, i) => createSlotState(i));
     simTime = 0;
     if (ctx.bots) setBots(ctx.bots);
@@ -552,6 +576,9 @@ export function createPossessionController({
     }
 
     for (const st of slots) {
+      if ((st.uplinkCooldownTimer ?? 0) > 0) {
+        st.uplinkCooldownTimer = Math.max(0, st.uplinkCooldownTimer - dt);
+      }
       if (st.commandToast) {
         st.commandToast.ttl -= dt;
         if (st.commandToast.ttl <= 0) st.commandToast = null;
@@ -568,6 +595,9 @@ export function createPossessionController({
           if (target && target.hp > 0 && target.ownerSlot === st.slotId) {
             st.activeBotId = target.id;
             st.uplinkCount += 1;
+            if (!testMode && !st._uplinkBypassCooldown) {
+              st.uplinkCooldownTimer = UPLINK_COOLDOWN_SEC;
+            }
             activeBus?.emit(CORE_EVENTS.POSSESSION_SWITCH, { slot: st.slotId, botId: target.id, instant: false });
             activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'possession_switch' });
           }
@@ -575,6 +605,7 @@ export function createPossessionController({
           st.uplinkTargetId = '';
           st.uplinkTimer = 0;
           st.uplinkUnderFire = false;
+          st._uplinkBypassCooldown = false;
         }
       } else if (st.phase === 'EJECTING') {
         st.ejectTimer -= dt;
@@ -608,6 +639,7 @@ export function createPossessionController({
       emergencyEject,
       killcamEnabled,
       autoPossessionAlert,
+      testMode,
       maxDirectCommands,
       forwardRelayTeams: Array.from(forwardRelayHeldByTeam),
       slots: slots.map((s) => ({ ...s })),
@@ -620,6 +652,7 @@ export function createPossessionController({
     if (typeof saved.emergencyEject === 'boolean') emergencyEject = saved.emergencyEject;
     if (typeof saved.killcamEnabled === 'boolean') killcamEnabled = saved.killcamEnabled;
     if (typeof saved.autoPossessionAlert === 'boolean') autoPossessionAlert = saved.autoPossessionAlert;
+    if (typeof saved.testMode === 'boolean') testMode = saved.testMode;
     if (saved.maxDirectCommands === 3 || saved.maxDirectCommands === 5) maxDirectCommands = saved.maxDirectCommands;
     forwardRelayHeldByTeam = new Set(Array.isArray(saved.forwardRelayTeams) ? saved.forwardRelayTeams : []);
     if (Array.isArray(saved.slots)) {
@@ -637,6 +670,7 @@ export function createPossessionController({
     worldRenderer = null;
     arena = null;
     simTime = 0;
+    testMode = false;
   }
 
   const api = {
@@ -667,6 +701,7 @@ export function createPossessionController({
     getFormationState,
     setEmergencyEject: (flag) => { emergencyEject = Boolean(flag); },
     setKillcamEnabled: (flag) => { killcamEnabled = Boolean(flag); },
+    setTestMode: (flag) => { testMode = Boolean(flag); },
     setForwardRelayHeld: (team, held) => {
       if (held) forwardRelayHeldByTeam.add(team);
       else forwardRelayHeldByTeam.delete(team);

@@ -166,7 +166,7 @@ test('RAILGUN pierces DOME_SHIELD (50% DMG, 0 mesh raycasts) and multiple bots; 
     domes: [dome],
     spreadOverride: 0,
   });
-  assert.equal(victim1.hp, 100);
+  assert.equal(victim1.hp, CHASSIS_STATS.hunter.hp);
   assert.equal(wSys.getStats().domeBlocks, 1);
 
   // RAILGUN penetrates DOME_SHIELD (50% DMG = 33) and pierces both bots
@@ -176,8 +176,8 @@ test('RAILGUN pierces DOME_SHIELD (50% DMG, 0 mesh raycasts) and multiple bots; 
     domes: [dome],
     spreadOverride: 0,
   });
-  assert.equal(victim1.hp, 100 - Math.round(65 * 0.5));
-  assert.equal(victim2.hp, 100 - Math.round(65 * 0.5));
+  assert.equal(victim1.hp, CHASSIS_STATS.hunter.hp - Math.round(65 * 0.5));
+  assert.equal(victim2.hp, CHASSIS_STATS.hunter.hp - Math.round(65 * 0.5));
 
   // Aegis 110° front cone deflection vs rear full damage
   const aegis = makeBot('aegis_bot', 'aegis', 'TEAM_RED', 10.5, 10.5, 0); // facing -Z
@@ -188,14 +188,14 @@ test('RAILGUN pierces DOME_SHIELD (50% DMG, 0 mesh raycasts) and multiple bots; 
     bots: [shooter, aegis],
     spreadOverride: 0,
   });
-  assert.equal(aegis.hp, 150, 'Front shot must be deflected by Aegis 110° shield');
+  assert.equal(aegis.hp, CHASSIS_STATS.aegis.hp, 'Front shot must be deflected by Aegis 110° shield');
   // Rear shot coming from +Z moving -Z
   shooter.weaponStates.PISTOL.cooldown = 0;
   wSys.fireWeapon(shooter, { x: 10.5, y: 1.2, z: 14.5 }, { x: 0, y: 0, z: -1 }, {
     bots: [shooter, aegis],
     spreadOverride: 0,
   });
-  assert.equal(aegis.hp, 150 - 14, 'Rear shot must bypass Aegis shield');
+  assert.equal(aegis.hp, CHASSIS_STATS.aegis.hp - 14, 'Rear shot must bypass Aegis shield');
   wSys.dispose();
 });
 
@@ -221,7 +221,7 @@ test('ammo == 0 switches to EMERGENCY_PISTOL (5 DMG, 2.0s CD) and all 5 Basis-It
   });
   assert.equal(res.isFallback, true);
   assert.equal(res.weaponId, 'EMERGENCY_PISTOL');
-  assert.equal(target.hp, 95); // 5 DMG
+  assert.equal(target.hp, CHASSIS_STATS.hunter.hp - 5); // 5 DMG
   // Immediate second fire blocked by 2.0s CD
   const res2 = wSys.fireWeapon(bot, { x: 10.5, y: 1.4, z: 10.5 }, { x: 0, y: 0, z: -1 }, {
     bots: [bot, target],
@@ -233,7 +233,7 @@ test('ammo == 0 switches to EMERGENCY_PISTOL (5 DMG, 2.0s CD) and all 5 Basis-It
   // 5 Basis-Items
   bot.hp = 50;
   assert.equal(items.applyItemToBot(bot, 'MEDKIT').applied, true);
-  assert.equal(bot.hp, 80); // +30% of 100
+  assert.equal(bot.hp, 50 + Math.round(CHASSIS_STATS.hunter.hp * 0.3)); // +30% of maxHp
   assert.equal(items.applyItemToBot(bot, 'AMMO_BOX').applied, true);
   assert.equal(bot.usingEmergencyPistol, false);
   assert.ok(bot.weaponStates.PISTOL.mag > 0);

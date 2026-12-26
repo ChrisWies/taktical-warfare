@@ -7,7 +7,16 @@
  * WINDOW -> SILL shatter, CRATE break + loot, COLUMN_SPAWN -> RESUPPLY.
  */
 
-import { AEGIS_SHIELD_CONFIG, CHASSIS_STATS, MORTAR_BALLISTICS_CONFIG, PERF_CONFIG, WEAPON_RANGE_CONFIG } from '../config/balanceConfig.js';
+import {
+  AEGIS_SHIELD_CONFIG,
+  CHASSIS_STATS,
+  COVER_PROTECTION_CONFIG,
+  DOME_SHIELD_CONFIG,
+  MORTAR_BALLISTICS_CONFIG,
+  PERF_CONFIG,
+  SMOKE_CONFIG,
+  WEAPON_RANGE_CONFIG,
+} from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { simRng } from '../core/rng.js';
@@ -364,10 +373,54 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     return out;
   }
 
+  function intersectSegmentCircle2D(ax, az, bx, bz, cx, cz, r) {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 1e-6) return Math.hypot(ax - cx, az - cz) <= r;
+    const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cz - az) * dz) / lenSq));
+    const px = ax + dx * t;
+    const pz = az + dz * t;
+    return Math.hypot(px - cx, pz - cz) <= r;
+  }
+
+  function isTargetProtectedByCover(target, shooter, grid = arena?.grid) {
+    if (!target || !shooter || !grid?.length) return false;
+    if (!target.isCrouching && !target.inCover) return false;
+    const h = grid.length;
+    const w = grid[0]?.length ?? 0;
+    const sx = shooter.x - target.x;
+    const sz = shooter.z - target.z;
+    const sDist = Math.hypot(sx, sz);
+    if (sDist < 0.5) return false;
+    const sdx = sx / sDist;
+    const sdz = sz / sDist;
+    const tx = Math.floor(target.x);
+    const tz = Math.floor(target.z);
+    const maxR = COVER_PROTECTION_CONFIG.coverCheckRadiusM;
+    for (let dz = -1; dz <= 1; dz += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dz === 0) continue;
+        const gx = tx + dx;
+        const gz = tz + dz;
+        if (gx < 0 || gz < 0 || gx >= w || gz >= h) continue;
+        const t = grid[gz][gx];
+        if (t !== TILE.LOW_WALL && t !== TILE.SILL) continue;
+        const cx = (gx + 0.5) - target.x;
+        const cz = (gz + 0.5) - target.z;
+        const cd = Math.hypot(cx, cz);
+        if (cd > maxR || cd < 0.05) continue;
+        if ((cx * sdx + cz * sdz) / cd > 0.35) return true;
+      }
+    }
+    return false;
+  }
+
   function castVoxelDDA(origin, dir, maxDist = 60, {
     mode = 'projectile',
     grid = arena?.grid,
     ignoreFloorCeiling = false,
+    allowBreakableSightline = false,
   } = {}) {
     stats.raycastCount += 1;
     if (!grid) return { hit: false, t: maxDist, point: { x: origin.x + dir.x * maxDist, y: origin.y + dir.y * maxDist, z: origin.z + dir.z * maxDist } };
@@ -445,6 +498,8 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
             if (hy < props.height) {
               return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
             }
+          } else if (allowBreakableSightline && tile === TILE.WINDOW) {
+            // P5a: AI may shoot through intact TILE.WINDOW without changing default checkLineOfSight guardrail
           } else if (props.blocksLos) {
             return { hit: true, tile, gx, gz, t, point: { x: origin.x + dx * t, y: hy, z: origin.z + dz * t }, normal };
           }
@@ -523,11 +578,21 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
     const origin = { x: from.x, y: from.y ?? 1.4, z: from.z };
     const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
 
+    // P5a: Active smoke clouds block AI/sensor LOS (unless point-blank)
+    if (SMOKE_CONFIG.blocksAiLos && Array.isArray(opts.smokeClouds) && opts.smokeClouds.length > 0 && dist > SMOKE_CONFIG.pointBlankSightM) {
+      for (const sm of opts.smokeClouds) {
+        if (!sm || (sm.remainingSec ?? 0) <= 0) continue;
+        if (intersectSegmentCircle2D(from.x, from.z, to.x, to.z, sm.x, sm.z, sm.radius ?? SMOKE_CONFIG.radius)) {
+          return false;
+        }
+      }
+    }
+
     // Optional Dome Shield LOS/blocking check (0 mesh raycasts)
     if (Array.isArray(opts.domes)) {
       for (const d of opts.domes) {
         if (d?.active === false) continue;
-        if (intersectRaySphere(origin, dir, { x: d.x, y: d.y ?? 0, z: d.z }, d.radius ?? 4.0, dist)) {
+        if (intersectRaySphere(origin, dir, { x: d.x, y: d.y ?? 0, z: d.z }, d.radius ?? DOME_SHIELD_CONFIG.radius, dist)) {
           if (opts.domeBlocksLos) return false;
         }
       }
@@ -537,6 +602,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       mode: 'los',
       grid: opts.grid ?? arena?.grid,
       ignoreFloorCeiling: true,
+      allowBreakableSightline: Boolean(opts.allowBreakableSightline),
     });
     return !res.hit;
   }
@@ -716,14 +782,14 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       mutateTile(gx, gz, TILE.SILL, onTileChanged);
       const shards = worldRenderer?.spawnWindowShatter?.(gx, gz) ?? 20;
       stats.windowsShattered += 1;
-      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'window_break' });
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'window_break', x: gx + 0.5, z: gz + 0.5 });
       return { shattered: true, shards, newTile: TILE.SILL };
     }
 
     if (tile === TILE.LOW_WALL && weaponDef.specialEffects?.includes('destroysLowWall')) {
       mutateTile(gx, gz, TILE.FLOOR, onTileChanged);
       worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 0.6, z: gz + 0.5, count: 12, color: '#788496', speed: 4.0 });
-      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast' });
+      activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'breach_blast', x: gx + 0.5, z: gz + 0.5 });
       return { destroyedLowWall: true, newTile: TILE.FLOOR };
     }
 
@@ -736,7 +802,7 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
         stats.cratesBroken += 1;
         itemsSystem?.spawnCrateLoot?.(gx + 0.5, gz + 0.5, shooter);
         worldRenderer?.spawnDebrisBurst?.({ x: gx + 0.5, y: 0.6, z: gz + 0.5, count: 10, color: '#9c723e', speed: 3.8 });
-        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'crate_break' });
+        activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'crate_break', x: gx + 0.5, z: gz + 0.5 });
         return { brokenCrate: true, newTile: TILE.FLOOR };
       }
       tileHpMap.set(key, nextHp);
@@ -907,17 +973,65 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
 
       // 2. Analytical DOME_SHIELD ray-sphere cut (0 mesh raycasts)
       const domePen = weaponDef.shieldPenetration?.dome ?? weaponDef.domePenetration;
+      const weatherNowForDome = environmentSystem.getWeather?.();
       for (let dIdx = 0; dIdx < domes.length; dIdx += 1) {
         const dome = domes[dIdx];
         if (!dome || dome.active === false) continue;
-        const hitDome = intersectRaySphere(curOrigin, curDir, { x: dome.x, y: dome.y ?? 0, z: dome.z }, dome.radius ?? 4.0, segmentLimit);
+        if (Number.isFinite(dome.remainingSec) && dome.remainingSec <= 0) continue;
+        if (Number.isFinite(dome.hp) && dome.hp <= 0) continue;
+        if (Number.isFinite(dome.coreHp) && dome.coreHp <= 0) continue;
+        const domeR = dome.radius ?? DOME_SHIELD_CONFIG.radius;
+        const shooterInsideDome = Math.hypot(origin.x - dome.x, origin.z - dome.z) < domeR;
+        const isAlliedDome = Boolean(shooter?.team && dome.team && shooter.team === dome.team);
+
+        // P5a: One-way energy dome — allies inside may fire freely outward
+        if (DOME_SHIELD_CONFIG.oneWayAlliedOut && isAlliedDome && shooterInsideDome) {
+          continue;
+        }
+
+        // P5a: Enemy inside dome can hit the central generator core (50 HP)
+        if (shooterInsideDome && !isAlliedDome) {
+          const coreHit = intersectRaySphere(
+            curOrigin,
+            curDir,
+            { x: dome.x, y: 0.35, z: dome.z },
+            DOME_SHIELD_CONFIG.coreRadius,
+            segmentLimit,
+          );
+          if (coreHit) {
+            dome.coreHp = Math.max(0, (dome.coreHp ?? DOME_SHIELD_CONFIG.coreHp) - Math.max(1, Math.round(curDamage)));
+            worldRenderer?.spawnDebrisBurst?.({ x: coreHit.point.x, y: coreHit.point.y, z: coreHit.point.z, count: 10, color: '#ffb300', speed: 4.0, size: 0.8 });
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'shield_hit', x: coreHit.point.x, z: coreHit.point.z });
+            if (dome.coreHp <= 0) dome.active = false;
+            segmentLimit = coreHit.t;
+            domeHit = { dome, coreHit: true, ...coreHit };
+            domeBlockedStop = true;
+            break;
+          }
+          continue;
+        }
+
+        const hitDome = intersectRaySphere(curOrigin, curDir, { x: dome.x, y: dome.y ?? 0, z: dome.z }, domeR, segmentLimit);
         if (!hitDome) continue;
+        const isRainDisturbed = Boolean(dome.rainDisturbed || weatherNowForDome === 'RAIN_HEAVY' || weatherNowForDome === 'ION_STORM');
+        const drainMult = (isRainDisturbed ? DOME_SHIELD_CONFIG.rainEnergyDrainMult : 1.0)
+          * (weaponDef.id === 'EMP' ? DOME_SHIELD_CONFIG.empDamageMult : 1.0);
+        worldRenderer?.triggerDomeImpact?.(dome.id, hitDome.point);
         if (weaponDef.piercing && typeof domePen === 'number') {
           // RAILGUN penetrates dome with configured shieldPenetration.dome (0.5)
           curDamage *= domePen;
+          if (Number.isFinite(dome.hp)) {
+            dome.hp = Math.max(0, dome.hp - Math.max(1, Math.round(weaponDef.damage * drainMult * 0.5)));
+            if (dome.hp <= 0) dome.active = false;
+          }
           stats.domePenetrations += 1;
           worldRenderer?.spawnDebrisBurst?.({ x: hitDome.point.x, y: hitDome.point.y, z: hitDome.point.z, count: 6, color: '#00e5ff', speed: 3.0, size: 0.7 });
         } else {
+          if (Number.isFinite(dome.hp)) {
+            dome.hp = Math.max(0, dome.hp - Math.max(1, Math.round(curDamage * drainMult)));
+            if (dome.hp <= 0) dome.active = false;
+          }
+          activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'shield_hit', x: hitDome.point.x, z: hitDome.point.z });
           segmentLimit = hitDome.t;
           domeHit = { dome, ...hitDome };
           domeBlockedStop = true;
@@ -957,7 +1071,8 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
       for (const eh of entityHits) {
         if (eh.t > segmentLimit) break;
         const hitDist = baseBounces > 0 ? eh.t : (totalDistTraveled + eh.t);
-        const falloffFactor = computeFalloffFactor(weaponDef, hitDist);
+        const enforceRange = Boolean(shooter?.isPlayerControlled || WEAPON_RANGE_CONFIG.applyToBots);
+        const falloffFactor = enforceRange ? computeFalloffFactor(weaponDef, hitDist) : 1.0;
         if (falloffFactor <= 0) {
           segmentEnd = eh.point;
           stoppedOnEntity = true;
@@ -966,6 +1081,16 @@ export function createWeaponsSystem({ bus = defaultEventBus, rng = simRng } = {}
         let shotDamage = curDamage * falloffFactor;
         if (weaponDef.crit && hitDist >= weaponDef.crit.minRange) {
           shotDamage *= weaponDef.crit.multiplier;
+        }
+        // P5a: Cover protection mitigation behind LOW_WALL / SILL when crouching or inCover
+        const ignoresCover = Boolean(
+          weaponDef.piercing
+          || weaponDef.indirectArc
+          || weaponDef.id === 'CLUB'
+          || weaponDef.id === 'FLAMETHROWER',
+        );
+        if (!ignoresCover && isTargetProtectedByCover(eh.bot, shooter, arena?.grid)) {
+          shotDamage *= COVER_PROTECTION_CONFIG.lowWallDamageMult;
         }
         const weatherNow = environmentSystem.getWeather?.();
         const isRainingNow = weatherNow === 'RAIN_LIGHT' || weatherNow === 'RAIN_HEAVY';

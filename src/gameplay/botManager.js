@@ -8,10 +8,14 @@ import { VOICE_PACKS_PRESETS } from '../config/uiAudioConfig.js';
 import {
   AEGIS_SHIELD_CONFIG,
   AI_AUTOFIRE_CONFIG,
+  AI_PICKUP_CONFIG,
+  ANTI_AUTOBATTLER_CONFIG,
   ARENA_SCALING,
   CHASSIS_STATS,
   CROWD_SEPARATION_CONFIG,
+  DOME_SHIELD_CONFIG,
   HOME_ZONE_CONFIG,
+  MED_PAD_CONFIG,
   PERF_CONFIG,
 } from '../config/unitsConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
@@ -25,6 +29,7 @@ import {
   TEAM_CODE_MAP,
   UNIT_SNAPSHOT_STRIDE,
 } from './aiWorker.js';
+import { createBotChipExecutors } from './botChipExecutors.js';
 import {
   computeLeadTargetPos,
   evaluateCondition,
@@ -112,6 +117,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
   let staleBatchesDiscarded = 0;
   let lastBotsById = new Map();
   let lastEnvSystem = null;
+  let chipExecutors = createBotChipExecutors({ bus: activeBus, rng: activeRng });
   let defaultWeaponsSystem = null;
   let defaultWorldRenderer = null;
   let defaultPossession = null;
@@ -345,14 +351,42 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       }
     }
 
+    const activeSmokeClouds = items?.getSmokeClouds?.() ?? [];
     const fromEye = { x: bot.x, y: (bot.y ?? 0) + 1.4, z: bot.z };
     const toEye = nearestEnemy ? { x: nearestEnemy.x, y: (nearestEnemy.y ?? 0) + 1.4, z: nearestEnemy.z } : null;
     const hasLos = Boolean(
       nearestEnemy &&
         toEye &&
         nearestEnemyDist <= sight &&
-        (ctx.weaponsSystem?.checkLineOfSight?.(fromEye, toEye, { maxDist: sight, grid: arena?.grid }) ?? true),
+        (ctx.weaponsSystem?.checkLineOfSight?.(fromEye, toEye, {
+          maxDist: sight,
+          grid: arena?.grid,
+          smokeClouds: activeSmokeClouds,
+          allowBreakableSightline: true,
+        }) ?? true),
     );
+
+    let nearestWreckPos = null;
+    let nearestWreckDist = Infinity;
+    for (const w of ctx.wreckSystem?.getWrecks?.() ?? []) {
+      if (!w || w.sunk || (w.coreRecovered && w.salvaged)) continue;
+      const wd = dist2D(bot.x, bot.z, w.x, w.z);
+      if (wd < nearestWreckDist) {
+        nearestWreckDist = wd;
+        nearestWreckPos = { x: w.x, z: w.z };
+      }
+    }
+
+    let nearestLootPos = null;
+    let nearestLootDist = Infinity;
+    for (const drop of items?.getDrops?.() ?? []) {
+      if (!drop || drop.collected) continue;
+      const dd = dist2D(bot.x, bot.z, drop.x, drop.z);
+      if (dd < nearestLootDist) {
+        nearestLootDist = dd;
+        nearestLootPos = { x: drop.x, z: drop.z };
+      }
+    }
 
     const bx = Math.floor(bot.x);
     const bz = Math.floor(bot.z);
@@ -417,6 +451,8 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       allyDownNear,
       inCover,
       nearestCoverPos: inCover ? { x: bx + 0.5, z: bz + 0.5 } : findNearestCoverPos(bot.x, bot.z),
+      nearestWreckPos,
+      nearestLootPos,
       objectivePos,
       timeSinceHit: simTime - (bot.lastHitAt ?? -10),
       nearDomeShield,
@@ -820,6 +856,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     staleBatchesDiscarded = 0;
     lastBotsById.clear();
     lastEnvSystem = null;
+    chipExecutors.init({ eventBus: activeBus, rng: activeRng });
     if (worker) postInitMapToWorker();
     simTime = 0;
     tickAccum = 0;
@@ -929,8 +966,31 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     return m;
   }
 
+  function isDoorwayCell(x, z) {
+    if (!arena?.grid?.length) return false;
+    const gx = Math.floor(x);
+    const gz = Math.floor(z);
+    if (gz <= 0 || gx <= 0 || gz >= arena.height - 1 || gx >= arena.width - 1) return false;
+    const cur = arena.grid[gz]?.[gx];
+    if (!TILE_PROPERTIES[cur]?.walkable) return false;
+    const isSolid = (tx, tz) => {
+      const t = arena.grid[tz]?.[tx];
+      return t === TILE.WALL || t === TILE.HIGH_WALL || t === TILE.CORE_WALL || t === TILE.BREACH_WALL;
+    };
+    const wallsEW = isSolid(gx - 1, gz) && isSolid(gx + 1, gz) && TILE_PROPERTIES[arena.grid[gz - 1]?.[gx]]?.walkable && TILE_PROPERTIES[arena.grid[gz + 1]?.[gx]]?.walkable;
+    const wallsNS = isSolid(gx, gz - 1) && isSolid(gx, gz + 1) && TILE_PROPERTIES[arena.grid[gz]?.[gx - 1]]?.walkable && TILE_PROPERTIES[arena.grid[gz]?.[gx + 1]]?.walkable;
+    if (wallsEW || wallsNS) return true;
+    // Also detect 2-tile doorway apertures adjacent to a wall jamb
+    const nearWallEW = (isSolid(gx - 1, gz) && TILE_PROPERTIES[arena.grid[gz]?.[gx + 1]]?.walkable && isSolid(gx + 2, gz))
+      || (isSolid(gx + 1, gz) && TILE_PROPERTIES[arena.grid[gz]?.[gx - 1]]?.walkable && isSolid(gx - 2, gz));
+    const nearWallNS = (isSolid(gx, gz - 1) && TILE_PROPERTIES[arena.grid[gz + 1]?.[gx]]?.walkable && isSolid(gx, gz + 2))
+      || (isSolid(gx, gz + 1) && TILE_PROPERTIES[arena.grid[gz - 1]?.[gx]]?.walkable && isSolid(gx, gz - 2));
+    return Boolean(nearWallEW || nearWallNS);
+  }
+
   function isCorridorTight(x, z, r) {
     if (!arena?.grid) return false;
+    if (isDoorwayCell(x, z)) return true;
     const probe = r + 1.25;
     const blockedLR = !isBotPosWalkable(x - probe, z, 0.28) && !isBotPosWalkable(x + probe, z, 0.28);
     const blockedTB = !isBotPosWalkable(x, z - probe, 0.28) && !isBotPosWalkable(x, z + probe, 0.28);
@@ -1268,7 +1328,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           if (mustYield) {
             const yieldSpot = findCorridorYieldSpot(bot, other, allBots);
             if (yieldSpot) {
-              bot._detour = { x: yieldSpot.x, z: yieldSpot.z, ttl: 1.4 };
+              bot._detour = { x: yieldSpot.x, z: yieldSpot.z, ttl: ANTI_AUTOBATTLER_CONFIG.aiDoorwayYieldSec };
             }
           }
         }
@@ -1730,6 +1790,102 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     else possession?.onBotDeath?.(bot, bot);
   }
 
+  function findProtectiveDomeTarget(bot, allBots, activeDomes = []) {
+    if (!bot || bot.maxHp <= 0 || bot.hp / bot.maxHp >= DOME_SHIELD_CONFIG.aiRetreatHpRatio) return null;
+    if (!Array.isArray(activeDomes) || activeDomes.length === 0) return null;
+    let best = null;
+    let bestDist = DOME_SHIELD_CONFIG.aiRetreatMaxDistM;
+    for (const dome of activeDomes) {
+      if (!dome || dome.active === false || dome.team !== bot.team) continue;
+      if ((dome.remainingSec ?? 0) <= 0.5 || (dome.coreHp ?? 1) <= 0 || (Number.isFinite(dome.hp) && dome.hp <= 0)) continue;
+      const d = dist2D(bot.x, bot.z, dome.x, dome.z);
+      if (d > bestDist) continue;
+      const domeR = dome.radius ?? DOME_SHIELD_CONFIG.radius;
+      let occupants = 0;
+      for (const ally of allBots) {
+        if (!ally || ally.id === bot.id || ally.hp <= 0 || ally.team !== bot.team) continue;
+        if (dist2D(ally.x, ally.z, dome.x, dome.z) <= domeR + 0.6 || ally._retreatDomeId === dome.id) {
+          occupants += 1;
+        }
+      }
+      if (occupants >= DOME_SHIELD_CONFIG.aiMaxBotsPerDome) continue;
+      bestDist = d;
+      best = { dome, dist: d, inside: d < domeR * 0.85 };
+    }
+    return best;
+  }
+
+  function findOpportunisticPickupTarget(bot, itemsSystem, weapons, smokeClouds = []) {
+    if (!bot || bot.maxHp <= 0 || !weapons) return null;
+    const hpRatio = bot.hp / bot.maxHp;
+    const ammoRatio = bot.ammoRatio ?? 1;
+    const isUrgentHp = hpRatio < AI_PICKUP_CONFIG.urgentHpRatio;
+    const isUrgentAmmo = ammoRatio < AI_PICKUP_CONFIG.urgentAmmoRatio;
+    const isFreeMove = !bot.isFiring;
+    const needsHp = isUrgentHp || (isFreeMove && hpRatio < AI_PICKUP_CONFIG.freeMoveHpRatio);
+    const needsAmmo = isUrgentAmmo || (isFreeMove && ammoRatio < AI_PICKUP_CONFIG.freeMoveAmmoRatio);
+    if (!needsHp && !needsAmmo) return null;
+
+    const maxDist = AI_PICKUP_CONFIG.maxDistM;
+    const fromEye = { x: bot.x, y: (bot.y ?? 0) + 1.2, z: bot.z };
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const drop of itemsSystem?.getDrops?.() ?? []) {
+      if (!drop || drop.collected) continue;
+      const isMed = drop.itemId === 'MEDKIT';
+      const isAmmo = drop.itemId === 'AMMO_BOX' || drop.itemId === 'AMMO_CRATE';
+      if ((!isMed || !needsHp) && (!isAmmo || !needsAmmo)) continue;
+      const d = dist2D(bot.x, bot.z, drop.x, drop.z);
+      if (d > maxDist) continue;
+      const losOk = weapons.checkLineOfSight
+        ? weapons.checkLineOfSight(fromEye, { x: drop.x, y: 0.6, z: drop.z }, {
+          grid: arena?.grid,
+          smokeClouds,
+          allowBreakableSightline: false,
+        })
+        : true;
+      if (!losOk) continue;
+      const urgencyBoost = (isMed && isUrgentHp) || (isAmmo && isUrgentAmmo) ? 0.65 : 1.0;
+      const score = d * urgencyBoost;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x: drop.x, z: drop.z, kind: drop.itemId, dist: d };
+      }
+    }
+
+    // Check nearby TILE.MED_PAD when HP is needed and bot hasn't been hit in >3.0s
+    const lastHit = Number.isFinite(bot.lastHitAt) ? bot.lastHitAt : -99;
+    if (needsHp && arena?.grid?.length && (simTime - lastHit) > MED_PAD_CONFIG.hitPauseSec) {
+      const tx = Math.floor(bot.x);
+      const tz = Math.floor(bot.z);
+      const rad = Math.ceil(maxDist);
+      for (let gz = Math.max(1, tz - rad); gz <= Math.min(arena.height - 2, tz + rad); gz += 1) {
+        for (let gx = Math.max(1, tx - rad); gx <= Math.min(arena.width - 2, tx + rad); gx += 1) {
+          if (arena.grid[gz][gx] !== TILE.MED_PAD) continue;
+          const px = gx + 0.5;
+          const pz = gz + 0.5;
+          const d = dist2D(bot.x, bot.z, px, pz);
+          if (d > maxDist) continue;
+          const losOk = weapons.checkLineOfSight
+            ? weapons.checkLineOfSight(fromEye, { x: px, y: 0.6, z: pz }, {
+              grid: arena?.grid,
+              smokeClouds,
+              allowBreakableSightline: false,
+            })
+            : true;
+          if (!losOk) continue;
+          const score = d * (isUrgentHp ? 0.72 : 1.05);
+          if (score < bestScore) {
+            bestScore = score;
+            best = { x: px, z: pz, kind: 'MED_PAD', dist: d };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   function stepAutonomousBots(dt, allBots, ctx = {}, shouldScan = false, scanGroup = 0) {
     const enabled = typeof ctx.aiEnabled === 'boolean' ? ctx.aiEnabled : aiEnabled;
     if (!enabled || !Array.isArray(allBots) || allBots.length === 0) return;
@@ -1738,6 +1894,11 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     const worldRenderer = ctx.worldRenderer ?? defaultWorldRenderer;
     const possession = ctx.possessionController ?? defaultPossession;
     const envSystem = ctx.environmentSystem ?? lastEnvSystem;
+    const itemsSystem = ctx.itemsSystem ?? null;
+    const sapperSystem = ctx.sapperSystem ?? null;
+    const wreckSystem = ctx.wreckSystem ?? null;
+    const activeDomes = ctx.domes ?? itemsSystem?.getActiveDomes?.() ?? [];
+    const activeSmokeClouds = itemsSystem?.getSmokeClouds?.() ?? [];
     const onDeath = typeof ctx.onBotDeath === 'function' ? ctx.onBotDeath : defaultOnBotDeath;
     const onBotDamagedCb = typeof ctx.onBotDamaged === 'function' ? ctx.onBotDamaged : defaultOnBotDamaged;
     const onTileChanged = typeof ctx.onTileChanged === 'function' ? ctx.onTileChanged : defaultOnTileChanged;
@@ -1762,6 +1923,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       }
 
       bot.turnRateVel = 0;
+      bot._retreatDomeId = null;
       if (TURRET_CHASSIS_SET.has(bot.chassisId) && typeof bot.turretYaw !== 'number') {
         bot.turretYaw = bot.yaw ?? 0;
       }
@@ -1771,6 +1933,10 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       }
 
       if (bot.markedTimer > 0) bot.markedTimer = Math.max(0, bot.markedTimer - dt);
+      if ((bot.tauntTimer ?? 0) > 0) {
+        bot.tauntTimer = Math.max(0, bot.tauntTimer - dt);
+        if (bot.tauntTimer === 0) bot.tauntedById = null;
+      }
 
       // Clear expired WAIT command
       if (bot.directCommand && simTime >= bot.directCommand.expiresAt) {
@@ -1797,7 +1963,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         || bot.chassisId === 'mortar'
         || bot.chassisId === 'heavy_mortar_walker';
 
-      // Staggered target scan (0.2s)
+      // Staggered target scan (0.2s) with smoke LOS block & allowBreakableSightline
       if (shouldScan && (i % PERF_CONFIG.staggerGroups === scanGroup || !bot.aiState)) {
         const sight = Math.max(
           CHASSIS_STATS[bot.chassisId]?.sightRange ?? 20,
@@ -1806,19 +1972,24 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         let nearestEnemy = null;
         let nearestDist = sight;
         const fromY = isDrone ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.4;
-        for (const other of allBots) {
-          if (!other || other.hp <= 0 || other.team === bot.team) continue;
-          const d = Math.hypot(other.x - bot.x, other.z - bot.z);
-          if (d < nearestDist) {
-            const otherIsDrone = isFlyingDroneBot(other);
-            const toY = otherIsDrone ? (other.y ?? 4.0) : (other.y ?? 0) + 1.4;
-            if (isIndirectMortar || !weapons?.checkLineOfSight || weapons.checkLineOfSight(
-              { x: bot.x, y: fromY, z: bot.z },
-              { x: other.x, y: toY, z: other.z },
-              { grid: arena?.grid },
-            )) {
-              nearestDist = d;
-              nearestEnemy = other;
+        const taunter = bot.tauntedById ? lastBotsById.get(bot.tauntedById) : null;
+        if (taunter && taunter.hp > 0 && taunter.team !== bot.team) {
+          nearestEnemy = taunter;
+        } else {
+          for (const other of allBots) {
+            if (!other || other.hp <= 0 || other.team === bot.team) continue;
+            const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+            if (d < nearestDist) {
+              const otherIsDrone = isFlyingDroneBot(other);
+              const toY = otherIsDrone ? (other.y ?? 4.0) : (other.y ?? 0) + 1.4;
+              if (isIndirectMortar || !weapons?.checkLineOfSight || weapons.checkLineOfSight(
+                { x: bot.x, y: fromY, z: bot.z },
+                { x: other.x, y: toY, z: other.z },
+                { grid: arena?.grid, smokeClouds: activeSmokeClouds, allowBreakableSightline: true },
+              )) {
+                nearestDist = d;
+                nearestEnemy = other;
+              }
             }
           }
         }
@@ -2001,7 +2172,8 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           bot.aiPathIdx = 0;
         }
 
-        // Non-movement chip actions
+        // Non-movement chip actions + P5a botChipExecutors
+        let execRes = null;
         if (intent.actionCmd === 'A_SHIELD') {
           if (!bot.aegisShieldBroken && (!Number.isFinite(bot.aegisShieldHp) || bot.aegisShieldHp > 0)) {
             bot.aegisShieldActive = true;
@@ -2037,7 +2209,35 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           }
         } else if (intent.actionCmd === 'F_MARK' && target && target.hp > 0) {
           target.markedTimer = Math.max(target.markedTimer ?? 0, 5.0);
+        } else {
+          execRes = chipExecutors.execute(bot, intent, dt, {
+            bots: allBots,
+            arena,
+            target,
+            itemsSystem,
+            sapperSystem,
+            wreckSystem,
+            environmentSystem: envSystem,
+            possessionController: possession,
+            homeZone,
+            onTileChanged,
+          });
         }
+
+        // P5a: Damaged allied bot (<50% HP) retreats into active own DOME_SHIELD (<=15m, max 4 bots)
+        const domeRetreat = (!manualRetreat && !prio5Retreat && cmd?.type !== 'WAIT' && bot.stance !== 'HALTEN')
+          ? findProtectiveDomeTarget(bot, allBots, activeDomes)
+          : null;
+        if (domeRetreat) {
+          bot._retreatDomeId = domeRetreat.dome.id;
+        } else {
+          bot._retreatDomeId = null;
+        }
+
+        // P5a: Opportunistic item / TILE.MED_PAD pickup (<=14m direct LOS, blocked by Prio-5 retreat/WAIT/HALTEN)
+        const pickupGoal = (!domeRetreat && !manualRetreat && !prio5Retreat && cmd?.type !== 'WAIT' && bot.stance !== 'HALTEN')
+          ? findOpportunisticPickupTarget(bot, itemsSystem, weapons, activeSmokeClouds)
+          : null;
 
         const isMortarUnit = bot.chassisId === 'mortar' || bot.chassisId === 'heavy_mortar_walker';
         const mortarWep = isMortarUnit ? activeWpnDef : null;
@@ -2082,7 +2282,27 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           }
         }
 
-        if (handledMortarBand) {
+        if (domeRetreat && !domeRetreat.inside) {
+          navigateToGoal(bot, domeRetreat.dome.x, domeRetreat.dome.z, dt, 1.15, allBots, {
+            allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+          });
+        } else if (domeRetreat && domeRetreat.inside) {
+          bot.isMoving = false;
+          bot.actualSpeed = 0;
+        } else if (pickupGoal) {
+          navigateToGoal(bot, pickupGoal.x, pickupGoal.z, dt, 1.08, allBots, {
+            allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+          });
+        } else if (execRes?.handledMove) {
+          if (execRes.holdPosition || !execRes.moveGoal) {
+            bot.isMoving = false;
+            bot.actualSpeed = 0;
+          } else {
+            navigateToGoal(bot, execRes.moveGoal.x, execRes.moveGoal.z, dt, execRes.speedMult ?? 1.0, allBots, {
+              allowRelaxedVehicle: Boolean(bot._relaxedVehicleNav),
+            });
+          }
+        } else if (handledMortarBand) {
           // Stay inside mortar firing band or back out cleanly
         } else if (intent.holdPosition || intent.actionCmd === 'A_WAIT') {
           bot.isMoving = false;
@@ -2123,7 +2343,9 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
         if (bot.goal && Math.hypot(bot.goal.x - bot.x, bot.goal.z - bot.z) < 1.2) {
           bot.goal = null;
         }
+        bot._execHoldFire = Boolean(execRes?.holdFire);
       } else if (bot.team === 'TEAM_RED') {
+        bot._execHoldFire = false;
         if (!bot.homePos) bot.homePos = { x: bot.x, z: bot.z };
         const patrolX = bot.homePos.x + Math.sin(simTime * 0.55 + i) * 2.5;
         if (!target || Math.hypot(target.x - bot.x, target.z - bot.z) > 10) {
@@ -2132,6 +2354,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
           bot.isMoving = false;
         }
       } else {
+        bot._execHoldFire = false;
         bot.isMoving = false;
       }
 
@@ -2146,10 +2369,11 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       const hasDirectLos = !target || isIndirectMortar || !weapons?.checkLineOfSight || weapons.checkLineOfSight(
         { x: bot.x, y: isDrone ? (bot.y ?? 4.0) : (bot.y ?? 0) + 1.4, z: bot.z },
         { x: target.x, y: isFlyingDroneBot(target) ? (target.y ?? 4.0) : (target.y ?? 0) + 1.4, z: target.z },
-        { grid: arena?.grid },
+        { grid: arena?.grid, smokeClouds: activeSmokeClouds, allowBreakableSightline: true },
       );
       const skipFire = intent?.actionCmd === 'A_RETREAT'
         || Boolean(intent?.holdFire)
+        || Boolean(bot._execHoldFire)
         || bot.roe === 'NICHT_SCHIESSEN'
         || blockedByMortarCheck
         || !hasDirectLos
@@ -2239,9 +2463,12 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
             { x: dirX / dist3D, y: dirY / dist3D, z: dirZ / dist3D },
             {
               bots: allBots,
+              domes: activeDomes,
               enforceAimLock: true,
               spreadOverride: spread,
-              damageMult: bot.team === 'TEAM_RED' ? 0.55 : 0.85,
+              damageMult: bot.team === 'TEAM_RED'
+                ? ANTI_AUTOBATTLER_CONFIG.enemyAiDamageMult
+                : ANTI_AUTOBATTLER_CONFIG.allyAiDamageMult,
               targetPos: isIndirectMortar ? { x: target.x, y: target.y ?? 0, z: target.z } : null,
               onDeath: (dead, killer) => (onDeath ? onDeath(dead, killer) : possession?.onBotDeath?.(dead, killer)),
               onBotDamaged: (hitBot, dmg, attackerPos, shooter) => {
@@ -2275,6 +2502,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
   function update(dt, ctx = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     simTime += dt;
+    chipExecutors.update(dt);
 
     const allBots = ctx.bots ?? [];
     lastEnvSystem = ctx.environmentSystem ?? null;
@@ -2371,6 +2599,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
       clusters: clusters.map((c) => ({ ...c, botIds: c.botIds.slice() })),
       clusterLinks: clusterLinks.map((l) => ({ ...l })),
       disconnectedSlots: Array.from(disconnectedSlots),
+      chipExecutors: chipExecutors.exportState(),
     };
   }
 
@@ -2381,6 +2610,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     clusters = Array.isArray(s.clusters) ? s.clusters.map((c) => ({ ...c })) : [];
     clusterLinks = Array.isArray(s.clusterLinks) ? s.clusterLinks.map((l) => ({ ...l })) : [];
     disconnectedSlots = new Set(Array.isArray(s.disconnectedSlots) ? s.disconnectedSlots : []);
+    if (s.chipExecutors) chipExecutors.importState(s.chipExecutors);
   }
 
   function dispose() {
@@ -2391,6 +2621,7 @@ export function createBotManager({ bus = defaultEventBus, workerFactory = null, 
     usingWorker = false;
     lastBotsById.clear();
     lastEnvSystem = null;
+    chipExecutors.dispose();
     defaultWeaponsSystem = null;
     defaultWorldRenderer = null;
     defaultPossession = null;

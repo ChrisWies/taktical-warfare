@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CHASSIS_STATS } from '../src/config/balanceConfig.js';
+import { CHASSIS_STATS, UPLINK_COOLDOWN_SEC } from '../src/config/balanceConfig.js';
 import * as itemsModule from '../src/gameplay/items.js';
 import * as playerControllerModule from '../src/gameplay/playerController.js';
 import * as possessionModule from '../src/gameplay/possession.js';
@@ -70,6 +70,9 @@ test('6-slot PossessionController enforces ownership, radio range, 1.5s/2.5s/1.0
   assert.equal(startFire.underFire, true);
   pc.update(2.6);
   assert.equal(pc.getActive(0).id, 'b2');
+
+  // Advance past post-switch UPLINK_COOLDOWN_SEC before next manual switch
+  pc.update(UPLINK_COOLDOWN_SEC + 0.1);
 
   // FORWARD_RELAY held -> 1.0s
   pc.setForwardRelayHeld('TEAM_BLUE', true);

@@ -489,14 +489,28 @@ function drawCell(ctx, slot, cell, pal) {
       break;
     }
     case ATLAS_SLOTS.RESUPPLY: {
-      ctx.fillStyle = '#162b26';
+      // P5a: Gold-Amber cartridge/projectile ammo pad (replaces green + cross [SUPERSEDED by P5a])
+      ctx.fillStyle = '#241b0c';
       ctx.fillRect(x0, y0, cell, cell);
-      ctx.strokeStyle = '#00e5ff';
-      ctx.lineWidth = Math.max(2, p(0.05));
+      ctx.strokeStyle = '#ffb300';
+      ctx.lineWidth = Math.max(2, p(0.06));
       ctx.strokeRect(x0 + p(0.06), y0 + p(0.06), cell - p(0.12), cell - p(0.12));
-      ctx.fillStyle = '#00e676';
-      ctx.fillRect(x0 + p(0.42), y0 + p(0.2), p(0.16), p(0.6));
-      ctx.fillRect(x0 + p(0.2), y0 + p(0.42), p(0.6), p(0.16));
+      ctx.fillStyle = 'rgba(255, 179, 0, 0.14)';
+      ctx.fillRect(x0 + p(0.12), y0 + p(0.12), cell - p(0.24), cell - p(0.24));
+      // Three stylized gold/amber cartridges
+      for (const cx of [0.30, 0.50, 0.70]) {
+        ctx.fillStyle = '#ffb300';
+        ctx.fillRect(x0 + p(cx - 0.055), y0 + p(0.38), p(0.11), p(0.36));
+        ctx.fillStyle = '#ffe082';
+        ctx.beginPath();
+        ctx.moveTo(x0 + p(cx - 0.055), y0 + p(0.38));
+        ctx.lineTo(x0 + p(cx), y0 + p(0.20));
+        ctx.lineTo(x0 + p(cx + 0.055), y0 + p(0.38));
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#6d4c00';
+        ctx.fillRect(x0 + p(cx - 0.06), y0 + p(0.71), p(0.12), p(0.06));
+      }
       break;
     }
     case ATLAS_SLOTS.HEX_SHIELD: {
@@ -955,6 +969,68 @@ function buildBlobShadowTexture(size = 64) {
   return tex;
 }
 
+function createHeadlessMedPadTexture(size = 64) {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const idx = (y * size + x) * 4;
+      const border = x < 4 || y < 4 || x >= size - 4 || y >= size - 4;
+      const nx = x / size;
+      const ny = y / size;
+      const inCross = (nx >= 0.42 && nx <= 0.58 && ny >= 0.2 && ny <= 0.8)
+        || (ny >= 0.42 && ny <= 0.58 && nx >= 0.2 && nx <= 0.8);
+      if (border || inCross) {
+        data[idx] = 0;
+        data[idx + 1] = border ? 200 : 230;
+        data[idx + 2] = border ? 83 : 118;
+      } else {
+        data[idx] = 16;
+        data[idx + 1] = 34;
+        data[idx + 2] = 28;
+      }
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function buildMedPadTexture(size = 128) {
+  if (!hasCanvas2D()) {
+    return createHeadlessMedPadTexture(Math.min(64, size));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const p = (f) => Math.round(size * f);
+    ctx.fillStyle = '#10221c';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = Math.max(3, p(0.06));
+    ctx.strokeRect(p(0.05), p(0.05), p(0.90), p(0.90));
+    ctx.fillStyle = 'rgba(0, 230, 118, 0.14)';
+    ctx.fillRect(p(0.11), p(0.11), p(0.78), p(0.78));
+    // Vibrant green medical + cross
+    ctx.fillStyle = '#00e676';
+    ctx.fillRect(p(0.41), p(0.20), p(0.18), p(0.60));
+    ctx.fillRect(p(0.20), p(0.41), p(0.60), p(0.18));
+    ctx.strokeStyle = '#00c853';
+    ctx.lineWidth = Math.max(1, p(0.02));
+    ctx.strokeRect(p(0.41), p(0.20), p(0.18), p(0.60));
+    ctx.strokeRect(p(0.20), p(0.41), p(0.60), p(0.18));
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createTextureAtlas() {
   let presetId = USER_SETTINGS_DEFAULTS.graphics.preset;
   let seasonId = 'INDUSTRIAL';
@@ -965,6 +1041,7 @@ export function createTextureAtlas() {
   let armorDetailTexture = null;
   let bulletHoleTexture = null;
   let blobShadowTexture = null;
+  let medPadTexture = null;
   let normalTexture = null;
   let roughnessTexture = null;
   let scorchCanvas = null;
@@ -977,6 +1054,7 @@ export function createTextureAtlas() {
     armorDetailTexture?.dispose?.();
     bulletHoleTexture?.dispose?.();
     blobShadowTexture?.dispose?.();
+    medPadTexture?.dispose?.();
     normalTexture?.dispose?.();
     roughnessTexture?.dispose?.();
     scorchTexture?.dispose?.();
@@ -984,6 +1062,7 @@ export function createTextureAtlas() {
     armorDetailTexture = null;
     bulletHoleTexture = null;
     blobShadowTexture = null;
+    medPadTexture = null;
     normalTexture = null;
     roughnessTexture = null;
     scorchTexture = null;
@@ -1002,6 +1081,7 @@ export function createTextureAtlas() {
     armorDetailTexture = buildArmorDetailTexture(armorSize, preset.anisotropy ?? 1);
     bulletHoleTexture = buildBulletHoleTexture(Math.min(128, texSize), preset.anisotropy ?? 1);
     blobShadowTexture = buildBlobShadowTexture(64);
+    medPadTexture = buildMedPadTexture(Math.min(128, texSize));
 
     if (!hasCanvas2D()) {
       albedoTexture = createHeadlessDataTexture(texSize);
@@ -1237,6 +1317,7 @@ export function createTextureAtlas() {
     getArmorDetailTexture: () => armorDetailTexture,
     getBulletHoleTexture: () => bulletHoleTexture,
     getBlobShadowTexture: () => blobShadowTexture,
+    getMedPadTexture: () => medPadTexture,
     getNormalTexture: () => normalTexture,
     getRoughnessTexture: () => roughnessTexture,
     getScorchTexture: () => scorchTexture,

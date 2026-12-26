@@ -5,7 +5,13 @@
  * UPLINK_BOOSTER buff, adaptive CRATE_LOOT_CONFIG drops, RESUPPLY pads, and Mule proximity refill.
  */
 
-import { CORE_ITEMS, CRATE_LOOT_CONFIG } from '../config/balanceConfig.js';
+import {
+  CORE_ITEMS,
+  CRATE_LOOT_CONFIG,
+  DOME_SHIELD_CONFIG,
+  MED_PAD_CONFIG,
+  SMOKE_CONFIG,
+} from '../config/balanceConfig.js';
 import { getWeapon } from '../config/weaponsRegistry.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 import { simRng } from '../core/rng.js';
@@ -209,7 +215,14 @@ export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) 
             (onTileChanged ?? defaultOnTileChanged)?.(gx, gz, TILE.FLOOR, tile);
             if (tile === TILE.CRATE) {
               spawnCrateLoot(gx + 0.5, gz + 0.5);
+              activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'crate_break', x: gx + 0.5, z: gz + 0.5 });
             }
+          } else if (tile === TILE.WINDOW) {
+            arena.grid[gz][gx] = TILE.SILL;
+            worldRenderer?.updateTile?.(gx, gz, TILE.SILL);
+            (onTileChanged ?? defaultOnTileChanged)?.(gx, gz, TILE.SILL, tile);
+            worldRenderer?.spawnWindowShatter?.(gx, gz);
+            activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'window_break', x: gx + 0.5, z: gz + 0.5 });
           }
         }
       }
@@ -327,16 +340,31 @@ export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) 
         }
       }
 
-      // TILE.RESUPPLY pad refill (every 4s per bot)
+      // TILE.RESUPPLY pad refill (pure ammo pad — +50% every 4s per bot)
       if (arena?.grid) {
         const tx = Math.floor(bot.x);
         const tz = Math.floor(bot.z);
-        if (tz >= 0 && tz < arena.height && tx >= 0 && tx < arena.width && arena.grid[tz][tx] === TILE.RESUPPLY) {
-          const key = `pad_${bot.id}`;
-          if (!resupplyCooldowns.has(key)) {
-            if (refillBotAmmo(bot, 0.5)) {
-              activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'resupply' });
-              resupplyCooldowns.set(key, 4.0);
+        if (tz >= 0 && tz < arena.height && tx >= 0 && tx < arena.width) {
+          const tileHere = arena.grid[tz][tx];
+          if (tileHere === TILE.RESUPPLY) {
+            const key = `pad_${bot.id}`;
+            if (!resupplyCooldowns.has(key)) {
+              if (refillBotAmmo(bot, 0.5)) {
+                activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'resupply', x: bot.x, z: bot.z });
+                resupplyCooldowns.set(key, 4.0);
+              }
+            }
+          } else if (tileHere === TILE.MED_PAD && bot.maxHp > 0 && bot.hp < bot.maxHp) {
+            const key = `medpad_${bot.id}`;
+            const nowTime = Number.isFinite(ctx.simTime)
+              ? ctx.simTime
+              : (Number.isFinite(bot.simTime) ? bot.simTime : 99);
+            const lastHit = Number.isFinite(bot.lastHitAt) ? bot.lastHitAt : -99;
+            if (!resupplyCooldowns.has(key) && (nowTime - lastHit) > MED_PAD_CONFIG.hitPauseSec) {
+              const healAmt = Math.max(1, Math.round(bot.maxHp * MED_PAD_CONFIG.healRatio));
+              bot.hp = Math.min(bot.maxHp, bot.hp + healAmt);
+              activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'medkit', x: bot.x, z: bot.z });
+              resupplyCooldowns.set(key, MED_PAD_CONFIG.cooldownSec);
             }
           }
         }
@@ -368,11 +396,16 @@ export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) 
       if (sm.remainingSec <= 0) smokeClouds.splice(i, 1);
     }
 
-    // P2: Active Dome Shields
+    // P2 / P5a: Active Dome Shields with weather-aware +50% energy drain in RAIN_HEAVY/ION_STORM
+    const weatherNow = ctx.environmentSystem?.getWeather?.() ?? 'CLEAR';
+    const weatherDisturbed = weatherNow === 'RAIN_HEAVY' || weatherNow === 'ION_STORM';
     for (let i = activeDomes.length - 1; i >= 0; i -= 1) {
       const dome = activeDomes[i];
-      dome.remainingSec -= dt;
-      if (dome.remainingSec <= 0 || dome.coreHp <= 0) activeDomes.splice(i, 1);
+      dome.rainDisturbed = Boolean(weatherDisturbed);
+      dome.remainingSec -= dt * (weatherDisturbed ? DOME_SHIELD_CONFIG.rainEnergyDrainMult : 1.0);
+      if (dome.remainingSec <= 0 || dome.coreHp <= 0 || (Number.isFinite(dome.hp) && dome.hp <= 0) || dome.active === false) {
+        activeDomes.splice(i, 1);
+      }
     }
 
     // P2: Cargo Drones descent (3.0s)
@@ -401,7 +434,7 @@ export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) 
         if (Math.hypot(bot.x - m.x, bot.z - m.z) <= 1.8) {
           m.triggered = true;
           if (m.type === 'MINE_SMOKE') {
-            spawnSmokeCloud(m.x, m.z, 6.0, 5.0);
+            spawnSmokeCloud(m.x, m.z, SMOKE_CONFIG.radius, SMOKE_CONFIG.losBlockDurationSec);
           } else if (m.type === 'MINE_GLUE') {
             bot.glueTimer = Math.max(bot.glueTimer ?? 0, 4.0);
           } else if (m.type === 'MINE_ACID') {
@@ -422,9 +455,10 @@ export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) 
     }
   }
 
-  function deployDomeShield(bot, x = bot?.x, z = bot?.z, { rainHeavy = false } = {}) {
+  function deployDomeShield(bot, x = bot?.x, z = bot?.z, { rainHeavy = false, ionStorm = false } = {}) {
     if (!bot || bot.hp <= 0) return null;
-    const baseDuration = 12.0 * (rainHeavy ? 0.8 : 1.0);
+    const disturbed = Boolean(rainHeavy || ionStorm);
+    const maxDuration = disturbed ? DOME_SHIELD_CONFIG.rainDurationSec : DOME_SHIELD_CONFIG.durationSec;
     const dome = {
       id: `dome_${dropSeq++}`,
       team: bot.team,
@@ -432,16 +466,22 @@ export function createItemsSystem({ bus = defaultEventBus, rng = simRng } = {}) 
       x,
       y: 0,
       z,
-      radius: 4.0,
-      coreHp: 50,
-      remainingSec: baseDuration,
+      radius: DOME_SHIELD_CONFIG.radius,
+      hp: DOME_SHIELD_CONFIG.hp,
+      maxHp: DOME_SHIELD_CONFIG.hp,
+      coreHp: DOME_SHIELD_CONFIG.coreHp,
+      maxCoreHp: DOME_SHIELD_CONFIG.coreHp,
+      remainingSec: maxDuration,
+      maxDuration,
+      rainDisturbed: disturbed,
+      active: true,
     };
     activeDomes.push(dome);
     activeBus?.emit(CORE_EVENTS.AUDIO_PLAY, { key: 'dome_deploy', x, z });
     return dome;
   }
 
-  function spawnSmokeCloud(x, z, radius = 6.0, durationSec = 5.0) {
+  function spawnSmokeCloud(x, z, radius = SMOKE_CONFIG.radius, durationSec = SMOKE_CONFIG.losBlockDurationSec) {
     const sm = { id: `smoke_${dropSeq++}`, x, z, radius, remainingSec: durationSec };
     smokeClouds.push(sm);
     return sm;

@@ -49,6 +49,7 @@ import {
   getBreachWallTexture,
   propBuilders,
   triggerDomeImpactSpark,
+  updateDomeShieldVisual,
   updateGroundSurgeRing,
   updateTowCable,
 } from './models/propBuilders.js';
@@ -183,6 +184,7 @@ export function createWorldRenderer({
   let gateMat = null;
   let switchMat = null;
   let enemyHomeMat = null;
+  let medPadMat = null;
   let beaconMat = null;
 
   let scorchOverlayMesh = null;
@@ -274,6 +276,7 @@ export function createWorldRenderer({
     gateMat?.dispose?.();
     switchMat?.dispose?.();
     enemyHomeMat?.dispose?.();
+    medPadMat?.dispose?.();
 
     const common = { map: albedo };
     if (isPbr) {
@@ -296,6 +299,7 @@ export function createWorldRenderer({
     gateMat = new THREE.MeshLambertMaterial({ color: '#2F3B4A' });
     switchMat = new THREE.MeshLambertMaterial({ color: '#FFD600' });
     enemyHomeMat = new THREE.MeshLambertMaterial({ color: '#7a1f28' });
+    medPadMat = new THREE.MeshBasicMaterial({ map: activeAtlas?.getMedPadTexture?.() ?? null });
 
     windowGlassMat = new THREE.MeshBasicMaterial({
       color: 0x7fd8ff,
@@ -611,6 +615,7 @@ export function createWorldRenderer({
       enemyHomeZone: [],
       extraction: [],
       resupply: [],
+      medPad: [],
       mud: [],
       ice: [],
       ceiling: [],
@@ -644,6 +649,7 @@ export function createWorldRenderer({
         else if (inEnemyHome) buckets.enemyHomeZone.push([x + 0.5, 0.004, z + 0.5]);
         else if (t === TILE.EXTRACTION) buckets.extraction.push([x + 0.5, 0.006, z + 0.5]);
         else if (t === TILE.RESUPPLY) buckets.resupply.push([x + 0.5, 0.006, z + 0.5]);
+        else if (t === TILE.MED_PAD) buckets.medPad.push([x + 0.5, 0.006, z + 0.5]);
         else if (t === TILE.MUD) buckets.mud.push([x + 0.5, 0.005, z + 0.5]);
         else if (t === TILE.ICE) buckets.ice.push([x + 0.5, 0.005, z + 0.5]);
         else buckets.floor.push([x + 0.5, 0, z + 0.5]);
@@ -680,6 +686,7 @@ export function createWorldRenderer({
 
     const bucketMaterials = {
       enemyHomeZone: enemyHomeMat,
+      medPad: medPadMat,
       windowPane: windowGlassMat,
       breachWall: breachWallMat,
       bush: bushMat,
@@ -798,8 +805,10 @@ export function createWorldRenderer({
           beaconPositions.push({ x: x + 0.5, y: 1.55, z: z + 0.5, s: [0.26, 0.26, 0.26], color: '#ffd600', pulse: true });
           relayPositions.push({ x: x + 0.5, z: z + 0.5 });
         } else if (t === TILE.RESUPPLY) {
-          beaconPositions.push({ x: x + 0.5, y: 0.4, z: z + 0.5, s: [0.32, 0.08, 0.32], color: '#00e676', pulse: true });
+          beaconPositions.push({ x: x + 0.5, y: 0.4, z: z + 0.5, s: [0.32, 0.08, 0.32], color: '#ffb300', pulse: true });
           relayPositions.push({ x: x + 0.5, z: z + 0.5 });
+        } else if (t === TILE.MED_PAD) {
+          beaconPositions.push({ x: x + 0.5, y: 0.4, z: z + 0.5, s: [0.32, 0.08, 0.32], color: '#00e676', pulse: true });
         } else if (t === TILE.JAMMER && propsRoot) {
           const jProp = buildJammerProp({ showContours: allowContours });
           jProp.position.set(x + 0.5, 0, z + 0.5);
@@ -966,7 +975,7 @@ export function createWorldRenderer({
     const cx = Math.floor(gx / chunkSize);
     const cz = Math.floor(gz / chunkSize);
     rebuildChunk(cx, cz);
-    if (tileId === TILE.RESUPPLY || tileId === TILE.FLOOR) {
+    if (tileId === TILE.RESUPPLY || tileId === TILE.MED_PAD || tileId === TILE.FLOOR) {
       rebuildStaticBeacons();
     }
   }
@@ -1973,6 +1982,7 @@ export function createWorldRenderer({
       }
       if (dGroup) {
         dGroup.position.set(dome.x, dome.y ?? 0, dome.z);
+        updateDomeShieldVisual(dGroup, dome, timeAccum, dome.team === activeSlotTeam);
         const dist = camPos ? Math.hypot(dome.x - camPos.x, (dome.y ?? 0) - camPos.y, dome.z - camPos.z) : 0;
         const propOutlineVis = allowContours && dist <= CONTOUR_MAX_DIST_M;
         if (dGroup.userData.lastOutlineVis !== propOutlineVis) {
@@ -3172,6 +3182,7 @@ export function createWorldRenderer({
     gateMat?.dispose?.();
     switchMat?.dispose?.();
     enemyHomeMat?.dispose?.();
+    medPadMat?.dispose?.();
     beaconMat?.dispose?.();
     solidAtlasMat = null;
     windowGlassMat = null;
@@ -3182,6 +3193,7 @@ export function createWorldRenderer({
     gateMat = null;
     switchMat = null;
     enemyHomeMat = null;
+    medPadMat = null;
     beaconMat = null;
     if (botsRoot && scene) scene.remove(botsRoot);
     if (propsRoot && scene) scene.remove(propsRoot);

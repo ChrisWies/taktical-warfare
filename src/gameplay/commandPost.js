@@ -3,7 +3,7 @@
  * Source: docs/specs/03_SPEC_GAMEPLAY_POSSESSION.md §5 & §8, 01_SPEC_BALANCE_DATA.md §7
  */
 
-import { COMMAND_POST_CONFIG } from '../config/balanceConfig.js';
+import { COMMAND_POST_CONFIG, TAB_VISOR_CONFIG } from '../config/balanceConfig.js';
 import { CORE_EVENTS, eventBus as defaultEventBus } from '../core/eventBus.js';
 
 const OVERRIDE_ALLOWED_CHIPS = new Set(['A_TAUNT', 'A_FLANK', 'A_COVER', 'A_SMOKE_COVER', 'F_SYNC']);
@@ -357,6 +357,13 @@ export function createCommandPostSystem({ bus = defaultEventBus } = {}) {
     requestCeasefire,
     readyToResumeCeasefire,
     isSimulationFrozen: () => ceasefireActive,
+    getSimulationTimeScale: (netMode = 'OFFLINE') => {
+      if (ceasefireActive) return 0.0;
+      const mode = String(netMode || 'OFFLINE').toUpperCase();
+      const isSolo = mode === 'OFFLINE' || mode === 'SOLO' || mode === 'LOCAL';
+      if (tabVisorOpen && isSolo) return TAB_VISOR_CONFIG.soloTimeScale;
+      return TAB_VISOR_CONFIG.multiplayerTimeScale;
+    },
     getCeasefireState: () => ({
       active: ceasefireActive,
       requester: ceasefireRequester,

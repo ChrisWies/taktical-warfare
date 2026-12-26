@@ -2,6 +2,30 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [P5a — Kern-Pacing, `botChipExecutors.js`, `DOME_SHIELD`, `MED_PAD` & Kampffeld-Fluss] — 2026-12-26 *(lokal)*
+### Added
+- **Neues Fokus-Modul `src/gameplay/botChipExecutors.js` (`P5A-CHIP-EXEC`, `23` Chips in `EXECUTOR_CHIP_IDS`):** Deterministische (`simRng`, `0` `Math.random`) Laufzeit-Executoren für `A_COVER`, `A_PEEK`, `A_INTERACT`, `A_FLANK`, `A_MINE`, `A_GRENADE`, `A_TAUNT`, `A_SMOKE_COVER`, `A_PLACE_MINE`, `A_TOW_OR_ESCORT`, `A_DOME_SHIELD`, `A_BURROW`, `A_PLANT_C4`, `A_BURROW_MINE`, `A_SAPPER_DETONATE`, `A_GROUND_SLAM`, `A_RECOVER_CORE`, `A_TOW_ALLY`, `F_REPORT`, `F_REQUEST`, `F_SYNC`, `F_DISTRESS_BEACON`, `F_REQUEST_SUPPLY` (`sapperSystem`/`wreckSystem`/`domes` aus `main.js` übergeben).
+- **Neues Fokus-Modul `src/ui/uiDirtyThrottle.js` (`Kritik #7` `UI_DIRTY_FLAG_THROTTLE`):** `18 Hz` `dirty`-Flag-Coalescing in `ui.js` & `combatHud.js`.
+- **Neue SOT-Exports in `src/config/unitsConfig.js` (re-exportiert über `balanceConfig.js`):** `UPLINK_COOLDOWN_SEC = 7.0`, `TAB_VISOR_CONFIG` (`soloTimeScale: 0.20`), `COVER_PROTECTION_CONFIG` (`lowWallDamageMult: 0.72`), `MED_PAD_CONFIG`, `AI_PICKUP_CONFIG`, `UI_THROTTLE_CONFIG` (`targetHz: 18`), `ANTI_AUTOBATTLER_CONFIG` (`player: 1.0`, `allyAi: 0.85`, `enemyAi: 0.55`, `aiDoorwayYieldSec: 1.2`).
+- **Pad-Split `TILE.MED_PAD = 24`:** `getMedPadTexture()` (grünes `+`-Kreuz in smaragdgrünem Rahmen, alle `16` `ATLAS_SLOTS` bewahrt), `buckets.medPad` in `worldRenderer.js`, `2` symmetrische Pads in `bunker_courtyard` & `1–2` symmetrische BFS-erreichbare Pads per Sub-RNG `medRng` in `mazeGenerator.js` (`+20%` HP alle `4.0s` nach `>3.0s` unbeschossen).
+- **`tests/phase5aCorePacingAndFlow.test.js`** als 32. Test-Suite (`164/164 PASS, 0 fail`).
+
+### Changed
+- **Uniformer TTK-Uplift (`+50%` Basis-HP):** Alle `17` Kampf-Chassis in `CHASSIS_STATS` erhöht (`CARGO_DRONE_CONFIG.hp = 60` unverändert); `tests/voxelDdaWeapons.test.js` liest HP dynamisch (Guardrails `:100` & `:121` unverändert!).
+- **`DOME_SHIELD`-Ausbau & Schutz-KI:** `8.0s` (`6.0s` bei `RAIN_HEAVY`/`ION_STORM`), Einweg-Feuer von innen nach außen, `+50%` Energie-/HP-Drain bei Regen, `<=0.85 Hz` Puls, Farbstufen-/Ring-Status (`updateDomeShieldVisual`), KI-Schutz-Rückzug (`<50% HP`, `<=15m`, max `4` Bots/Glocke).
+- **`TAB`-Taktik-Visier Solo-Zeitlupe:** `commandPost.getSimulationTimeScale(netMode)` (`0.20x` Solo, `1.0x` Online, `0.0x` Ceasefire).
+- **`TILE.RESUPPLY`:** Slot `11` auf Gold-Amber-Patrone (`#ffb300` in Minimap/Editor; reines Munitions-Pad).
+- **`RANGE_KEEPING_BASE`, `applyToBots`, `K4`, `G9`:** `WEAPON_RANGE_CONFIG.applyToBots = true`, `±1.5m` Deadband & `ringMin/ringMax`, `rangeOverride: true` (`S_OPTIMAL_RANGE` unberührt), `K4` `C_NO_ENEMY`, `G9` Doorway-Yield.
+- **Kampffeld-Fluss (`P5A-BATTLEFIELD-FLOW`):** `SMOKE_CONFIG.losBlockDurationSec = 7.0`, `2–3` (`3–4` groß) intakte `TILE.WINDOW`/Gebäude via Sub-RNG `winRng`, `allowBreakableSightline: true` für KI, `window_break`/`crate_break` mit `(x, z)`, `buildMine()` Default `showContours = true`, opportunistisches KI-Item-/`MED_PAD`-Aufsammeln (`<=14m` LOS).
+- **ZIP-Hygiene:** 15 ältere Root-ZIPs entfernt; nur `TACTICAL_WARFARE_p5a.zip` & `TACTICAL_WARFARE_SPECS_p5a.zip` im Repo-Root.
+
+### Fixed
+- `playerController.js` synchronisiert `bot.isCrouching = isCrouching` für konsistenten `LOW_WALL`/`SILL`-Deckungsschutz.
+- `botManager.js` setzt `bot._retreatDomeId = null` zurück, sobald ein Bot keinen aktiven `DOME_SHIELD`-Rückzug mehr hat.
+- Legacy-Tests `possessionController.test.js` & `preP5Paket2a.test.js` rücken sauber über `UPLINK_COOLDOWN_SEC` vor; `voxelDdaWeapons.test.js` prüft dynamisch gegen `CHASSIS_STATS`.
+
+---
+
 ## [v1.9-plan4 — Spec-Freeze vor `P5a`: Comic-Outlines, glatte Hex-Mauer, Mauer-Bots, wabenförmige Anzeigetafel, Home-Überdachung/Werkbank, zerstörbare Staffage, `MED_PAD`/`RESUPPLY` & `146` Audio-Keys] — 2026-12-26 *(docs/ only)*
 ### Added
 - **Neue Traceability-IDs (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`, `SPEC_INDEX.md`)**: `P5A-BATTLEFIELD-FLOW`, `GFX1-COMIC-UNIFY`, `GFX1-PERIMETER-LIFE`, `AUDIO-COMMS-JUICE`.

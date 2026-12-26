@@ -384,7 +384,7 @@ async function bootstrap() {
     emergencyEject,
     killcamEnabled: Boolean(profile.userSettings?.gameplay?.killcamEnabled ?? true),
   });
-  possessionController.switchTo(bots[0].id, 0, { instant: true });
+  possessionController.switchTo(bots[0].id, 0, { instant: true, isInitialSpawn: true });
 
   playerController.init({
     eventBus,
@@ -460,6 +460,7 @@ async function bootstrap() {
     commandPost.init({ eventBus });
     ({ bots, botMap, wrecks, domes, reachable: currentReachable } = spawnMatchEntities(currentArena, session));
     possessionController.resetSlots();
+    possessionController.setTestMode?.(session?.mode === 'test_mode');
     possessionController.setArena(currentArena);
     possessionController.setBots(botMap);
     playerController.setArena(currentArena);
@@ -471,7 +472,7 @@ async function bootstrap() {
     } else {
       playerController.setDroneMode(false);
       if (bots[0]) {
-        possessionController.switchTo(bots[0].id, 0, { instant: true });
+        possessionController.switchTo(bots[0].id, 0, { instant: true, isInitialSpawn: true });
         playerController.setLookAngles(bots[0].yaw ?? 0, 0);
       }
     }
@@ -1376,11 +1377,16 @@ async function bootstrap() {
           b.ammoRatio = computeBotAmmoRatio(b);
         }
 
+        const liveDomes = itemsSystem.getActiveDomes();
+        const tabVisorOpen = Boolean(commandPost.isTabVisorOpen?.());
         botManager.update(stepDt, {
           arena: currentArena,
           bots,
           environmentSystem,
           itemsSystem,
+          sapperSystem,
+          wreckSystem,
+          domes: liveDomes,
           weaponsSystem,
           worldRenderer,
           possessionController,
@@ -1389,13 +1395,13 @@ async function bootstrap() {
           onTileChanged: handleTileChanged,
         });
         possessionController.update(stepDt, { arena: currentArena, bots: botMap });
-        playerController.update(stepDt, { arena: currentArena, bots, domes, realDt: stepDt, onTileChanged: handleTileChanged });
+        playerController.update(stepDt, { arena: currentArena, bots, domes: liveDomes, tabVisorOpen, realDt: stepDt, onTileChanged: handleTileChanged });
         sapperSystem.update(stepDt, { arena: currentArena, bots, environmentSystem, onTileChanged: handleTileChanged });
         wreckSystem.update(stepDt, { arena: currentArena, bots, environmentSystem });
         weaponsSystem.update(stepDt, {
           arena: currentArena,
           bots,
-          domes: itemsSystem.getActiveDomes(),
+          domes: liveDomes,
           onDeath: handleBotDeath,
           onBotDamaged: (hitBot, dmg, attackerPos, shooter) => {
             if (shooter?.id !== hitBot?.id) notifyIfActivePlayerDamaged(hitBot, dmg, attackerPos);
@@ -1406,6 +1412,7 @@ async function bootstrap() {
           arena: currentArena,
           bots,
           environmentSystem,
+          simTime: matchTimeSec,
           onTileChanged: handleTileChanged,
           onDamage: (bot, dmg, ownerId, pos, source) => {
             const owner = bots.find((b) => b.id === ownerId) ?? null;
@@ -1420,16 +1427,20 @@ async function bootstrap() {
         replayRecorder.recordFrame(matchTimeSec, bots);
       };
 
-      const { steps } = fixedStep.advance(dt, stepSimulation, { frozen: simFrozen });
+      const netMode = modeManager.getActiveSession?.()?.netMode ?? 'OFFLINE';
+      const simTimeScale = commandPost.getSimulationTimeScale?.(netMode) ?? 1.0;
+      const liveDomesNow = itemsSystem.getActiveDomes();
+      const tabVisorNow = Boolean(commandPost.isTabVisorOpen?.());
+      const { steps } = fixedStep.advance(dt * simTimeScale, stepSimulation, { frozen: simFrozen });
       if (simFrozen) {
         if (envEditOpen) {
           environmentSystem.update(dt, { bots: [], itemsSystem, onTileChanged: handleTileChanged });
         }
         if (inCombatLevel) {
-          playerController.update(0, { arena: currentArena, bots, domes, realDt: dt, onTileChanged: handleTileChanged });
+          playerController.update(0, { arena: currentArena, bots, domes: liveDomesNow, tabVisorOpen: tabVisorNow, realDt: dt, onTileChanged: handleTileChanged });
         }
       } else if (steps === 0) {
-        playerController.update(0, { arena: currentArena, bots, domes, realDt: 0, onTileChanged: handleTileChanged });
+        playerController.update(0, { arena: currentArena, bots, domes: liveDomesNow, tabVisorOpen: tabVisorNow, realDt: 0, onTileChanged: handleTileChanged });
       }
 
       const activeBot = possessionController.getActive(0);

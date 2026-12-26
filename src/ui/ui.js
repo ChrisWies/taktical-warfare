@@ -16,9 +16,12 @@ import {
   SQUAD_EMBLEM_CATALOG,
   TRAINING_FOCUS_TEMPLATES,
   TROPHY_CABINET_MILESTONES,
+  UI_THROTTLE_CONFIG,
   calculatePowerScore,
   getPowerBracket,
 } from '../config/balanceConfig.js';
+import { CORE_EVENTS } from '../core/eventBus.js';
+import { createUiDirtyThrottle } from './uiDirtyThrottle.js';
 import { AI_DOCTRINES, CLUSTER_TEMPLATES } from '../gameplay/botManager.js';
 import { careerManager } from '../gameplay/careerManager.js';
 import {
@@ -251,6 +254,10 @@ export function createUiManager() {
   let metricsEl = null;
   let envEl = null;
   let radioEl = null;
+  const uiThrottle = createUiDirtyThrottle({ targetHz: UI_THROTTLE_CONFIG.targetHz });
+  let uiEventUnsubs = [];
+  let lastMetricsHtml = '';
+  let lastEnvHtml = '';
 
   let currentLevel = 1; // 1 = Start, 2 = Hub/Subscreen, 3 = In-Game
   let currentSubScreen = 'start'; // start | battle_hub | prep | online_lobby | league | workshop | editors | lab | import_export
@@ -2602,6 +2609,29 @@ export function createUiManager() {
   return {
     init(ctx = {}) {
       ctxRef = ctx;
+      for (const unsub of uiEventUnsubs) {
+        if (typeof unsub === 'function') unsub();
+      }
+      uiEventUnsubs = [];
+      uiThrottle.reset();
+      lastMetricsHtml = '';
+      lastEnvHtml = '';
+      if (ctx.eventBus?.on) {
+        const burstEvents = [
+          CORE_EVENTS.COMBAT_SHOT,
+          CORE_EVENTS.COMBAT_HIT,
+          CORE_EVENTS.COMBAT_KILL,
+          CORE_EVENTS.PLAYER_HIT,
+          CORE_EVENTS.POSSESSION_SWITCH,
+          CORE_EVENTS.COMMAND_QUICK_CHAT,
+        ];
+        for (const evtName of burstEvents) {
+          const off = ctx.eventBus.on(evtName, (payload) => {
+            uiThrottle.markDirty(evtName === CORE_EVENTS.COMMAND_QUICK_CHAT ? 'radio' : 'metrics', payload ?? true);
+          });
+          if (typeof off === 'function') uiEventUnsubs.push(off);
+        }
+      }
       replayRecorder.init();
       ensureShellDom();
       bindGlobalKeys();
@@ -2710,24 +2740,49 @@ export function createUiManager() {
         const dmg = Math.round(ws.damageDealt ?? 0);
         const acc = ws.shotsFired > 0 ? Math.round((ws.shotsHit / ws.shotsFired) * 100) : 0;
         const surv = Math.round(ctx.matchTimeSec ?? 0);
-        metricsEl.innerHTML = `
+        const nextMetricsHtml = `
           <span class="tw-badge is-ok">Kills: ${kills}</span>
           <span class="tw-badge is-danger">Tode: ${deaths}</span>
           <span class="tw-badge is-mark">Schaden: ${dmg}</span>
           <span class="tw-badge is-info">Treffer: ${acc}%</span>
           <span class="tw-badge">Zeit: ${surv}s</span>
         `;
+        if (nextMetricsHtml !== lastMetricsHtml) {
+          uiThrottle.markDirty('metrics', nextMetricsHtml);
+        }
       }
       if (currentLevel === 3 && envEl) {
         const sess = modeManager.getActiveSession();
         const modeTag = sess?.prompt ? `<span class="tw-badge is-ok">${sess.prompt.slice(0, 52)}</span>` : '';
-        envEl.innerHTML = `
+        const nextEnvHtml = `
           ${modeTag}
           <span class="tw-badge is-info">Uhr: ${ctx.clockLabel ?? '12:00'}</span>
           <span class="tw-badge is-warn">Wind: ${ctx.windLabel ?? '0.5 NO'}</span>
           <span class="tw-badge is-mark">Energie: ${Math.round(ctx.commandEnergy ?? 100)}</span>
         `;
+        if (nextEnvHtml !== lastEnvHtml) {
+          uiThrottle.markDirty('env', nextEnvHtml);
+        }
       }
+      uiThrottle.flush(dt, {
+        metrics: (html) => {
+          if (typeof html === 'string' && metricsEl) {
+            lastMetricsHtml = html;
+            metricsEl.innerHTML = html;
+          }
+        },
+        env: (html) => {
+          if (typeof html === 'string' && envEl) {
+            lastEnvHtml = html;
+            envEl.innerHTML = html;
+          }
+        },
+        radio: (payload) => {
+          if (payload?.chipId && radioEl) {
+            radioEl.textContent = `${payload.botId ?? 'BOT'}: ${payload.chipId}`;
+          }
+        },
+      });
       if (tabVisorOpen) {
         if (visorEl) {
           const clockEl = visorEl.querySelector('#tw-visor-clock');
@@ -2950,6 +3005,13 @@ export function createUiManager() {
     },
 
     dispose() {
+      for (const unsub of uiEventUnsubs) {
+        if (typeof unsub === 'function') unsub();
+      }
+      uiEventUnsubs = [];
+      uiThrottle.reset();
+      lastMetricsHtml = '';
+      lastEnvHtml = '';
       settingsModal.dispose();
       fieldManualModal.dispose();
       tooltipManager.dispose();

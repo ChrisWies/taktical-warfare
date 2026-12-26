@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import {
   COLORBLIND_PALETTES,
+  DOME_SHIELD_CONFIG,
   GRAPHICS_PRESETS,
   SQUAD_EMBLEM_CATALOG,
   UI_THEME_COLORS,
@@ -267,6 +268,7 @@ export function buildTilePrototypeGeometries(atlas) {
     startZone: remapBoxUV(floorGeo.clone(), atlas, ATLAS_SLOTS.START_ZONE),
     extraction: remapBoxUV(floorGeo.clone(), atlas, ATLAS_SLOTS.EXTRACTION),
     resupply: remapBoxUV(floorGeo.clone(), atlas, ATLAS_SLOTS.RESUPPLY),
+    medPad: floorGeo.clone(),
     mud: floorGeo.clone(),
     ice: floorGeo.clone(),
     ceiling: remapBoxUV(new THREE.BoxGeometry(1, 0.24, 1), atlas, ATLAS_SLOTS.CEILING),
@@ -365,6 +367,21 @@ export function buildDomeShield({
     pos: [0, 0.56, 0], contour: false,
   });
 
+  // P5a: Ground shrinking status ring reflecting remaining duration/HP
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: tintHex,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  root.userData.ownedMaterials.push(ringMat);
+  const statusRing = addPropMesh(root, new THREE.RingGeometry(radius * 0.88, radius * 0.98, 28), ringMat, root, {
+    pos: [0, 0.08, 0],
+    rot: [-Math.PI / 2, 0, 0],
+    contour: false,
+  });
+
   // Impact spark ring mesh (hidden until hit)
   const sparkMat = new THREE.MeshBasicMaterial({
     color: '#FFFFFF',
@@ -380,10 +397,44 @@ export function buildDomeShield({
   impactMesh.visible = false;
 
   root.userData.domeMesh = domeMesh;
+  root.userData.domeMat = domeMat;
+  root.userData.coreMat = coreMat;
+  root.userData.statusRing = statusRing;
+  root.userData.ringMat = ringMat;
   root.userData.impactMesh = impactMesh;
   root.userData.impactTimer = 0;
   root.userData.team = team;
   return root;
+}
+
+export function updateDomeShieldVisual(domeGroup, domeState, timeSec = 0, isAlly = true) {
+  if (!domeGroup?.userData || !domeState) return;
+  const maxHp = Math.max(1, domeState.maxHp ?? DOME_SHIELD_CONFIG.hp);
+  const hpRatio = Math.max(0, Math.min(1, (domeState.hp ?? maxHp) / maxHp));
+  const maxDur = Math.max(0.1, domeState.maxDuration ?? DOME_SHIELD_CONFIG.durationSec);
+  const timeRatio = Math.max(0, Math.min(1, (domeState.remainingSec ?? maxDur) / maxDur));
+  const healthRatio = Math.min(hpRatio, timeRatio);
+  const tiers = DOME_SHIELD_CONFIG.colorTiers;
+
+  let colorHex = isAlly ? tiers.healthyAlly : tiers.healthyEnemy;
+  if (healthRatio < tiers.criticalRatio) colorHex = tiers.critical;
+  else if (healthRatio < tiers.amberRatio) colorHex = tiers.amber;
+
+  domeGroup.userData.domeMat?.color?.set?.(colorHex);
+  domeGroup.userData.coreMat?.color?.set?.(colorHex);
+  domeGroup.userData.ringMat?.color?.set?.(colorHex);
+
+  const ringScale = Math.max(0.15, timeRatio);
+  domeGroup.userData.statusRing?.scale?.set?.(ringScale, ringScale, 1);
+
+  if (domeGroup.userData.domeMat) {
+    // Epilepsy-safe <=0.85 Hz modulation during rain/ION_STORM disturbance
+    const pulseHz = Math.min(1.0, DOME_SHIELD_CONFIG.rainPulseMaxHz);
+    const baseOpacity = domeState.rainDisturbed
+      ? 0.26 + 0.14 * Math.sin(timeSec * Math.PI * 2 * pulseHz)
+      : 0.34;
+    domeGroup.userData.domeMat.opacity = Math.max(0.12, Math.min(0.45, baseOpacity));
+  }
 }
 
 export function triggerDomeImpactSpark(domeGroup, hitPoint) {
@@ -545,7 +596,7 @@ export function buildSensorPylon({ isSeismicThumper = false, showContours = true
 /**
  * 2d. All 6 Mine Types with blinking status LED.
  */
-export function buildMine(mineType = 'MINE_PROX', { showContours = false } = {}) {
+export function buildMine(mineType = 'MINE_PROX', { showContours = true } = {}) {
   const type = MINE_TYPES.includes(mineType) ? mineType : 'MINE_PROX';
   const root = createPropGroup(`prop_${type}`);
   const colorHex = MINE_COLORS[type];
@@ -929,6 +980,7 @@ export const propBuilders = {
   buildTilePrototypeGeometries,
   buildJammerProp,
   buildDomeShield,
+  updateDomeShieldVisual,
   triggerDomeImpactSpark,
   buildForwardRelay,
   buildAutoTurret,

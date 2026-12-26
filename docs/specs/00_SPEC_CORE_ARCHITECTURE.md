@@ -51,22 +51,23 @@
     - **`balanceConfig.js` 5er-Split** mit 100 % unverändertem Barrel-Re-Export: `unitsConfig.js` | `chipsConfig.js` | `worldEnvConfig.js` | `metaProgressionConfig.js` | `uiAudioConfig.js` (+ `weaponsRegistry.js`).
     - **`mapRevision`-Zähler**: Jede Grid-Änderung (`notifyTileChanged`, `notifyLowWallFlattened`, `weapons.js`, `items.js`, `sapperSystem.js`, `environmentSystem.js`) inkrementiert `mapRevision++` -> invalidiert veraltete Worker-Intents & Sektor-Graph.
     - **`testerMode`-Gate**: `TEST_STARTING_SCRAP=9999` (`main.js`, `devMode.js`, `settingsModal.js`) & Shop-Freischaltung (`workshopView.js` `getWorkshopPurchaseGate`) sauber hinter `userSettings.gameplay.testerMode` / `testerUnlockAll` / Bootcamp gekapselt.
-11. **`[PLANNED P5a]` `UI_DIRTY_FLAG_THROTTLE` (`Kritik #7`)**: Alle UI-Listener am synchronen `eventBus` setzen ausschließlich **`dirty`-Flags** und rendern DOM-Updates gedrosselt auf **`15–20 Hz`** (bzw. `combatHud.js` ~`8.3 Hz`). Keine synchronen DOM-Reflows aus `combat:shot`/`combat:hit`-Bursts bei `50v50`.
+11. **`[IMPLEMENTED P5a]` `UI_DIRTY_FLAG_THROTTLE` (`Kritik #7`, `src/ui/uiDirtyThrottle.js`, `UI_THROTTLE_CONFIG.targetHz=18`):** UI-Listener am synchronen `eventBus` setzen ausschließlich **`dirty`-Flags** und rendern DOM-Updates gedrosselt auf **`15–20 Hz`** (`18 Hz` in `ui.js` & `combatHud.js`; ~`8.3 Hz` HUD-Cadence bleibt erhalten). Keine synchronen DOM-Reflows aus `combat:shot`/`combat:hit`-Bursts bei `50v50`.
 12. **`[DEFERRED P6]` `XXL_SCALING` (`Kritik #7, #8`)**: `4x4m` Spatial Hash Grid (`>300` Einheiten ersetzt $O(N^2)$), A*-Heuristik im Sektor-/Feingrid (`>350x350`), vorallokierter Binary-`Float32Array`-Ringbuffer in `replayRecorder.js` (`0` Bytes GC während `50v50`).
 
 ## 5. MODULE INTERFACE CONTRACT (STRICT, `[IMPLEMENTED v1.6]`)
 - Jedes Kern-/Gameplay-/Welt-/UI-Modul (inkl. `src/core/rng.js`) exportiert: `init(ctx?)` | `update(dt, ctx)` | `exportState()` | `importState(s)` | `dispose()`.
 - **Single Source of Truth**: Alle Konstanten, Preise, HP, Cooldowns, Farben, Keybinds & Audio-Keys kommen ausschließlich live aus `src/config/balanceConfig.js` (Barrel) / Sub-Configs & `src/config/weaponsRegistry.js` (0 Magic Numbers in Logik-Dateien).
 - **Isolierte Änderungen**: Ein Feature-Edit betrifft i. d. R. nur `1–3` Module.
-- **Fokus-Module gegen Datei-Monolithen (`HYGIENE-MODULAR`, `[PLANNED v1.9-gfx1/feel2/P5a/P5b/P5c]`):** Neue Subsysteme werden als kleine, isolierte Fokus-Dateien neben bestehenden Großdateien (`>1.8k LOC`) angelegt statt diese weiter aufzublähen:
-  - `src/gameplay/botChipExecutors.js` (`P5a`: fehlende Chip-Laufzeit-Executoren aus `04` §2)
+- **Fokus-Module gegen Datei-Monolithen (`HYGIENE-MODULAR`, `[IMPLEMENTED P5a]` / `[PLANNED v1.9-gfx1/feel2/P5b/P5c]`):** Neue Subsysteme werden als kleine, isolierte Fokus-Dateien neben bestehenden Großdateien (`>1.8k LOC`) angelegt statt diese weiter aufzublähen:
+  - `src/gameplay/botChipExecutors.js` (`[IMPLEMENTED P5a]`: 23 Chip-Laufzeit-Executoren aus `04` §2)
+  - `src/ui/uiDirtyThrottle.js` (`[IMPLEMENTED P5a]`: `dirty`-Flag Event-Throttle `18 Hz`)
   - `src/world/weatherParticles.js` (`v1.9-gfx1`: Wetter-Sprites, 1 Draw-Call)
   - `src/world/models/unitAnimations.js` (`v1.9-feel2`/`P5c`: 18-Bot-Schuss-/Todesanimationen, `hitRock`, Headshot-Pop, Overkill-Zerfall)
   - `src/world/explosionEffects.js` (`P5c`: Comic-Mehrphasen-Explosionen + 2-Ebenen-Rauchpilz + 5 Bot-Profile)
   - `src/ui/tacticalRadial.js` (`P5b`: Taktik-Kontext-Radial-Menü auf `MMB`/`Y` halten)
 - **Zentrale `CHASSIS_STATS`-Flags (`[PLANNED v1.9-feel1]`):** `bodyClass`, `hitHeight`, `eyeHeight`, `hasHeadHitzone`, `isDrone`, `isHeavyVehicle` & `viewmodelType` zentral in `src/config/unitsConfig.js` pflegen (ersetzt verteilte hardcoded Chassis-Sets wie `isHeavyVeh`, `HEAVY_EXPLOSION_CHASSIS`, `FLYING_DRONE_CHASSIS`).
 
-## 6. ACTUAL DIRECTORY TREE (`src/` = 54 JS-Dateien, `tests/` = 26 Dateien, `docs/specs/` = 14 Dateien)
+## 6. ACTUAL DIRECTORY TREE (`src/` = 56 JS-Dateien, `tests/` = 32 Dateien, `docs/specs/` = 14 Dateien)
 ```text
 taktical-warfare/
 ├── index.html                      # document.title = TACTICAL WARFARE // Tactical Robotics & Command
@@ -112,6 +113,7 @@ taktical-warfare/
     │   ├── weapons.js              # Voxel-DDA, CORE_WALL-Ricochet, LASER 3x, Piercing, Shatter, Dome-Sphere, Mortar-Ballistik
     │   ├── chipEvaluatorCore.js    # Geteilter KI-Kern (Sync/Worker-Parität, schlanke Imports)
     │   ├── botManager.js           # Einziger KI-/Locomotion-Owner (DEBT-POSS [IMPLEMENTED Stufe 3]), 17 Einheiten, Staggered AI, mapRevision, Chips, Cluster, Doktrinen, 1m-Spacing
+    │   ├── botChipExecutors.js     # [IMPLEMENTED P5a] 23 Chip-Laufzeit-Executoren (P5A-CHIP-EXEC, simRng, Module Contract)
     │   ├── aiWorker.js             # Web Worker (>=30 Einheiten): Chip-Eval + mapRevision + Hierarchische 2D-BFS
     │   ├── items.js                # Items, Minen, DOME_SHIELD, TIME-Zonen, CARGO_DRONE, Recon-Sweep, Gadgets
     │   ├── wreckSystem.js          # 3-Phasen-Wracks, Cook-Off, Booby-Trap, Bulldozer, Core/Tow
@@ -135,6 +137,7 @@ taktical-warfare/
     ├── ui/
     │   ├── theme.css               # Dunkles Schiefer-UI (#0D1117/#161B22), 1px #30363D, Phase-4 bold/uppercase
     │   ├── ui.js                   # 3-Ebenen-Navigation, 3-Zonen-Start, Kampf-Zentrale, Labor, Skirmish-Preview
+    │   ├── uiDirtyThrottle.js      # [IMPLEMENTED P5a] 18 Hz dirty-Flag-Coalescing (Kritik #7)
     │   ├── combatHud.js            # Munitionsbalken, Waffenrad, Scope, Hit-Marker B1–B5, Test-Env-Sliders
     │   ├── minimap.js              # 2D-Taktik-Minimap, Hex-Clip #2, 70m-Zentrierung, Sketch-Pen, Formen
     │   ├── chipEditor.js           # 3-Spalten-Chip-Editor, 62 SVG-Icons, Battleplan (A1–H8), [?]-Info, Overclock, Ace

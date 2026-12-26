@@ -34,6 +34,7 @@ export const TILE = Object.freeze({
   INVULNERABLE_GATE: 21,
   WATER: 22,
   CORE_WALL: 23,
+  MED_PAD: 24,
 });
 
 export const TILE_NAMES = Object.freeze(
@@ -350,6 +351,21 @@ export const TILE_PROPERTIES = Object.freeze({
     reflectsBallistic: true,
     reflectsRicochet: true,
   }),
+  [TILE.MED_PAD]: Object.freeze({
+    id: TILE.MED_PAD,
+    name: 'MED_PAD',
+    walkable: true,
+    blocksLos: false,
+    blocksLosStanding: false,
+    blocksProjectile: false,
+    destructible: false,
+    hp: Infinity,
+    height: 0,
+    reflectsRicochet: false,
+    healRatio: 0.20,
+    healCooldownSec: 4.0,
+    hitPauseSec: 3.0,
+  }),
 });
 
 export function resolveTileId(value) {
@@ -501,6 +517,10 @@ export function buildBunkerCourtyardArena(opts = {}) {
   // Destructible COLUMN_SPAWN pillars -> convert to RESUPPLY
   grid[27][19] = TILE.COLUMN_SPAWN;
   grid[11][20] = TILE.COLUMN_SPAWN;
+
+  // P5a: 2 symmetric TILE.MED_PAD healing pads on open flank corridors
+  grid[19][12] = TILE.MED_PAD;
+  grid[19][27] = TILE.MED_PAD;
 
   // Apply watertight 6-sided honeycomb outer wall last
   const hexVoidMask = applyHexPerimeter(grid, width, height);

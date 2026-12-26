@@ -41,8 +41,8 @@ Bevor eine Phase von `NEXT` auf `DONE` gestellt wird:
 | **v1.9-p2b** | PRE-P5-Welle Paket 2B: Home-Zones (`#8/#9/#15`), Engstellen/Stuck (`#5`), KI-Dauerfeuer Option A (`#7`), Ägis `150` Schild-HP (`#19`), Ketten-Separation (`#28`), `ENGAGEMENT_RANGE_CONFIG` (`#29`) (`31` Suiten / `156/156 PASS`) | **`DONE`** | **Pro / High Reasoning** | `01A`, `03`, `04`, `07` | `5350570` |
 | **v1.9-plan3** | Zero-Loss-Spec-Konsolidierung (`docs/` only): Phase-5-Split **`P5a`/`P5b`/`P5c`**, `botChipExecutors.js`, `MMB`/`Y`/`Q`/`B`-Entwirrung + `tacticalRadial.js`, `FEEL2-EGO-DEATH`, `HITZONE_CONFIG` ohne `arms`, Comic-Explosionen/Zerfall, Fokus-Module, `ROADMAP_ARCHIVE.md`/`CHANGELOG_ARCHIVE.md`, ZIP-Hygiene | **`DONE`** | **Pro / High Reasoning** | `SPEC_INDEX`, `BACKLOG_TRACEABILITY` | `5339902` |
 | **v1.9-plan4** | **Spec-Freeze vor `P5a` (`docs/` only):** `P5A-BATTLEFIELD-FLOW` (Rauch-`LOS`, `2–3` Fenster/Gebäude + `allowBreakableSightline`, `TILE.MED_PAD` vs `TILE.RESUPPLY`, KI-Item-Aufsammeln), `GFX1-COMIC-UNIFY` (einheitliche Outlines inkl. Projektile/Viewmodels/Props/Rauch-Rim), `GFX1-PERIMETER-LIFE` (glatte Hex-Mauer, `perimeterTopType`, Home-Überdachung + Werkbank, wabenförmige Anzeigetafel, zerstörbare Staffage, `2–4` Mauer-Bots, Suchscheinwerfer), `AUDIO-COMMS-JUICE` (`129 -> 146` Keys inkl. `announcer_headshot`) | **`DONE`** *(dieser Commit)* | **Pro / High Reasoning** | `SPEC_INDEX`, `BACKLOG_TRACEABILITY` | *(gepusht)* |
-| **P5a** | **Kern-Pacing, KI-Executoren, `DOME_SHIELD` & Kampffeld-Fluss (vorgezogen, 11 Punkte):** `src/gameplay/botChipExecutors.js` (`04` §2 + `sapperSystem`/`wreckSystem`/`itemsSystem`-Verdrahtung), `DOME_SHIELD`-Ausbau & Schutz-KI (`<50% HP`/`<=15m`/`<=4` Bots), TTK (`+40–60%` HP), `UPLINK_COOLDOWN_SEC=6..8s`, `TAB` **`0.20x` Zeitlupe**, `RANGE_KEEPING_BASE`-Rest (`±1.5m`, `rangeOverride:true`, `WEAPON_RANGE_CONFIG.applyToBots`, `K4`, `G9`), `Kritik #7` (`dirty`-Flags `15–20 Hz`), `Kritik #10` (Anti-Autobattler), **`P5A-BATTLEFIELD-FLOW`** (`A_SMOKE_COVER` `LOS`-Block, `2–3` Fenster/Gebäude + `allowBreakableSightline`, `TILE.MED_PAD` vs `TILE.RESUPPLY`, opportunistisches KI-Item-/`MED_PAD`-Aufsammeln) | **`NEXT`** | **Pro / High Reasoning** | `00`, `01A`, `03`, `04` | — |
-| **v1.9-ui** | **Sci-Fi Glass/Bezel UI-Design-Tokens, Hauptmenü-Redesign, Waben-HUD & Kill-Feed (7 Punkte, `0` FPS-Verlust):** abgeschrägte dunkle Glas-Panels, Stahl-Bezel, Top-Pill-Statusbar, 5 matte Stahl-Buttons + glühender CTA (`TACTICAL WARFARE`), wählbarer Hintergrund (`Arena-Überflug` / `3D-Hangar`), Waben-Munitions-HUD, `2.5–3×` Kontrast-Fadenkreuz (6 SVGs) + Hitmarker, Waben-Formations-HUD (`64–72px`), **Taktik-Kill-Feed (`#tw-kill-feed`, max `4` Zeilen, `4.5s` Fade)** | `PENDING` | Standard / Flash | `05A`, `08` | — |
+| **P5a** | **Kern-Pacing, KI-Executoren, `DOME_SHIELD` & Kampffeld-Fluss (11 Punkte):** `src/gameplay/botChipExecutors.js` (`23` Chips + `sapperSystem`/`wreckSystem`/`itemsSystem`-Verdrahtung), `DOME_SHIELD`-Ausbau & Schutz-KI (`<50% HP`/`<=15m`/`<=4` Bots), TTK (`+50%` HP, `CARGO_DRONE=60`), `UPLINK_COOLDOWN_SEC=7.0`, `TAB` **`0.20x` Zeitlupe**, `RANGE_KEEPING_BASE`-Rest (`±1.5m`, `rangeOverride:true`, `WEAPON_RANGE_CONFIG.applyToBots=true`, `K4`, `G9`), `Kritik #7` (`uiDirtyThrottle.js` `18 Hz`), `Kritik #10` (`ANTI_AUTOBATTLER_CONFIG`), **`P5A-BATTLEFIELD-FLOW`** (`A_SMOKE_COVER` `LOS`-Block `7.0s`, `2–3` Fenster/Gebäude + `allowBreakableSightline`, `TILE.MED_PAD=24` vs `TILE.RESUPPLY`, opportunistisches KI-Item-/`MED_PAD`-Aufsammeln) (`32` Suiten / `164/164 PASS`) | **`DONE`** *(Archiv: `ROADMAP_ARCHIVE.md`)* | **Pro / High Reasoning** | `00`, `01A`, `03`, `04` | `lokal / P5a` |
+| **v1.9-ui** | **Sci-Fi Glass/Bezel UI-Design-Tokens, Hauptmenü-Redesign, Waben-HUD & Kill-Feed (7 Punkte, `0` FPS-Verlust):** abgeschrägte dunkle Glas-Panels, Stahl-Bezel, Top-Pill-Statusbar, 5 matte Stahl-Buttons + glühender CTA (`TACTICAL WARFARE`), wählbarer Hintergrund (`Arena-Überflug` / `3D-Hangar`), Waben-Munitions-HUD, `2.5–3×` Kontrast-Fadenkreuz (6 SVGs) + Hitmarker, Waben-Formations-HUD (`64–72px`), **Taktik-Kill-Feed (`#tw-kill-feed`, max `4` Zeilen, `4.5s` Fade)** | **`NEXT`** | Standard / Flash | `05A`, `08` | — |
 | **v1.9-audio** | **Räumliches Audio & Mixing (`SPATIAL_AUDIO_CONFIG`, Notebook-sicher):** `updateListener`, Hörkreise Ego/Drohne, `StereoPannerNode` + Distanz-`lowpass`, Cull *vor* Play/Decode, SFX-Cap `~20–24`, Explosions-Delay (`<=0.22 s`), Ducking, Micro-Pitch, Schritt-Cooldown + **`+17` Keys (`129 → 146`, `synth`-Fallback, inkl. `squad_callout_*`, `announcer_headshot`, `mortar_incoming`, `bullet_near_miss`, `prop_*`)** + `crate_break`-Holz-Upgrade + Last-Stand-Layer | `PENDING` | Standard / Flash | `01C` | — |
 | **v1.9-gfx1** | **Notebook-sicheres Grafik-, Bot-, Wetter-, Deko-, Comic-Outline- & Mauer-Upgrade (`ENHANCED` + `D1–D4` + `GFX1-COMIC-UNIFY` + `GFX1-PERIMETER-LIFE`):** `detailLevel: 0|1`, Wetter-Sprites (`weatherParticles.js`, 1 DC), `D1–D4`, Live-Wechsel in `setGraphicsOptions()`, Mörser-Warnring außen→innen (`0.96->0.08`), Waben-/Technikplan-Wände, Low-HP-Funken/Humpeln/Reset, opt. Visier-Randtropfen, **einheitliche Outlines (Props/Drops/Wracks/Rauch-Rim/Warnring)**, **glatte 6-Seiten-Hex-Mauer + Eck-Bastionen + `perimeterTopType`**, **Home-Zone-Überdachung + Werkbank**, **wabenförmige Anzeigetafel**, **zerstörbare Staffage-Props**, **`2–4` Außenmauer-Bots**, Mörser-Rauchspur `1.0–1.3s`, `DECAL_SCORCH`-Krater, Support-Strahlen | `PENDING` | **Pro / High Reasoning** | `02`, `05A`, `07`, `08` | — |
 | **v1.9-feel1** | **Ego-Immersion, Cockpit 1 & zentrale `CHASSIS_STATS`-Flags:** `bodyClass`, `hitHeight`, `eyeHeight`, `hasHeadHitzone`, `isDrone`, `isHeavyVehicle`, `viewmodelType` in `unitsConfig.js`, 5–6 modulare 3D-Viewmodels (**inkl. `EdgesGeometry(20°)` + `BackSide`-Outlines!**) + Servo-Trägheit (`3–5°`) & Gang-Bobbing, Panzer-Steuerung (`W/S`/`A/D`/Turm + `#FFB300`/`#00E676`), Zerstörbares-Fadenkreuz | `PENDING` | **Pro / High Reasoning** | `01A`, `03`, `07` | — |
@@ -57,80 +57,59 @@ Bevor eine Phase von `NEXT` auf `DONE` gestellt wird:
 
 ---
 
-## Fertiger Startprompt für deinen nächsten Implementierungs-Chat (`P5a`)
+## Fertiger Startprompt für deinen nächsten Implementierungs-Chat (`v1.9-ui`)
 ```markdown
-PHASE 5A — KERN-PACING, CHIP-LAUFZEIT-EXECUTOREN, `DOME_SHIELD` & KAMPFFELD-FLUSS (`P5a`)
+UI-REDESIGN — SCI-FI GLASS/BEZEL DESIGN-TOKENS, HAUPTMENÜ, WABEN-HUD & KILL-FEED (`v1.9-ui`)
 
-Repo: `ChrisWies/taktical-warfare` (Basis: `main`, Code `5350570` + `v1.9-plan4` Spec-Freeze, `156/156 Tests`, `31` Suiten).
+Repo: `ChrisWies/taktical-warfare` (Basis: `main`, nach `P5a`, `164/164 Tests`, `32` Suiten).
 
 ## Pflichtlektüre vor dem ersten Edit
 1. `docs/specs/SPEC_INDEX.md` (insb. §2, §2.1 `ZERO_LOSS_SPEC_GOVERNANCE`, §3.1 `CODE-MAP` & §4 `docs/`-Übersicht)
-2. `docs/ROADMAP_PROGRESS.md` (`P5a` = `NEXT`; inkl. Pflicht-Protokoll #7 ZIP-Hygiene, #8 Folge-Prompt & 5-Zeilen-Doku-Mini-Schritt)
-3. `docs/BUILD_STATUS.md` (inkl. Regressions-Guardrails & `voxelDdaWeapons.test.js:100`/`:121`!)
+2. `docs/ROADMAP_PROGRESS.md` (`v1.9-ui` = `NEXT`; inkl. Pflicht-Protokoll #7 ZIP-Hygiene, #8 Folge-Prompt & 5-Zeilen-Doku-Mini-Schritt)
+3. `docs/BUILD_STATUS.md` (inkl. `P5a`-Guardrails & `UI_DIRTY_FLAG_THROTTLE` / `src/ui/uiDirtyThrottle.js`!)
 4. Relevante Modul-Specs:
-   - `docs/specs/00_SPEC_CORE_ARCHITECTURE.md` (§4 item 11, §5 `HYGIENE-MODULAR`, §7)
-   - `docs/specs/01A_SPEC_UNITS_WEAPONS_COMBAT.md` (§4.1, §7.1, §7.5 `DOME_SHIELD`)
-   - `docs/specs/02_SPEC_ARENA_WORLD_RENDERER.md` (§6.1 `TILE.MED_PAD` vs `TILE.RESUPPLY`, §8 Fenster/Gebäude)
-   - `docs/specs/03_SPEC_GAMEPLAY_POSSESSION.md` (§2 `P5A-BATTLEFIELD-FLOW`, §3 `UPLINK_COOLDOWN_SEC`/Anti-Autobattler, §5 `TAB 0.20x`)
-   - `docs/specs/04_SPEC_CHIPS_AI_WORKER.md` (§2 `botChipExecutors.js`, §5 `RANGE_KEEPING_BASE`/`K4`/`G9`/Rauch-`LOS`/Item-Pickup, §7 `DOME_SHIELD`-AI, §8 Anti-Autobattler)
+   - `docs/specs/05A_SPEC_UI_HUD_WORKSHOP_CODEX.md` (§2, §3, §10)
+   - `docs/specs/08_SPEC_UI_THEME_AND_ICONS.md` (§1, §3, §5, §10)
 
-## Bereits geplante Punkte für `P5a` (11 Punkte — Spec-Freeze `v1.9-plan4`)
-1. **Fehlende Chip-Laufzeit-Executoren (`P5A-CHIP-EXEC`, `src/gameplay/botChipExecutors.js`):** Neues Fokus-Modul außerhalb des `botManager`-Monolithen! `main.js` übergibt `sapperSystem` & `wreckSystem` neben `itemsSystem` an `botManager.update()`. Verdrahte die bereits existierende Fachlogik für: `A_COVER`, `A_PEEK` (`PEEK_CONFIG`), `A_INTERACT`, `A_FLANK`-Finish, `A_MINE`, `A_GRENADE`, `A_TAUNT`, `A_SMOKE_COVER`, `A_PLACE_MINE`, `A_TOW_OR_ESCORT`, `A_DOME_SHIELD`, `A_BURROW`/`A_PLANT_C4`/`A_BURROW_MINE`/`A_SAPPER_DETONATE`, `A_GROUND_SLAM`, `A_RECOVER_CORE`, `A_TOW_ALLY`, `F_REPORT`, `F_REQUEST`, `F_SYNC`, `F_DISTRESS_BEACON`, `F_REQUEST_SUPPLY`.
-2. **`DOME_SHIELD`-Ausbau & Schutz-KI (`01A` §7.5, `04` §7):** Einweg-Energieglocke (von innen nach außen schießen erlaubt), Regen-Störung `<=1 Hz` + planbare Energie-/Streu-Kosten, Farbstufen-/Ring-Status; KI-Schutz-Rückzug für beschädigte eigene Bots (`<50% HP`, `<=15m`, max `4` Bots/Glocke).
-3. **TTK-Uplift (`01A` §7.1, `03` §3):** Basis-HP `+40–60%` (+ Deckungsschutz sauber prüfen, `CARGO_DRONE`/Test-Balance beachten).
-4. **Post-Switch Uplink-Cooldown (`03` §3, `Kritik #9`):** `UPLINK_COOLDOWN_SEC = 6..8s` nach manuellem Possession-Wechsel (ausgenommen `EMERGENCY_EJECT` & `test_mode`).
-5. **`TAB`-Taktik-Visier Solo-Zeitlupe (`03` §5):** Solo-Modus von `0.0x` Hard-Freeze auf **`0.20x` Zeitlupe** umstellen (Multiplayer/Online bleibt Echtzeit).
-6. **`RANGE_KEEPING_BASE`-Rest, `WEAPON_RANGE_CONFIG.applyToBots`, `K4` & `G9` (`04` §5):** Aufbauend auf `[IMPLEMENTED v1.9-p2b]` `ENGAGEMENT_RANGE_CONFIG` (`#29`): Ring `[minRange+margin, maxRange-margin]` mit `±1.5m` Hysterese-Totband, `rangeOverride: true` Flag (`S_OPTIMAL_RANGE` strikt unberührt), `WEAPON_RANGE_CONFIG.applyToBots` sauber prüfen/abstimmen, `K4` Search & Secure (`C_NO_ENEMY`), `G9` Tür-Engpass-Spezial-Audit.
-7. **`Kritik #7` `UI_DIRTY_FLAG_THROTTLE` (`00` §4):** UI-Subscriber in Burst-Events über `dirty`-Flags auf `15–20 Hz` drosseln statt direkter synchroner DOM-Mutationen.
-8. **`Kritik #10` Anti-Autobattler-Balance (`03` §3, `04` §8):** Basis-KI verlässlich (inkl. neuer Chip-Executoren), manuelles Possession-Spiel (Fokusfeuer, C4, Flanke, rechtzeitiger Rückzug) bleibt spürbar überlegen.
-9. **Rauch-`LOS`-Block, `2–3` Fenster/Gebäude & `allowBreakableSightline` (`P5A-BATTLEFIELD-FLOW`):** `A_SMOKE_COVER`/Rauchwolken blockieren für `6–8s` aktiv die KI-`LOS`; `mazeGenerator.js` setzt `2–3` intakte `TILE.WINDOW` pro Gebäude (`3–4` groß); KI schießt via **`allowBreakableSightline`** direkt durch `TILE.WINDOW` (**GUARDRAIL: `tests/voxelDdaWeapons.test.js:100` `checkLineOfSight` über `TILE.WINDOW === false` bleibt 100 % unverändert!**); `TILE.CRATE` bleibt Spieler-Ziel (kein KI-Ziel, zerspringt aber im Kreuzfeuer/Splash mit `crate_break`); `window_break`/`crate_break` emittieren `(x, z)` mit; `buildMine()` Default-Contours auf `allowContours`.
-10. **Getrennte Boden-Pads (`TILE.MED_PAD` vs. `TILE.RESUPPLY`):** `TILE.RESUPPLY` bleibt reines Munitions-Pad (`+50%` Ammo alle `4.0s`, **GUARDRAIL: `tests/voxelDdaWeapons.test.js:121` unverändert!**), Textur in `textureAtlas.js` = Gold-Amber-Patrone/Projektil *(ersetzt grünes `+`-Kreuz `[SUPERSEDED by P5a]`)*. Neues **`TILE.MED_PAD`**: grünes `+`-Kreuz im smaragdgrünen Rahmen, heilt `+20%` HP alle `4.0s` (nur wenn `>3.0s` nicht beschossen!), `1–2` symmetrisch pro Arena.
-11. **Opportunistisches KI-Item-/`MED_PAD`-Aufsammeln (`botManager.js`):** Sieht ein KI-Bot einen offenen Drop (`MEDKIT`/`AMMO_CRATE`) oder nahes `TILE.MED_PAD` in direkter `LOS` (`<=14m`), läuft er kurz hin bei (a) HP `<75%` bzw. Munition `<65%` **oder** (b) freier Bewegung (`!isFiring`) und Nutzen (`hp < maxHp` / `ammo < 100%`). *Blockiert bei Prio-5-Notfallrückzug unter Beschuss oder manuellem `HALTEN`/`WAIT`.*
+## Bereits geplante Punkte für `v1.9-ui` (7 Punkte, `0` FPS-Verlust)
+1. **Globale Design-Tokens in `src/ui/theme.css`:** Abgeschrägte dunkle Glas-Panels (`clip-path`/SVG, `backdrop-filter: blur(8px)`), feine `1px`-Stahl-Bezel & Eck-Details, glühender Primär-CTA (`#38bdf8`).
+2. **Hauptmenü-Redesign (`08_SPEC` §10, Branding bleibt `TACTICAL WARFARE`):** Top-Pill-Statusbar (`SCRAP` gold, `POWER-SCORE` blau, `BRACKET`, `RATING`), 5 matte Stahl-Buttons mit Linien-Icons + Untertiteln, schlanke Fußleiste; `#tw-menu-testmode`, `[LIVE-GALERIE]`, `Arena-Duell [VORSCHAU]` & Quests erhalten (Guardrails aus `preP5Paket1c.test.js` beachten!).
+3. **Wählbarer Hauptmenü-Hintergrund:** Live-Arena-Überflug (Default) ↔ 3D-Hangar (`worldRenderer.setHangarMode(true/false)`).
+4. **Waben-Munitions-HUD (rechts unten):** 3er-Hex-Cluster (Haupt-Wabe Magazin + 6-Segment-Hex-Rand + Reload-Sweep; obere Neben-Wabe Reserve; seitliche/untere Neben-Wabe Waffe & Slots `1–3`).
+5. **Kontrast-Fadenkreuz & Hitmarker (`2.5–3×` größer, kein blasses Weiß/Cyan!):** `36–44px`, `3px` Balkenstärke + `2px` `#05080d`-Außenkontur, 6 SVG-Presets (`#39FF14`/`#FF1744`/`#FF6D00`/`#FFD600`, Panzer `#FFB300`+`#00E676`), Hitmarker (`<=0.10s`: `#FFD600`/`#2979FF`/`#FF6D00`/`#FF1744` Doppel-X).
+6. **Waben-Formations-HUD:** `#tw-formation-hud` als `64–72px` Bienenwabe mit Spieler zentral + allen Bot-Markern in **Sechseck-/Wabenform** (keine runden Punkte).
+7. **Kompakter Taktik-Kill-Feed (`#tw-kill-feed`):** Oben rechts, max `4` Zeilen, `4.5s` Fade, Comic-Badges (`HEADSHOT`/`OVERKILL`), gedrosselt via `src/ui/uiDirtyThrottle.js` (`UI_DIRTY_FLAG_THROTTLE`).
 
 ## Hinweis zu bereits eingeplanten Folgepaketen (nicht vorziehen, nur für Zuordnung)
-- `v1.9-ui`: Sci-Fi Glass/Bezel UI-Tokens, Hauptmenü-Redesign (`TACTICAL WARFARE`), Waben-Munitions-/Formations-HUD, `2.5–3×` Kontrast-Fadenkreuz & Hitmarker, **`#tw-kill-feed` (`4` Zeilen, `4.5s`)**.
-- `v1.9-audio`: `SPATIAL_AUDIO_CONFIG` + **`+17` Keys (`129 → 146`)** inkl. `squad_callout_*`, **`announcer_headshot`**, `mortar_incoming`, `bullet_near_miss`, `prop_*` + `crate_break`-Holz-Synth + Last-Stand-Layer.
-- `v1.9-gfx1`: `ENHANCED`, `detailLevel: 0|1`, `src/world/weatherParticles.js` (1 DC), `D1–D4`, Live-Wechsel in `setGraphicsOptions()`, Mörser-Warnring außen→innen (`0.96->0.08`), Waben-/Technikplan-Wände, Low-HP-Funken/Humpeln/Reset, **`GFX1-COMIC-UNIFY`** (Outlines für Props/Drops/Wracks/Rauch-Rim/Warnring, Mörser-Rauchspur `1.0–1.3s`, `DECAL_SCORCH`-Krater, Support-Strahlen), **`GFX1-PERIMETER-LIFE`** (glatte 6-Seiten-Hex-Mauer, Eck-Bastionen, `perimeterTopType`, **Home-Zone-Überdachung + Werkbank**, **wabenförmige Anzeigetafel**, zerstörbare Staffage-Props, `2–4` Außenmauer-Bots).
-- `v1.9-feel1`: Zentrale `CHASSIS_STATS`-Flags, 5–6 Viewmodels (**inkl. Outlines!**) + Servo-Trägheit, Panzer-Steuerung, Zerstörbares-Fadenkreuz.
-- `v1.9-feel2`: **`FEEL2-EGO-DEATH`** (Hex-Waben-Iris, **Guardrail `possession.onBotDeath().duration === 0.8`!**), 18-Bot-Schuss-Dynamik (`unitAnimations.js`), **Comic-3D-Projektile (`2` DC, `scale 1.15–1.18`)**, Mündungs-Nachqualm, Sieges-Geste, 3D-Sniper-Laser, Geschoss-Cam (`V`).
+- `v1.9-audio`: `SPATIAL_AUDIO_CONFIG` + `+17` Keys (`129 → 146`) inkl. `squad_callout_*`, `announcer_headshot`, `mortar_incoming`, `bullet_near_miss`, `prop_*` + `crate_break`-Holz-Synth + Last-Stand-Layer.
+- `v1.9-gfx1`: `ENHANCED`, `detailLevel: 0|1`, `weatherParticles.js`, `D1–D4`, Live-Wechsel, Mörser-Warnring außen→innen, Waben-/Technikplan-Wände, Low-HP-Funken/Humpeln/Reset, `GFX1-COMIC-UNIFY`, `GFX1-PERIMETER-LIFE`.
+- `v1.9-feel1`: Zentrale `CHASSIS_STATS`-Flags, 5–6 Viewmodels (inkl. Outlines!) + Servo-Trägheit, Panzer-Steuerung, Zerstörbares-Fadenkreuz.
+- `v1.9-feel2`: `FEEL2-EGO-DEATH` (Hex-Waben-Iris, Guardrail `duration === 0.8`), `unitAnimations.js`, Comic-3D-Projektile, Mündungs-Nachqualm, Sieges-Geste, 3D-Sniper-Laser, Geschoss-Cam (`V`).
 - `v1.9-p3`: `#27` Granaten-Erweiterung + vollständiger 62-Chip-Explain-Guide.
-- `P5b`: `src/ui/tacticalRadial.js` (`MMB`/`Y` halten `>0.25s`), `MMB`/`Y` kurz `<=0.25s` = Smart-Ping + Commander-Fokus, `KeyB` = Waffenrad, `KeyQ` = `CMD_WAIT`, `G4–G8`, `K8`, **Spotter-Mörser `-35%`**, **Squad-Funk-Einzeiler**, **3D-Befehls-Quittung**.
-- `P5c`: `HITZONE_CONFIG` (ohne `arms`), Sniper-Headshot-KI, `battleScars`, `HIT_IMPACT_CONFIG`, `src/world/explosionEffects.js` (Comic-Stern + Rauchpilz + 2-farbiger Mündungsblitz), Headshot-Kopf-Pop, Overkill-Zerfall (`MAX_DISMEMBER_BOTS = 6`), 2-Stufen-Panzertod, 18-Bot-Todesanim, `A5`/`A8`/`C1`/`C5`, Ego-Glitch, **Comic-Treffer-Callouts + `announcer_headshot`**, Nachlade-Signale, Naheinschlag-Druckwelle `<6m`.
-- `v1.9-gfx2`: `HIGH`/`ULTRA` (`detailLevel: 2`, `IBL/PMREM`, God-Rays, Schatten, `SpotLight`s, Outline-Toggle, Bloom, **schwenkende Suchscheinwerfer `<=0.3 Hz`**, Last-Stand-Amber `<=0.5 Hz`).
+- `P5b`: `tacticalRadial.js` (`MMB`/`Y`/`Q`/`B`), `G4–G8`, `K8`, Spotter-Mörser `-35%`, Squad-Funk-Einzeiler, 3D-Befehls-Quittung.
+- `P5c`: `HITZONE_CONFIG` (ohne `arms`), Sniper-Headshot-KI, `battleScars`, `HIT_IMPACT_CONFIG`, `explosionEffects.js`, Headshot-Kopf-Pop, Overkill-Zerfall, 2-Stufen-Panzertod, Comic-Callouts + `announcer_headshot`.
+- `v1.9-gfx2`: `HIGH`/`ULTRA` (`detailLevel: 2`, `IBL/PMREM`, God-Rays, `SpotLight`s, Outline-Toggle, Bloom, Suchscheinwerfer, Last-Stand-Amber).
 
-## Meine weiteren Bugfixes & Änderungen für `P5a`
+## Meine weiteren Bugfixes & Änderungen für `v1.9-ui`
 [HIER OPTIONAL WEITERE BUGFIXES & ÄNDERUNGEN EINFÜGEN]
 
-Prüfe vor Code-Generierung/Kompilierung, ob alle Punkte (inkl. meiner ergänzten Bugfixes/Änderungen) sinnvoll in `P5a` passen oder teilweise auf Folgephasen aufgeteilt werden sollten, und wie sie verlustfrei in den Specs (`docs/specs/*.md`, `docs/ROADMAP_PROGRESS.md`, `docs/specs/BACKLOG_TRACEABILITY.md`) eingetragen werden. Führe bei Fragen, Widersprüchen oder Unklarheiten erst ein kurzes Klärungs-Interview durch, bevor du kodierst, und führe die Änderungen danach sauber aus.
+Prüfe vor Code-Generierung/Kompilierung, ob alle Punkte (inkl. meiner ergänzten Bugfixes/Änderungen) sinnvoll in `v1.9-ui` passen oder teilweise auf Folgephasen aufgeteilt werden sollten, und wie sie verlustfrei in den Specs (`docs/specs/*.md`, `docs/ROADMAP_PROGRESS.md`, `docs/specs/BACKLOG_TRACEABILITY.md`) eingetragen werden. Führe bei Fragen, Widersprüchen oder Unklarheiten erst ein kurzes Klärungs-Interview durch, bevor du kodierst, und führe die Änderungen danach sauber aus.
 
 ## Pflicht-Abschluss
-- Regressionstests ergänzen (bestehende `156/156` Guardrails inkl. `v1.9-p2b` & `voxelDdaWeapons.test.js:100`/`:121` beachten!) + `npm test` und `npm run build` komplett grün verifizieren.
+- Regressionstests ergänzen (bestehende `164/164` Guardrails inkl. `P5a` & `preP5Paket1c.test.js` beachten!) + `npm test` und `npm run build` komplett grün verifizieren.
 - **Zero-Loss-Spec-Sync** (5-Zeilen-Mini-Schritt aus `ROADMAP_PROGRESS.md`, Zero-Loss-Audit mit `0` Verlusten).
-- **ZIP-Hygiene:** Nur das neue Projekt- & Spec-ZIP-Paar im Repo-Root behalten (`TACTICAL_WARFARE_p5a.zip` & `TACTICAL_WARFARE_SPECS_p5a.zip`, mit `unzip -tq` prüfen; ältere Root-ZIPs entfernen).
+- **ZIP-Hygiene:** Nur das neue Projekt- & Spec-ZIP-Paar im Repo-Root behalten (`TACTICAL_WARFARE_v1.9-ui.zip` & `TACTICAL_WARFARE_SPECS_v1.9-ui.zip`, mit `unzip -tq` prüfen; ältere Root-ZIPs entfernen).
 - Erst lokal committen, Ergebnisse melden und **auf mein OK warten, bevor du auf GitHub (`git push`) pushst!** Danach die direkten GitHub-Links zu den neuen ZIPs (Programm & Spec) anzeigen.
-- **Pflicht-Folge-Prompt (`ROADMAP_PROGRESS.md` #8):** Am Ende automatisch einen fertigen Copy-Paste-Prompt für die nächste `NEXT`-Phase (`v1.9-ui`) im selben Stil ausgeben (inkl. Einfügeblock für weitere Bugfixes/Änderungen & Vorab-Prüfung auf Phasen-Zuordnung/Spec-Eintragung).
+- **Pflicht-Folge-Prompt (`ROADMAP_PROGRESS.md` #8):** Am Ende automatisch einen fertigen Copy-Paste-Prompt für die nächste `NEXT`-Phase (`v1.9-audio`) im selben Stil ausgeben (inkl. Einfügeblock für weitere Bugfixes/Änderungen & Vorab-Prüfung auf Phasen-Zuordnung/Spec-Eintragung).
 ```
 
 ---
 
 ## Detail-Checklisten — Archiv & Offene Phasen
 
-> **Abgeschlossene Detail-Checklisten (`Phase 0` bis `v1.9-p2b`):** siehe [`docs/ROADMAP_ARCHIVE.md`](ROADMAP_ARCHIVE.md) (100 % Zero-Loss ausgelagert).
+> **Abgeschlossene Detail-Checklisten (`Phase 0` bis `P5a`):** siehe [`docs/ROADMAP_ARCHIVE.md`](ROADMAP_ARCHIVE.md) (100 % Zero-Loss ausgelagert).
 
-### P5a — Kern-Pacing, Chip-Laufzeit-Executoren, `DOME_SHIELD` & Kampffeld-Fluss (`NEXT` — 11 Punkte)
-- [x] **`[IMPLEMENTED Stufe 3]`** `DEBT-POSS`: `possession.js:879 updateAutonomousBots()` sauber in `botManager.js` entflochten
-- [x] **`[IMPLEMENTED v1.9-p2b]`** `#29` `ENGAGEMENT_RANGE_CONFIG`-Kern (`G1/G2`-Kern vorgezogen, ersetzt `nearestEnemyDist > 3.5` in `chipEvaluatorCore.js`)
-- [ ] **`P5A-CHIP-EXEC` (`src/gameplay/botChipExecutors.js`):** Fehlende Chip-Laufzeit-Executoren (`04` §2: `A_COVER`, `A_PEEK`, `A_INTERACT`, `A_FLANK`-Finish, `A_MINE`, `A_GRENADE`, `A_TAUNT`, `A_SMOKE_COVER`, `A_PLACE_MINE`, `A_TOW_OR_ESCORT`, `A_DOME_SHIELD`, `A_BURROW`/`A_PLANT_C4`/`A_BURROW_MINE`/`A_SAPPER_DETONATE`, `A_GROUND_SLAM`, `A_RECOVER_CORE`, `A_TOW_ALLY`, `F_REPORT`, `F_REQUEST`, `F_SYNC`, `F_DISTRESS_BEACON`, `F_REQUEST_SUPPLY`); `main.js` übergibt `sapperSystem` & `wreckSystem` neben `itemsSystem` an `botManager.update()`
-- [ ] **`DOME_SHIELD`-Ausbau & Schutz-KI:** Einweg (von innen schießen erlaubt), Regen-Störung `<=1 Hz` + planbare Energie-/Streu-Kosten, Farbstufen-/Ring-Status, KI-Schutz-Rückzug (`<50% HP`/`<=15m`/`<=4` Bots/Glocke)
-- [ ] TTK-Uplift (`+40–60%` Basis-HP + Deckungsschutz) & `UPLINK_COOLDOWN_SEC=6..8s` (ohne `EMERGENCY_EJECT` & `test_mode`)
-- [ ] `TAB`-Visier im Solo-Modus auf **`0.20x` Zeitlupe** umstellen (Multiplayer bleibt Echtzeit)
-- [ ] `G1/G2` `RANGE_KEEPING_BASE`-Rest (`±1.5m` Hysterese, `rangeOverride:true`-Flag, `S_OPTIMAL_RANGE` unberührt) + `WEAPON_RANGE_CONFIG.applyToBots` prüfen + `K4` Search & Secure (`C_NO_ENEMY`) + `G9` Tür-Engpass-Spezial-Audit
-- [ ] `Kritik #7` `UI_DIRTY_FLAG_THROTTLE` (`dirty`-Flags `15–20 Hz` für `eventBus`-UI-Listener) & `Kritik #10` Anti-Autobattler-Balance
-- [ ] **`P5A-BATTLEFIELD-FLOW` (`v1.9-plan4`):** `A_SMOKE_COVER` blockt KI-`LOS` (`6–8s`); `2–3` intakte `TILE.WINDOW`/Gebäude (`3–4` groß); KI schießt per `allowBreakableSightline` durch `WINDOW` (**Guardrail `voxelDdaWeapons.test.js:100`**); `TILE.CRATE` nur Spieler/Kreuzfeuer (kein KI-Ziel); `window_break`/`crate_break` mit `(x, z)`; `buildMine()` Default `allowContours`
-- [ ] **Pad-Split (`TILE.MED_PAD` vs. `TILE.RESUPPLY`):** `TILE.RESUPPLY` = reines Munitions-Pad (`+50%` Ammo, Gold-Amber-Patrone, **Guardrail `voxelDdaWeapons.test.js:121`**); neues **`TILE.MED_PAD`** = Heil-Pad (`+20%` HP alle `4.0s`, `>3.0s` ohne Beschuss, grünes `+`-Kreuz, `1–2` symmetrisch pro Arena)
-- [ ] **Opportunistisches KI-Item-/`MED_PAD`-Aufsammeln:** `<=14m` direkte `LOS`, `<75% HP`/`<65% Ammo` oder `!isFiring` + Nutzen (blockiert bei Prio-5-Notfallrückzug oder `HALTEN`/`WAIT`)
-
-### v1.9-ui — Sci-Fi Glass/Bezel UI-Design-Tokens, Hauptmenü-Redesign, Waben-HUD & Kill-Feed (`PENDING` nach `P5a` — 7 Punkte)
+### v1.9-ui — Sci-Fi Glass/Bezel UI-Design-Tokens, Hauptmenü-Redesign, Waben-HUD & Kill-Feed (`NEXT` — 7 Punkte)
 - [ ] Globale Design-Tokens in `src/ui/theme.css` (`0` FPS-Verlust): abgeschrägte dunkle Glas-Panels (`clip-path`/SVG, `backdrop-filter: blur(8px)`), feine `1px`-Stahl-Bezel & Eck-Details, glühender Primär-CTA (`#38bdf8`)
 - [ ] Hauptmenü im Referenz-Stil (`08_SPEC` §10, Branding bleibt **`TACTICAL WARFARE`**): Top-Pill-Statusbar (`SCRAP` gold, `POWER-SCORE` blau, `BRACKET`, `RATING`), 5 matte Stahl-Buttons mit Linien-Icons + Untertiteln, schlanke Fußleiste; `#tw-menu-testmode`, `[LIVE-GALERIE]`, `Arena-Duell [VORSCHAU]` & Quests erhalten
 - [ ] **Hauptmenü-Hintergrund wählbar:** Live-Arena-Überflug (Default) ↔ 3D-Hangar (`worldRenderer.setHangarMode(true/false)`)
