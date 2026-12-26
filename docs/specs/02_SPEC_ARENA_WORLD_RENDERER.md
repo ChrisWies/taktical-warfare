@@ -32,7 +32,7 @@
   - `glowPool.teamMarkers`: Dünne 3D-Team-HP-Balken über sichtbaren Einheiten (`camera`-Billboard).
   - `mortarArcLine` (`MAX_MORTAR_ARC_POINTS=32`): 3D-Zielparabel + Boden-Aufprallring bei aktivem Mörser / fliegenden drehenden 3D-Granaten (`[IMPLEMENTED v1.7-P4]`, Rauchspur).
   - **Flammenwerfer-Kegel** (`spawnFlamethrowerCone`), EMP-Kettenblitze (`spawnEmpChainArc`), `WeatherParticlePool` (Regen/Schnee/Laub/Sand/Ionen), `GroundSurgeRing`, `FlareOrb`, `HeadlightCone`, `TowCable`.
-- **Kampffeld-Atmosphäre (`[DEFERRED P8]`, `D1–D4`)**: `D1` Zusatz-Decals (Ketten-Spuren, Öl, Blatt-/Schneeverwehung; max `200`, älteste überschreiben) | `D2` Notlicht (rot), Warnleuchten bei Events (`<=1 Hz`) | `D3` Warnschilder, Bodenmarkierungen, Sektor-Nummern, Gefahrenstreifen | `D4` Dampf, Funken, Staub in Lichtkegeln.
+- **Kampffeld-Atmosphäre (`[MOVED -> v1.9-gfx1 / v1.9-gfx2]`, ehem. `[DEFERRED P8]`, `D1–D4`)**: `D1` Zusatz-Decals (Ketten-Spuren, Öl, Blatt-/Schneeverwehung; max `200`, älteste überschreiben) | `D2` Notlicht (rot), Warnleuchten bei Events & Comic-Wandlampen (`<=1 Hz` Epilepsie-Cap, an/aus/sanftes Flackern) + additive Fake-Lichtkegel (`STANDARD`/`ENHANCED`/`HIGH`) bzw. gepoolte echte `SpotLight`s (`4–8` nächste Lampen, **nur `ULTRA`**) | `D3` Warnschilder, Bodenmarkierungen, **Bodenpfeile**, Sektor-Nummern, Gefahrenstreifen, **hängende Wandkabel, Rohre & Wandlampen-Gehäuse** (Chunk-gebacht/instanced) | `D4` Dampf, Funken, Staub in Lichtkegeln (skaliert: sparsam in `STANDARD`/`ENHANCED`, dicht in `HIGH`/`ULTRA`).
 - **Clean `dispose()`**: Bei Arena-/Szenen-Wechsel alle Geometrien, Materialien, `CanvasTexture`s, Instanced-Buffer & RenderTargets explizit freigeben.
 
 ## 3. PROCEDURAL `textureAtlas.js` (`128px–512px` `<canvas>`, `[IMPLEMENTED v1.6]`)
@@ -157,4 +157,20 @@
 - **`[IMPLEMENTED v1.9-p1b]` Zentrierter Arena-Überflug im Hauptmenü (`#25`)**: `computeMenuFlyoverCameraPose({ arenaW, arenaH, timeSec })` (`src/gameplay/playerController.js`) umkreist zentriert `(arenaW/2, arenaH/2)` (`angle = timeSec * 0.14`, `orbitR = max(10, maxDim*0.28)`, `camY = max(18, maxDim*0.48)`). `abortBattle()` belässt die letzte gespielte Arena aktiv (`worldRenderer.setHangarMode(false)`); `setHangarMode()`-API bleibt erhalten; `onSetHangarMode` triggert kein `setTopDownActive`.
 - **`[IMPLEMENTED v1.9-p1b]` Mündungsfeuer-Versatz & Mörser-Teamfarbe (`#16`, `#26`)**: `muzzleGeo.translate(0, 0, 0.30)` im `worldRenderer.js`-Pool; `fireMortarShot()` speichert `team: shooter?.team ?? 'TEAM_BLUE'`; fliegende Mörser-Beacons, Boden-Warnkreise & Spieler-Mörser-Preview färben sich über das exportierte `getTeamColor(...)` strikt in Teamfarbe.
 - **`[IMPLEMENTED v1.9-p1c]` Kombinierter Mörser-Warnkreis**: Äußerer Ring dauerhaft in Teamfarbe (`getTeamColor(mp.team ?? mp.shooter?.team ?? 'NEUTRAL_HOSTILE')`) + innerer pulsierender (`<=1Hz`, `warnOmega = min(maxLampFlickerRadPerSec, maxPulseHz * 2π) <= 4.0 rad/s`) roter Einschlag-Ring (`#ff1744`, `innerR = baseR * (0.34 + warnProgress * 0.28 + pulseWave * 0.14)`, streng innerhalb `0.84 * baseR`) während der letzten `impactWarnSec = 1.2s` *(früher `0.5s` `[SUPERSEDED by v1.9-p1c]`)* im bestehenden `glowPool.eventMarkers`-Pool (`0` neue Draw-Calls).
+
+## 11. WETTER-SPRITE-UPGRADE & NACHT-BELEUCHTUNG (`[PLANNED v1.9-gfx1 / v1.9-gfx2]`)
+- **IST-Diagnose (`propBuilders.js:706–731` / `worldRenderer.js:2048–2099`)**: Alle Wettertypen teilen derzeit einen einzelnen `InstancedMesh` aus gestreckter `BoxGeometry(0.05, 0.35, 0.05)` (`120` `performance`/`low`, `280` `standard`/`high`/`ultra`); Schnee wirkt als flache Quadrate (`2.2×0.35×2.2`), Nebel als Platten (`6.0×0.4×6.0`). Wandlampen existieren noch nicht (nur Fake-`headlightCones` an Bots).
+- **Notebook-sichere Stufe (`[PLANNED v1.9-gfx1]`, `STANDARD`/`ENHANCED` — `1` Draw-Call pro Pool, i7/Intel-iGPU-sicher!)**:
+  - **Schnee / `BLIZZARD` / `WINTER`**: Weiche Billboard-Schneeflocken-Textur statt Boxen + leichtes `sin`-Taumeln.
+  - **`DENSE_FOG`**: Weiche Nebel-Billboard-Schwaden statt `6.0×0.4×6.0`-Platten.
+  - **`SANDSTORM`**: Weiche Staub-Sprites + leicht warmer Nebel.
+  - **`ION_STORM`**: Runde Energie-Funken-Sprites + gecappte Blitze (`<=0.10s`).
+  - **`RAIN_LIGHT` / `RAIN_HEAVY`**: Feinere Regenstriche + leicht abgedunkelter Boden (`STANDARD` 0 neue Draw-Calls).
+  - **`NIGHT` Wandlampen (`D2/D3`)**: Comic-Wandlampen (an/aus/sanftes Flackern **`<=1 Hz`**) + **additive Fake-Lichtkegel** & Boden-Glow (`0` echte WebGL-Lichter auf `PERFORMANCE`/`LOW`/`STANDARD`/`ENHANCED`).
+  - **Dekoration (`D1–D4` vorgezogen)**: Bodenpfeile, Warnschilder, Sektor-Nummern, Gefahrenstreifen, hängende Wandkabel, Rohre, Ketten-/Ölspuren-Ringbuffer (max `200` Decals), leichte Dampf-/Staubschwaden.
+- **High-End GPU-Stufe (`[PLANNED v1.9-gfx2]`, `HIGH`/`ULTRA`)**:
+  - **`HIGH`**: Größere Wetter-Pools (`600–800`), Regen-Spritzringe + nasse PBR-Glanzflächen (`roughness` reduziert), echte Kamera-nahe ShadowMap (`1024–2048px`), stärkere `D4`-Partikel.
+  - **`ULTRA`**: `1200–2500` Schneeflocken mit Tiefenstaffelung/Verwehungen, Pfützen-Spiegelungen (`RAIN_HEAVY`), **gepoolte echte `SpotLight`s (`4–8` nächste Nacht-Wandlampen zur Kamera)** beleuchten Boden, Wände & vorbeilaufende Bots real, dichte `D4`-Volumenschwaden in Lichtkegeln, `ION_STORM`-Lichtbögen an Metallkanten/Schilden.
+- **Guardrail**: Epilepsie-Cap (`<=0.10s` Blitze, `<=1 Hz` Puls/Flackern) gilt **strikt** auf **allen** Stufen inkl. `ULTRA`-Bloom & Wandlampen.
+
 

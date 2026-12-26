@@ -2,6 +2,18 @@
 
 Alle wesentlichen Änderungen pro Version und Entwicklungsphase.
 
+## [v1.9-plan — Spezifikations-Ergänzung: `#28` Ketten-Separation, Grafikstufen (`ENHANCED`/`HIGH`/`ULTRA`), `D1–D4` vorgezogen & Wetter-/Licht-Plan] — 2026-12-26 *(docs/ only)*
+### Added
+- **`#28` in `v1.9-p2b` (`BACKLOG_TRACEABILITY.md`, `ROADMAP_PROGRESS.md`)**: Ketten-/Rad-Animation auf eigene Vorwärtsachse projizieren (`dot(deltaPos, forward)` — rückwärts beim Wegdrücken = Ketten rückwärts, seitlich = still), Deckelung (`<=1.15×` Speed), `dt`-skalierte Separation (statt fix `0.28 m/Tick`), massengewichtetes Ausweichen + tangentialer Rechts-Fluss & Vorfahrtsregel.
+- **Grafikstufen-Architektur (`07_SPEC_VISUAL_ART_DIRECTION.md` §11, `02_SPEC_ARENA_WORLD_RENDERER.md` §11)**: Neuer **`ENHANCED`**-Preset (`GRAPHICS_PRESETS`) + zentraler `detailLevel: 0 | 1 | 2`-Parameter (`STANDARD` bleibt `60 FPS` Notebook-Basis; `v1.9-gfx1` notebook-sicher nach `v1.9-p2b`; `v1.9-gfx2` High-End `HIGH`/`ULTRA` nach Phase 5 inkl. `PCFSoftShadowMap`, `detailLevel: 2`, gepoolten echten `SpotLight`s `4–8` nur auf `ULTRA`, Schneeflocken-Tiefenstaffelung & Epilepsie-capped Bloom).
+- **`D3` erweitert**: Bodenpfeile, hängende Wandkabel, Rohre & Comic-Wandlampengehäuse (Chunk-gebacht/instanced).
+
+### Changed
+- **`D1–D4` vorgezogen (`[MOVED -> v1.9-gfx1 / v1.9-gfx2]`, ehem. `[DEFERRED P8]`)**: Zero-Loss-Verweis in `02`, `07`, `BACKLOG_TRACEABILITY.md` & `ROADMAP_PROGRESS.md`.
+- **Nächster Schritt unverändert**: `v1.9-p2a` (`NEXT`) → `v1.9-p2b` (inkl. `#28`) → `v1.9-gfx1` → `v1.9-p3` → Phase 5 → `v1.9-gfx2`.
+
+---
+
 ## [v1.9-p1c — PRE-P5-Welle Paket 1C: 3D-, Optik- & UI-Nachschliff] — 2026-12-26
 ### Added
 - **`createRoundedTrackHousingGeometry()`** in `src/world/models/unitBuilders.js` (abgerundetes Stadium-Kettengehäuse `tw_track_housing` mit `isRoundedTrackHousing: true`).
